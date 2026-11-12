@@ -996,7 +996,7 @@ namespace SubVulpes
                     metadata.Runtime + " " + (metadata.Capabilities.Length == 0 ? "-" : metadata.Capabilities) + " - --native-confirmed";
                 await Task.Run(() => RunPluginTool(selectedFolder, arguments));
                 message.Text = outcome = metadata.DisplayName + " " + metadata.Version + " has been approved.";
-            } catch (Exception ex) { message.Text = outcome = "Plugin approval failed: " + ex.Message; }
+            } catch (Exception ex) { message.Text = outcome = ReportProblem("Plugin approval failed", ex); }
             finally { pluginBusy = false; SetState(serverState); }
             await RefreshPlugins();
             if (outcome != null) message.Text = outcome;
@@ -1014,6 +1014,32 @@ namespace SubVulpes
                 slashes = 0;
             }
             return result.Append('\\', slashes * 2).Append('"').ToString();
+        }
+
+        // The first line of an error. The full text goes to logs\launcher.log, so the message line stays short.
+        internal static string FirstLine(string text)
+        {
+            if (text == null) return "";
+            string[] lines = text.Replace("\r", "").Split('\n');
+            foreach (string line in lines) if (line.Trim().Length > 0) return line.Trim();
+            return "";
+        }
+
+        // Writes the full text of a problem to logs\launcher.log in the server folder. A log failure must not hide the problem.
+        internal static void LogProblem(string serverFolder, string text)
+        {
+            try {
+                string directory = Path.Combine(serverFolder, "logs");
+                Directory.CreateDirectory(directory);
+                File.AppendAllText(Path.Combine(directory, "launcher.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + text.Trim() + "\r\n");
+            } catch (Exception) { }
+        }
+
+        string ReportProblem(string title, Exception ex)
+        {
+            LogProblem(folder, title + ": " + ex.Message);
+            return title + ": " + FirstLine(ex.Message) + " (details: logs\\launcher.log)";
         }
 
         internal static string PluginApprovalArguments(PluginMetadata metadata, bool nativeConfirmed)
@@ -1085,7 +1111,7 @@ namespace SubVulpes
                 message.Text = "Installing " + metadata.DisplayName + "...";
                 await Task.Run(() => RunPluginInstaller(selectedFolder, script, zip, false, metadata.PackageHash, metadata));
                 message.Text = outcome = metadata.DisplayName + " " + metadata.Version + " is installed and approved.";
-            } catch (Exception ex) { message.Text = outcome = "Plugin installation failed: " + ex.Message; }
+            } catch (Exception ex) { message.Text = outcome = ReportProblem("Plugin installation failed", ex); }
             finally { pluginBusy = false; SetState(serverState); }
             await RefreshPlugins();
             if (outcome != null) message.Text = outcome;

@@ -494,7 +494,7 @@ namespace SubVulpes
             try {
                 await Task.Run(() => { StoreDownload(v.PackageFile, target, v.Size); VerifyStorePackage(target, v.Size, v.Sha256); });
             } catch (Exception ex) {
-                message.Text = "Cannot download " + c.Name + ": " + ex.Message;
+                message.Text = ReportProblem("Cannot download " + c.Name, ex);
                 return;
             } finally { storeBusy = false; }
             if (server != null) {
