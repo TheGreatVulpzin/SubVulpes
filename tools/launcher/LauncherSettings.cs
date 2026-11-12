@@ -30,7 +30,7 @@ namespace SubVulpes
         // Launcher settings
         TextField folderBox;
         FlatButton browseButton, checkUpdate;
-        Switch previewsBox, debugModeBox, autoOfficialBox;
+        Switch previewsBox, debugModeBox, autoOfficialBox, voiceBox;
         Dropdown themeBox, accentBox;
 
         // Advanced settings
@@ -249,20 +249,22 @@ namespace SubVulpes
             roundBox = Number(80, 1, 30);
             portBox = Number(100, 1, 65535);
             bytesBox = Number(120, 0, 100000000);
+            voiceBox = new Switch { AccessibleName = "Voice chat" };
             modeBox.SelectedIndexChanged += delegate { var m = modeBox.SelectedItem as Mode; roundBox.Enabled = m != null && m.Value == "3"; };
             return ScrollPage(delegate (TableLayoutPanel t)
             {
                 Section(t, "General");
-                AddRow(t, "Server name", null, nameBox, null);
-                AddRow(t, "Admin password", "In the game, type /admin and this password.", Inline(passwordBox, show), null);
-                AddRow(t, "Welcome text", "Shown to players in the in-game newspaper (readme.txt).", welcomeBox, null);
+                AddRow(t, "Server Name", null, nameBox, null);
+                AddRow(t, "Admin Password", "In the game, type /admin and this password.", Inline(passwordBox, show), null);
+                AddRow(t, "Welcome Text", "Shown to players in the in-game newspaper (readme.txt).", welcomeBox, null);
                 Section(t, "Network");
                 AddRow(t, "Port", "Forward this UDP port on your router. The default is 27584.", portBox, "Restart required");
-                AddRow(t, "Upload limit", "Shared by all players, in bytes per second.", bytesBox, null);
+                AddRow(t, "Upload Limit", "Shared by all players, in bytes per second.", bytesBox, null);
                 Section(t, "Game");
-                AddRow(t, "Game mode", null, modeBox, "Restart required");
-                AddRow(t, "Max players", null, playersBox, "Restart required");
-                AddRow(t, "Round time", "Minutes in Round mode.", roundBox, null);
+                AddRow(t, "Game Mode", null, modeBox, "Restart required");
+                AddRow(t, "Max Players", null, playersBox, "Restart required");
+                AddRow(t, "Round Time", "Minutes in Round mode.", roundBox, null);
+                AddRow(t, "Voice Chat", "Players hear each other. Plugin sounds need it on.", voiceBox, "Restart required");
                 WatchSettings();
             });
         }
@@ -273,14 +275,14 @@ namespace SubVulpes
         string[] CurrentRestartValues()
         {
             var mode = modeBox.SelectedItem as Mode;
-            return new[] { portBox.Value.ToString(CultureInfo.InvariantCulture), mode == null ? "" : mode.Value, playersBox.Value.ToString(CultureInfo.InvariantCulture) };
+            return new[] { portBox.Value.ToString(CultureInfo.InvariantCulture), mode == null ? "" : mode.Value, playersBox.Value.ToString(CultureInfo.InvariantCulture), voiceBox.On ? "1" : "0" };
         }
 
         void UpdateRestartBadges()
         {
-            if (portBox == null || modeBox == null || playersBox == null) return;
+            if (portBox == null || modeBox == null || playersBox == null || voiceBox == null) return;
             string[] now = CurrentRestartValues();
-            string[] labels = { "Port", "Game mode", "Max players" };
+            string[] labels = { "Port", "Game Mode", "Max Players", "Voice Chat" };
             for (int i = 0; i < labels.Length; i++) {
                 Badge badge;
                 if (restartBadges.TryGetValue(labels[i], out badge)) badge.Visible = server != null && runValues != null && runValues[i] != now[i];
@@ -292,6 +294,7 @@ namespace SubVulpes
             EventHandler changed = delegate { SetDirty(true); UpdateRestartBadges(); };
             foreach (TextField f in new[] { nameBox, passwordBox, welcomeBox, playersBox, roundBox, portBox, bytesBox }) f.TextChanged += changed;
             modeBox.SelectedIndexChanged += changed;
+            voiceBox.Changed += changed;
         }
 
         // One bar for the server settings. Reset to defaults sits apart on the left, because it is a last resort.
@@ -320,13 +323,14 @@ namespace SubVulpes
 
         void ResetSettings()
         {
-            if (MessageBox.Show(this, "Set the port, the upload limit, the game mode, the player limit and the round time back to their default values?",
+            if (MessageBox.Show(this, "Set the port, the upload limit, the game mode, the player limit, the round time and the voice chat back to their default values?",
                 "Reset to defaults", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             portBox.Value = 27584;
             bytesBox.Value = 100000;
             playersBox.Value = 16;
             roundBox.Value = 7;
             foreach (Mode m in modeBox.Items) if (m.Value == "3") modeBox.SelectedItem = m;
+            voiceBox.On = true;
             SetDirty(true);
         }
 
@@ -347,6 +351,11 @@ namespace SubVulpes
                 config.Set("serverpassword", passwordBox.Text);
                 config.Save();
             }
+            // A server without the key gets voice chat on, like the admin password above. The game itself starts with it off.
+            if (config.Get("voicechat", "") == "") {
+                config.Set("voicechat", "1");
+                config.Save();
+            }
             string readme = Path.Combine(folder, "readme.txt");
             welcomeBox.Text = File.Exists(readme) ? File.ReadAllText(readme, Encoding.Default).TrimEnd() : "";
 
@@ -365,6 +374,7 @@ namespace SubVulpes
             roundBox.Value = Clamp(config.Get("roundtime", "7"), 7, roundBox);
             portBox.Value = Clamp(config.Get("port", "27584"), 27584, portBox);
             bytesBox.Value = Clamp(config.Get("servermaxbytespersecond", "100000"), 100000, bytesBox);
+            voiceBox.On = config.Get("voicechat", "1") == "1";
             loading = false;
             SetDirty(false);
             UpdateRestartBadges();
@@ -372,7 +382,7 @@ namespace SubVulpes
 
         void SaveSettings()
         {
-            // Only the server keys change. The client keys (voice and others) stay as they are.
+            // Only the server keys change. The client keys stay as they are. The key voicechat is a server key: the game sends no voice without it.
             config.Set("servername", nameBox.Text);
             config.Set("serverpassword", passwordBox.Text);
             config.Set("gametype", ((Mode)modeBox.SelectedItem).Value);
@@ -380,6 +390,7 @@ namespace SubVulpes
             config.Set("roundtime", roundBox.Value.ToString(CultureInfo.InvariantCulture));
             config.Set("port", portBox.Value.ToString(CultureInfo.InvariantCulture));
             config.Set("servermaxbytespersecond", bytesBox.Value.ToString(CultureInfo.InvariantCulture));
+            config.Set("voicechat", voiceBox.On ? "1" : "0");
             config.Save();
             File.WriteAllText(Path.Combine(folder, "readme.txt"), welcomeBox.Text, Encoding.Default);
             SetDirty(false);
@@ -442,11 +453,11 @@ namespace SubVulpes
             return ScrollPage(delegate (TableLayoutPanel t)
             {
                 Section(t, "Server");
-                AddRow(t, "Server folder", null, Inline(folderBox, browseButton, open), null);
+                AddRow(t, "Server Folder", null, Inline(folderBox, browseButton, open), null);
                 // From the choices a person makes most often to the ones they rarely need. Debug stands last.
                 Section(t, "Appearance");
                 AddRow(t, "Theme", null, themeBox, null);
-                AddRow(t, "Accent color", null, accentBox, null);
+                AddRow(t, "Accent Color", null, accentBox, null);
                 Section(t, "Version and Updates");
                 // The version, then the two ways to update in one row, then the beta switch that the check uses.
                 checkUpdate.Margin = new Padding(0, 0, 8, 0);
@@ -635,11 +646,11 @@ namespace SubVulpes
                 Section(t, "Tools");
                 AddRow(t, "Function Profiler", "Samples the running function every millisecond into profile.txt. Finds slow code.", profileBox, null);
                 AddRow(t, "Section Timers", "Logs the CPU time of each game section in the last tick, once a minute.", timersBox, null);
-                AddRow(t, "Network packet capture", "Records network traffic, including player names and chat.", packetsBox, null);
+                AddRow(t, "Network Packet Capture", "Records network traffic, including player names and chat.", packetsBox, null);
                 Section(t, "Crash reports");
-                AddRow(t, "Crash dump", "Saved when the server crashes. Send it to the developers.", dumpType, null);
-                AddRow(t, "Freeze dump", null, freezeBox, null);
-                AddRow(t, "Memory dump", "A copy of the server memory. Send it to the developers to help find a problem.", dump, null);
+                AddRow(t, "Crash Dump", "Saved when the server crashes. Send it to the developers.", dumpType, null);
+                AddRow(t, "Freeze Dump", null, freezeBox, null);
+                AddRow(t, "Memory Dump", "A copy of the server memory. Send it to the developers to help find a problem.", dump, null);
             });
         }
 
