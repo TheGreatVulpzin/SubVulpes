@@ -66,7 +66,8 @@ Item actions and menu choices in the packet still run, because the server reads 
 A bot returns `SV_DENIED`: use `override_input`. A player that another plugin locks returns `SV_CONFLICT`. A stale reference returns `SV_NOT_FOUND`.
 `parts` outside 0 to 3 returns `SV_INVALID`. A call outside a safe callback returns `SV_STATE`.
 The lock ends when the plugin stops, when the player leaves, or when the round resets.
-Client effect unknown: the client predicts its own movement and may fight the server, and nobody has seen it with the original client.
+Client test of 2026-11-12: the body part works. The body does not move. The view part does not lock the camera on the screen of the player. The player still turns the camera freely.
+The client reads its own mouse for the camera, and the server has no known packet that sets it. The view part still holds the server view: the yaw and pitch that other players see and that the server uses for the body. A plugin cannot lock the camera of a client with this call.
 The view part also covers the camera need of N74 for a player. For a bot on foot, `aim_at` and `override_input_partial` with the view part turn the body,
 because the game copies the view to the body on each tick. A one-time write of the body angle would be undone on the next tick, so N74 has no separate property.
 
@@ -115,7 +116,7 @@ A file that is not a usable WAV file, a bad flag or a bad range returns `SV_INVA
 A sound ends when it is done, on `voice_stop`, when the plugin stops, when the source is gone or when the round resets.
 A listener has 8 voice slots, and a sound takes one while it is heard. Near players take the other slots first.
 
-**The option voicechat.** The game sends no voice at all when `voicechat` is off, and it is off by default. The server owner must add `voicechat=1` to `config.txt`.
+**The option voicechat.** The game sends no voice at all when `voicechat` is off, and it is off by default. The default `config.txt` of the launcher has `voicechat=1`, and the Voice Chat switch in the launcher settings sets it. A server owner who edits the file by hand adds `voicechat=1`.
 `voice_play` still returns `SV_OK` with the option off. The server writes one warning to the log the first time that a plugin plays a sound with the option off.
 
 **The Speex source.** The encoder is the Speex library (BSD license, Xiph.org). Its source is not in the repository. Run `tools/voice/fetch_speex.ps1` once.
@@ -281,6 +282,16 @@ The call uses the same release as the stop of the plugin. The bot gets its body 
 The player gets the old body back when that body is alive and has no owner. The body the player left stays without an owner otherwise.
 The host sends the update events for both players and both bodies.
 The original client was not tested. The camera of the client follows the human of the update event. Client effect unknown.
+
+**The account of the old body.** The game copies the account of a player to the human body when it makes the body. So the body of a live player can hold the account number, and `possess` does not refuse it. The call keeps that number and uses it when it gives the body back.
+Only the body of the bot must have no account. If `possess` returns `SV_STATE`, the server writes the reason to its log.
+
+**The team (`possess_ex`).** `possess_ex(owner, player, bot, flags)` appends a method to `SvGameAi`, capability 3, version 1. With flags 0 it is the same as `possess`: the body of the bot takes the team of the player.
+With `SV_POSSESS_KEEP_TEAM` the body keeps the team of the bot. The player then plays inside the team of the bot, for example to walk among its friends. Any other flag returns `SV_INVALID`.
+`unpossess` and the stop of the plugin put the body back in the team of the bot in both modes.
+
+**The despawn timer.** A body with no player counts its despawn timer down from 3600. At 32 ticks each second the body would go after about two minutes.
+While a possession lasts, the host sets the timer of the old body back to 3600 on each tick. A long possession does not lose the old body. The hold ends with the possession.
 
 ## Street map reads (N63)
 

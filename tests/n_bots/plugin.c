@@ -263,6 +263,12 @@ static int run(SvOwner owner, const char *text)
         STEP(ai->unpossess(owner, receiver) == SV_NOT_FOUND);
         STEP(ai->unpossess(owner, receiver ^ ((uint64_t)1 << 32)) == SV_NOT_FOUND);
         STEP(ai->possess(owner, receiver, donor) == SV_OK);
+    } else if (!strcmp(text, "possess-keep")) {
+        STEP(ai->possess_ex(owner, receiver, donor, 2) == SV_INVALID);
+        STEP(ai->possess_ex(owner, stale, donor, SV_POSSESS_KEEP_TEAM) == SV_NOT_FOUND);
+        STEP(ai->possess_ex(owner, receiver, donor, SV_POSSESS_KEEP_TEAM) == SV_OK);
+    } else if (!strcmp(text, "possess-take")) {
+        STEP(ai->possess_ex(owner, receiver, donor, 0) == SV_OK);
     } else if (!strcmp(text, "unpossess")) {
         STEP(ai->unpossess(owner, receiver) == SV_OK);
         STEP(ai->unpossess(owner, receiver) == SV_NOT_FOUND);

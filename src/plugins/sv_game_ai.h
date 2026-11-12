@@ -85,6 +85,8 @@ typedef struct {
 enum { SV_AI_PART_AXES = 1, SV_AI_PART_BUTTONS = 2, SV_AI_PART_VIEW = 4, SV_AI_PART_ALL = 7 };
 #define SV_AI_BUTTONS_ALL 0x7ffffu
 
+/* Flags of possess_ex. KEEP_TEAM leaves the body in the team of the bot. Without it the body takes the team of the player. */
+enum { SV_POSSESS_KEEP_TEAM = 1 };
 /* The parts of a chase. chase_mode switches all four together. chase_effects switches any mix. */
 enum { SV_CHASE_SPEED = 1, SV_CHASE_LATERAL = 2, SV_CHASE_LANE = 4, SV_CHASE_LIGHTS = 8, SV_CHASE_ALL = 15 };
 
@@ -159,12 +161,19 @@ typedef struct {
      * -1 ends the setting. The bot still needs a clear line to the enemy and the enemy must be in front of it. The rules of
      * accuracy apply. */
     SvResult (SV_CALL *sight_range)(SvOwner owner, SvEntity bot, float range);
+    /* Like possess, with flags. Without a flag it is the same as possess: the body of the bot takes the team of the player.
+     * SV_POSSESS_KEEP_TEAM leaves the body in the team of the bot. Every other rule is the rule of possess. While the
+     * possession lasts, the host holds the despawn timer of the old body, so a long possession does not lose it.
+     * SV_INVALID for a flag outside SV_POSSESS_KEEP_TEAM. */
+    SvResult (SV_CALL *possess_ex)(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags);
 } SvGameAi;
 #pragma pack(pop)
 
 /* Host seams. The core must install all seams before enabling control.
  * These functions are not DLL entry points. See docs/plugin-ai.md. */
 void sv_ai_install(void);
+/* Holds the despawn timer of the old body of each possession. The main loop calls it once for each tick. */
+void sv_ai_possession_tick(void);
 int sv_ai_before_player(int32_t player);
 void sv_ai_after_threats(int32_t player);
 void sv_ai_release_owner(SvOwner owner);

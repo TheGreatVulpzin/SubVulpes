@@ -114,6 +114,23 @@ int main(int argc, char **argv)
     CHECK(sr_players[receiver].human_id == old_body && sr_players[donor].human_id == donor_body);
     CHECK(sr_humans[old_body].player_id == receiver && sr_humans[donor_body].player_id == donor);
     sr_humans[old_body].account = -1;
+    /* The teams of the two players differ. The body takes the team of the player, or it keeps its own team with the flag. */
+    sr_players[donor].team = 2;
+    sr_humans[donor_body].team = 2;
+    command("nbots possess-take");
+    CHECK(sr_humans[donor_body].team == 0);
+    command("nbots unpossess");
+    CHECK(sr_humans[donor_body].team == 2 && sr_players[donor].human_id == donor_body);
+    command("nbots possess-keep");
+    CHECK(sr_players[receiver].human_id == donor_body && sr_humans[donor_body].team == 2);
+    /* The old body has no player. The host holds its despawn timer while the possession lasts. */
+    sr_humans[old_body].despawn_timer = 100;
+    sv_ai_possession_tick();
+    CHECK(sr_humans[old_body].despawn_timer == 0xe10);
+    command("nbots unpossess");
+    CHECK(sr_players[receiver].human_id == old_body && sr_humans[donor_body].team == 2);
+    sr_players[donor].team = 0;
+    sr_humans[donor_body].team = 0;
     h = sr_players[driver].human_id;
     command("nbots off");
     sv_ai_after_player(bot);

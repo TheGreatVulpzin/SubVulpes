@@ -120,6 +120,7 @@ static void tick(void)
     serverrecv();
     sv_input_lock_apply();
     sv_voice_tick();
+    sv_ai_possession_tick();
 
     nametimer(g_timerlist.physicssim, "physicssim");
     starttimer(g_timerlist.physicssim);
