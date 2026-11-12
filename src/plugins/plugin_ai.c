@@ -765,6 +765,24 @@ static void possession_updates(int player, int bot, int old_body, int body)
     if (player >= 0) createevent_updateplayer(player);
 }
 
+/* The first rule that stops a possession, as text for the log. NULL when no rule stops it. */
+static const char *possess_refusal(int32_t receiver, int32_t donor, int old_body, int body)
+{
+    if (sr_players[receiver].account < 0 || sr_players[receiver].account >= sr_data_accounts.count)
+        return "the player has no account (a guest player cannot swap bodies)";
+    if (sr_players[receiver].team < 0 || sr_players[receiver].team > 7 || sr_players[donor].team < 0 || sr_players[donor].team > 7)
+        return "a team number is out of range";
+    if (sr_humans[old_body].account != -1 || sr_humans[body].account != -1)
+        return "a body belongs to an account as an orphan";
+    if (sr_humans[old_body].team != sr_players[receiver].team || sr_humans[body].team != sr_players[donor].team)
+        return "the team of a body does not match the team of its player";
+    if (sr_humans[old_body].health <= 0 || sr_humans[body].health <= 0)
+        return "a body is dead";
+    if (sr_humans[old_body].vehicle_id != -1 || sr_humans[body].vehicle_id != -1)
+        return "a body sits in a vehicle (get out first)";
+    return NULL;
+}
+
 static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot)
 {
     int32_t receiver, donor;
@@ -785,15 +803,13 @@ static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot)
     old_body = sr_players[receiver].human_id;
     body = sr_players[donor].human_id;
     /* An owned body uses the player account. Human.account is only for an orphan. */
-    if (sr_players[receiver].account < 0 || sr_players[receiver].account >= sr_data_accounts.count ||
-        sr_players[receiver].team < 0 || sr_players[receiver].team > 7 ||
-        sr_players[donor].team < 0 || sr_players[donor].team > 7 ||
-        sr_humans[old_body].account != -1 || sr_humans[body].account != -1 ||
-        sr_humans[old_body].team != sr_players[receiver].team ||
-        sr_humans[body].team != sr_players[donor].team ||
-        sr_humans[old_body].health <= 0 || sr_humans[body].health <= 0 ||
-        sr_humans[old_body].vehicle_id != -1 || sr_humans[body].vehicle_id != -1)
-        return SV_STATE;
+    {
+        const char *why = possess_refusal(receiver, donor, old_body, body);
+        if (why) {
+            sv_log("possess refused: %s.", why);
+            return SV_STATE;
+        }
+    }
     lease = &possessions[receiver];
     if (lease->owner && lease->reset == sv_game_reset_sequence() && lease->player == player)
         return SV_CONFLICT;
