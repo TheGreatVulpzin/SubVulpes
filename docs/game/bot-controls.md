@@ -264,13 +264,14 @@ The query changes no game state, sends no packet and needs no restart.
 
 ## Possession (N45)
 
-`possess(owner, player, bot)` appends a method to `SvGameAi`, capability 3, version 1.
+`possess(owner, player, bot, flags)` is a method of `SvGameAi`, capability 3. Version 2 of the table added the `flags` argument and the table refuses version 1.
+A plugin that was built for version 1 must be built again. `flags` is 0 or `SV_POSSESS_KEEP_TEAM`. Any other bit returns `SV_INVALID`.
 It gives a real player the body of a bot. It needs a safe callback on the server thread and a ready world.
 A player that is a bot returns `SV_DENIED`. A stale or wrong-kind reference returns `SV_NOT_FOUND`.
 Both bodies must be consistent and alive, on foot, with the player account and the teams in range. Any other state returns `SV_STATE`.
 A second possession for the same player while one is active returns `SV_CONFLICT`.
 
-The call swaps the body links of the two players and sets the team of the new body to the team of the player.
+The call swaps the body links of the two players. It sets the team of the new body to the team of the player, unless `SV_POSSESS_KEEP_TEAM` is set.
 It rolls back before it publishes if a link does not hold, and it returns `SV_FAILED`.
 The old body of the player stays in the world without an owner. The bot has no body after the call.
 The host sends the update events for both players and both bodies.
@@ -286,8 +287,8 @@ The original client was not tested. The camera of the client follows the human o
 **The account of the old body.** The game copies the account of a player to the human body when it makes the body. So the body of a live player can hold the account number, and `possess` does not refuse it. The call keeps that number and uses it when it gives the body back.
 Only the body of the bot must have no account. If `possess` returns `SV_STATE`, the server writes the reason to its log.
 
-**The team (`possess_ex`).** `possess_ex(owner, player, bot, flags)` appends a method to `SvGameAi`, capability 3, version 1. With flags 0 it is the same as `possess`: the body of the bot takes the team of the player.
-With `SV_POSSESS_KEEP_TEAM` the body keeps the team of the bot. The player then plays inside the team of the bot, for example to walk among its friends. Any other flag returns `SV_INVALID`.
+**The team (`flags`).** With flags 0 the body of the bot takes the team of the player. With `SV_POSSESS_KEEP_TEAM` the body keeps the team of the bot.
+The player then plays inside the team of the bot, for example to walk among its friends.
 `unpossess` and the stop of the plugin put the body back in the team of the bot in both modes.
 
 **The despawn timer.** A body with no player counts its despawn timer down from 3600. At 32 ticks each second the body would go after about two minutes.

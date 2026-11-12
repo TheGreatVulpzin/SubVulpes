@@ -5,7 +5,7 @@
 #include "sv_game.h"
 
 #define SV_API_AI 3u
-#define SV_GAME_AI_VERSION 1u
+#define SV_GAME_AI_VERSION 2u
 #define SV_AI_THREATS_MAX 16u
 #define SV_AI_WAYPOINTS_MAX 64u
 #define SV_AI_TICKS_MAX 3600u
@@ -85,7 +85,7 @@ typedef struct {
 enum { SV_AI_PART_AXES = 1, SV_AI_PART_BUTTONS = 2, SV_AI_PART_VIEW = 4, SV_AI_PART_ALL = 7 };
 #define SV_AI_BUTTONS_ALL 0x7ffffu
 
-/* Flags of possess_ex. KEEP_TEAM leaves the body in the team of the bot. Without it the body takes the team of the player. */
+/* Flags of possess. KEEP_TEAM leaves the body in the team of the bot. Without it the body takes the team of the player. */
 enum { SV_POSSESS_KEEP_TEAM = 1 };
 /* The parts of a chase. chase_mode switches all four together. chase_effects switches any mix. */
 enum { SV_CHASE_SPEED = 1, SV_CHASE_LATERAL = 2, SV_CHASE_LANE = 4, SV_CHASE_LIGHTS = 8, SV_CHASE_ALL = 15 };
@@ -105,7 +105,10 @@ typedef struct {
     SvResult (SV_CALL *seated_target)(SvOwner owner, SvEntity bot, SvEntity player);
     SvResult (SV_CALL *chase_mode)(SvOwner owner, SvEntity bot, int32_t enabled);
     SvResult (SV_CALL *street_near)(SvOwner owner, SvVector position, float radius, SvAiStreetPosition *out);
-    SvResult (SV_CALL *possess)(SvOwner owner, SvEntity player, SvEntity bot);
+    /* Gives a real player the body of a bot. flags is 0 or SV_POSSESS_KEEP_TEAM: with 0 the body takes the team of the player, with
+     * the flag it keeps the team of the bot. While the possession lasts, the host holds the despawn timer of the old body.
+     * SV_INVALID for a flag outside SV_POSSESS_KEEP_TEAM. Version 2 of this table added the flags argument. */
+    SvResult (SV_CALL *possess)(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags);
     SvResult (SV_CALL *road)(SvOwner owner, uint32_t index, SvAiRoad *out);
     SvResult (SV_CALL *intersection)(SvOwner owner, uint32_t index, SvAiIntersection *out);
     SvResult (SV_CALL *aim_snap)(SvOwner owner, SvEntity bot, int32_t enabled);
@@ -161,11 +164,6 @@ typedef struct {
      * -1 ends the setting. The bot still needs a clear line to the enemy and the enemy must be in front of it. The rules of
      * accuracy apply. */
     SvResult (SV_CALL *sight_range)(SvOwner owner, SvEntity bot, float range);
-    /* Like possess, with flags. Without a flag it is the same as possess: the body of the bot takes the team of the player.
-     * SV_POSSESS_KEEP_TEAM leaves the body in the team of the bot. Every other rule is the rule of possess. While the
-     * possession lasts, the host holds the despawn timer of the old body, so a long possession does not lose it.
-     * SV_INVALID for a flag outside SV_POSSESS_KEEP_TEAM. */
-    SvResult (SV_CALL *possess_ex)(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags);
 } SvGameAi;
 #pragma pack(pop)
 

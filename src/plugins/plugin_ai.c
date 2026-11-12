@@ -784,8 +784,10 @@ static const char *possess_refusal(int32_t receiver, int32_t donor, int old_body
     return NULL;
 }
 
-static SvResult possess_flags(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags)
+static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags)
 {
+    if (flags & ~(uint32_t)SV_POSSESS_KEEP_TEAM)
+        return SV_INVALID;
     int32_t receiver, donor;
     int old_body, body, old_account;
     Possession *lease;
@@ -835,18 +837,6 @@ static SvResult possess_flags(SvOwner owner, SvEntity player, SvEntity bot, uint
         sv_entity_at(SV_ENTITY_HUMAN, body), sv_game_reset_sequence(), old_account};
     possession_updates(receiver, donor, old_body, body);
     return SV_OK;
-}
-
-static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot)
-{
-    return possess_flags(owner, player, bot, 0);
-}
-
-static SvResult SV_CALL possess_ex(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags)
-{
-    if (flags & ~(uint32_t)SV_POSSESS_KEEP_TEAM)
-        return SV_INVALID;
-    return possess_flags(owner, player, bot, flags);
 }
 
 void sv_ai_possession_tick(void)
@@ -1288,5 +1278,5 @@ const SvGameAi sv_game_ai = {
     sizeof(SvGameAi), SV_GAME_AI_VERSION,
     read_threats, set_destination, set_waypoints, set_target, override_input, release,
     set_perception, set_aim, set_chance, set_street_route, set_seated_target, set_chase, street_near, possess,
-    read_road, read_intersection, set_snap, unpossess, set_chase_effects, override_input_partial, street_list, aim_at, set_street_route_open, set_driver_speed, set_accuracy, set_sight_range, possess_ex
+    read_road, read_intersection, set_snap, unpossess, set_chase_effects, override_input_partial, street_list, aim_at, set_street_route_open, set_driver_speed, set_accuracy, set_sight_range
 };

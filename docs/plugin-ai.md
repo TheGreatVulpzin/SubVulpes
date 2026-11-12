@@ -1,6 +1,7 @@
 # Bot control API
 
-Capability 3 uses version 1 and the `SvGameAi` table in `sv_game_ai.h`.
+Capability 3 uses version 2 and the `SvGameAi` table in `sv_game_ai.h`.
+Version 2 added the `flags` argument to `possess`. The host refuses version 1, so a plugin that was built for version 1 must be built again.
 All methods require the current owner callback, the server thread and a ready world.
 They check context first. Invalid context returns `SV_STATE`.
 Wrong, retired or wrong-kind bot references return `SV_NOT_FOUND`.

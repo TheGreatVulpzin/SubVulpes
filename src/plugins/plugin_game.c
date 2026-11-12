@@ -179,7 +179,7 @@ typedef struct {
 static const Capability capabilities[] = {
     { SV_API_GAME_READ, SV_GAME_READ_VERSION, 1u, &sv_game_read },
     { SV_API_GAME_WRITE, SV_GAME_WRITE_VERSION, 1u, &sv_game_write },
-    { SV_API_AI, SV_GAME_AI_VERSION, 1u, &sv_game_ai },
+    { SV_API_AI, SV_GAME_AI_VERSION, 2u, &sv_game_ai },
     { SV_API_ECONOMY, SV_GAME_ECONOMY_VERSION, 1u, &sv_game_economy },
     { SV_API_MISSION, SV_GAME_MISSION_VERSION, 1u, &sv_game_mission },
     { SV_API_SETTINGS, SV_GAME_SETTINGS_VERSION, 1u, &sv_game_settings },

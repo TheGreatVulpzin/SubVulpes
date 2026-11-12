@@ -94,7 +94,7 @@ static int setup(SvOwner owner, const char *text)
     uint32_t count, next, i;
     HANDLE thread;
     DWORD code;
-    SvResult result = host->get_api(owner, SV_API_AI, 1, &table);
+    SvResult result = host->get_api(owner, SV_API_AI, SV_GAME_AI_VERSION, &table);
     STEP(result == (!strcmp(text, "missing") ? SV_DENIED : SV_OK));
     ai = table;
     STEP(host->get_api(owner, SV_API_GAME_PROPS, 1, &table) == SV_OK);

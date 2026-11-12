@@ -97,10 +97,15 @@ static int run(SvOwner owner, const char *text)
     if (!normal) {
         HANDLE thread;
         DWORD code;
-        SvResult result = host->get_api(owner, SV_API_AI, 1, &table);
+        SvResult result = host->get_api(owner, SV_API_AI, SV_GAME_AI_VERSION, &table);
         STEP(result == (!strcmp(text, "missing") ? SV_DENIED : SV_OK));
         ai = table;
         if (strcmp(text, "missing")) STEP(ai->size >= sizeof *ai);
+        if (strcmp(text, "missing")) {
+            /* Version 1 of the table had a possess with 3 arguments. The host refuses it, so an old plugin does not call the new one. */
+            const void *old = NULL;
+            STEP(host->get_api(owner, SV_API_AI, 1, &old) == SV_INCOMPATIBLE && old == NULL);
+        }
         STEP(host->get_api(owner, SV_API_GAME_PROPS, 1, &table) == SV_OK);
         props = table;
         STEP(host->get_api(owner, SV_API_GAME_READ, 1, &table) == SV_OK);
@@ -262,13 +267,13 @@ static int run(SvOwner owner, const char *text)
     } else if (!strcmp(text, "possess")) {
         STEP(ai->unpossess(owner, receiver) == SV_NOT_FOUND);
         STEP(ai->unpossess(owner, receiver ^ ((uint64_t)1 << 32)) == SV_NOT_FOUND);
-        STEP(ai->possess(owner, receiver, donor) == SV_OK);
+        STEP(ai->possess(owner, receiver, donor, 0) == SV_OK);
     } else if (!strcmp(text, "possess-keep")) {
-        STEP(ai->possess_ex(owner, receiver, donor, 2) == SV_INVALID);
-        STEP(ai->possess_ex(owner, stale, donor, SV_POSSESS_KEEP_TEAM) == SV_NOT_FOUND);
-        STEP(ai->possess_ex(owner, receiver, donor, SV_POSSESS_KEEP_TEAM) == SV_OK);
+        STEP(ai->possess(owner, receiver, donor, 2) == SV_INVALID);
+        STEP(ai->possess(owner, stale, donor, SV_POSSESS_KEEP_TEAM) == SV_NOT_FOUND);
+        STEP(ai->possess(owner, receiver, donor, SV_POSSESS_KEEP_TEAM) == SV_OK);
     } else if (!strcmp(text, "possess-take")) {
-        STEP(ai->possess_ex(owner, receiver, donor, 0) == SV_OK);
+        STEP(ai->possess(owner, receiver, donor, 0) == SV_OK);
     } else if (!strcmp(text, "unpossess")) {
         STEP(ai->unpossess(owner, receiver) == SV_OK);
         STEP(ai->unpossess(owner, receiver) == SV_NOT_FOUND);
