@@ -44,6 +44,7 @@ typedef struct {
     SvOwner owner;
     SvEntity player, bot, old_body, body;
     uint64_t reset;
+    int old_account; /* Human.account of the old body. The game sets it when it makes the body of a player. */
 } Possession;
 
 static Possession possessions[SR_MAX_PLAYER];
@@ -772,8 +773,8 @@ static const char *possess_refusal(int32_t receiver, int32_t donor, int old_body
         return "the player has no account (a guest player cannot swap bodies)";
     if (sr_players[receiver].team < 0 || sr_players[receiver].team > 7 || sr_players[donor].team < 0 || sr_players[donor].team > 7)
         return "a team number is out of range";
-    if (sr_humans[old_body].account != -1 || sr_humans[body].account != -1)
-        return "a body belongs to an account as an orphan";
+    if (sr_humans[body].account != -1)
+        return "the body of the bot belongs to an account";
     if (sr_humans[old_body].team != sr_players[receiver].team || sr_humans[body].team != sr_players[donor].team)
         return "the team of a body does not match the team of its player";
     if (sr_humans[old_body].health <= 0 || sr_humans[body].health <= 0)
@@ -786,7 +787,7 @@ static const char *possess_refusal(int32_t receiver, int32_t donor, int old_body
 static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot)
 {
     int32_t receiver, donor;
-    int old_body, body;
+    int old_body, body, old_account;
     Possession *lease;
     SvResult result = resolve(owner, bot, &donor);
     if (result != SV_OK)
@@ -802,7 +803,8 @@ static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot)
         return SV_STATE;
     old_body = sr_players[receiver].human_id;
     body = sr_players[donor].human_id;
-    /* An owned body uses the player account. Human.account is only for an orphan. */
+    old_account = sr_humans[old_body].account;
+    /* The body of a live player can hold the account of the player, so the check skips it. A body of a player that left is not owned. */
     {
         const char *why = possess_refusal(receiver, donor, old_body, body);
         if (why) {
@@ -829,7 +831,7 @@ static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot)
         return SV_FAILED;
     }
     *lease = (Possession){owner, player, bot, sv_entity_at(SV_ENTITY_HUMAN, old_body),
-        sv_entity_at(SV_ENTITY_HUMAN, body), sv_game_reset_sequence()};
+        sv_entity_at(SV_ENTITY_HUMAN, body), sv_game_reset_sequence(), old_account};
     possession_updates(receiver, donor, old_body, body);
     return SV_OK;
 }
@@ -855,7 +857,7 @@ static void release_possession(Possession *lease)
         sr_humans[body].team = sr_players[bot].team;
     }
     if (player >= 0 && sr_players[player].human_id == -1 && old_body >= 0 &&
-        sr_humans[old_body].player_id == -1 && sr_humans[old_body].account == -1 &&
+        sr_humans[old_body].player_id == -1 && sr_humans[old_body].account == lease->old_account &&
         sr_humans[old_body].health > 0) {
         sr_players[player].human_id = old_body;
         sr_humans[old_body].player_id = player;

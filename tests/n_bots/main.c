@@ -105,12 +105,15 @@ int main(int argc, char **argv)
     h = sr_players[released].human_id;
     humansimulation();
     CHECK(sr_players[released].human_id == -1 && sr_humans[h].player_id == -1);
+    /* The game puts the account of a player on the body of the player when it makes the body. A possession must still work. */
+    sr_humans[old_body].account = 3;
     command("nbots possess");
     CHECK(sr_players[receiver].human_id == donor_body && sr_players[donor].human_id == -1);
     CHECK(sr_humans[donor_body].player_id == receiver && sr_humans[old_body].player_id == -1);
     command("nbots unpossess");
     CHECK(sr_players[receiver].human_id == old_body && sr_players[donor].human_id == donor_body);
     CHECK(sr_humans[old_body].player_id == receiver && sr_humans[donor_body].player_id == donor);
+    sr_humans[old_body].account = -1;
     h = sr_players[driver].human_id;
     command("nbots off");
     sv_ai_after_player(bot);
