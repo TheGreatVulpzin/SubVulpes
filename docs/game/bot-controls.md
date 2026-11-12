@@ -115,6 +115,9 @@ A file that is not a usable WAV file, a bad flag or a bad range returns `SV_INVA
 A sound ends when it is done, on `voice_stop`, when the plugin stops, when the source is gone or when the round resets.
 A listener has 8 voice slots, and a sound takes one while it is heard. Near players take the other slots first.
 
+**The option voicechat.** The game sends no voice at all when `voicechat` is off, and it is off by default. The server owner must add `voicechat=1` to `config.txt`.
+`voice_play` still returns `SV_OK` with the option off. The server writes one warning to the log the first time that a plugin plays a sound with the option off.
+
 **The Speex source.** The encoder is the Speex library (BSD license, Xiph.org). Its source is not in the repository. Run `tools/voice/fetch_speex.ps1` once.
 It downloads Speex 1.2.1 from the `xiph/speex` repository, checks the SHA-256 and puts the files in `third_party/speex`. CMake finds them and builds the encoder.
 A server that was built without them still works, and `voice_play` returns `SV_INCOMPATIBLE`. The official builds in CI and in the release have the encoder.

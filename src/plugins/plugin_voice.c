@@ -259,6 +259,14 @@ SvResult SV_CALL sv_voice_play(SvOwner owner, SvEntity source, const void *file,
     }
     if (!sv_voice_available())
         return SV_INCOMPATIBLE;
+    /* The game sends no voice when the option voicechat is off. Tell the owner once, because the call itself succeeds. */
+    {
+        static int warned;
+        if (!sr_option.voicechat && !warned) {
+            warned = 1;
+            sv_log("WARNING: A plugin plays a voice sound, but voicechat is off. Add voicechat=1 to config.txt so players can hear it.");
+        }
+    }
     for (i = 0; i < PLAY_MAX; ++i)
         if (plays[i].owner && !play_live(&plays[i]))
             play_free(&plays[i]);
