@@ -520,7 +520,7 @@ static SvResult street_scan(SvVector position, float radius, uint32_t kinds, dou
         if (norm < 0.999 || norm > 1.001 || side_norm < 0.999 || side_norm > 1.001 ||
             r->dir.y != 0 || r->side.y != 0 || start_extent < 0 || start_extent > 64 ||
             end_extent < 0 || end_extent > 64)
-            return SV_FAILED;
+            continue;
         begin = start_extent * 4.0;
         finish = length - end_extent * 4.0;
         rise = (double)end.y - start.y;
@@ -528,7 +528,7 @@ static SvResult street_scan(SvVector position, float radius, uint32_t kinds, dou
         /* City ramps use six four-unit tiles for each four-unit height step. */
         ramp_start = begin + (double)((int)((finish - begin) / 4.0) / 2) * 4.0 - ramp_length * 0.5;
         if (ramp_length > finish - begin)
-            return SV_FAILED;
+            continue;
         begin += 8.0;
         finish -= 8.0;
         if (finish < begin)
