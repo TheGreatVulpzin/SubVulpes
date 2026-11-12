@@ -14,6 +14,7 @@
 
 #include "collide.h"
 #include "objects.h"
+#include "plugin_train.h"
 #include "sr_math.h"
 #include "sr_runtime.h"
 #include "vectors.h"
@@ -460,6 +461,7 @@ void objecttrainsimulation(int obj)
       if (lineintersecttrack(&o->pos.x, &sr_particles[p].pos.x, t)) {
         track_bond(p, 0.015625f, 0.25f);
         o->track_last = t;
+        sv_train_contact(obj);
         if (o->linked_object != -1)
           sr_objects[o->linked_object].track_last = t;
       }

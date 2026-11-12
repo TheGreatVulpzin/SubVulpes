@@ -14,6 +14,10 @@
 #include <string.h>
 
 #define SPEED_MAX 8
+/* A locomotive that touches no track piece for 3 seconds (96 ticks) is off the track. A resting train touches the track on every tick. */
+#define SV_TRAIN_DERAIL_TICKS 96
+/* The up vector of a locomotive has a y value near 1. Below 0.3 it lies on its side. */
+#define SV_TRAIN_TILT_MIN 0.3f
 
 typedef struct {
     SvOwner owner;
@@ -23,6 +27,29 @@ typedef struct {
 } Speed;
 
 static Speed speeds[SPEED_MAX];
+/* The tick of the last contact plus one, for each object. 0 means that the host saw none. */
+static uint32_t contact_tick[SR_MAX_OBJECT];
+
+void sv_train_contact(int obj)
+{
+    if ((unsigned)obj < SR_MAX_OBJECT)
+        contact_tick[obj] = (uint32_t)sr_game.ticks + 1u;
+}
+
+int sv_train_off_track_ticks(int obj)
+{
+    uint32_t now = (uint32_t)sr_game.ticks + 1u;
+    if ((unsigned)obj >= SR_MAX_OBJECT || !contact_tick[obj] || contact_tick[obj] > now)
+        return 0;
+    return (int)(now - contact_tick[obj]);
+}
+
+int sv_train_derailed(int obj)
+{
+    if ((unsigned)obj >= SR_MAX_OBJECT || !sr_objects[obj].active || sr_objects[obj].type != 12)
+        return 0;
+    return sv_train_off_track_ticks(obj) >= SV_TRAIN_DERAIL_TICKS || sr_objects[obj].rot[1].y < SV_TRAIN_TILT_MIN;
+}
 
 static int finite_number(float value)
 {
@@ -142,6 +169,7 @@ SvResult SV_CALL sv_train_create(SvOwner owner, uint32_t piece, uint32_t station
     if (made < 0)
         return SV_FAILED;
     sr_objects[made].track_target = to;
+    contact_tick[made] = (uint32_t)sr_game.ticks + 1u; /* A train that is made off the track counts from now. */
     *locomotive = sv_entity_at(SV_ENTITY_OBJECT, (uint32_t)made);
     return SV_OK;
 }

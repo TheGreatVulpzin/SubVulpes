@@ -160,6 +160,16 @@ A bogie and every other object give `SV_DENIED`: one piece alone would leave a b
 Client effect unknown: the client reads the object events, and it may not draw a train that it has not seen.
 A test in `n-bots` makes a train, counts the three objects, removes it, and fills the 8 places. The movement of the train is not tested.
 
+## Train off the track (N49)
+
+A train is a physical object. Its wheels press on the track pieces, and the game holds it on the rails with contact bonds only while a wheel touches a piece.
+A train at a high speed, a hit or a bad `train_create` can leave the track. The game has no rule for it: the train then falls or lies still, and nothing brings it back.
+The host now notes the last tick at which the wheels of a locomotive touched a track piece, and gives two read only properties (see [the property table](../plugin-game-api.md)):
+`train.off_track_ticks` is the number of ticks since that contact, and `train.derailed` is 1 when the number is 96 or more (3 seconds) or when the locomotive lies on its side.
+A resting or moving train on the track touches a piece on every tick, so the value stays near 0.
+The host does not act. A plugin polls `train.derailed`, for example once each second, then it calls `train_remove` or tells the players. The host writes no event, so a plugin that wants one polls.
+Limits: a train that the host never saw touch the track reads 0 until its first contact, except a train from `train_create`, which counts from its creation. The 96 ticks and the 0.3 tilt are choices of this API, read from the code and not tested in the game.
+
 ## Driver speed (N64)
 
 `driver_speed(owner, bot, speed)` appends a method to `SvGameAi`, capability 3, version 1.

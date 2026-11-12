@@ -4,6 +4,7 @@
  * and then write the field. A row can add a check before the write and a step after it, for the numbers that other
  * records or the clients must follow. */
 #include "plugin_host.h"
+#include "plugin_train.h"
 #include "plugin_entities.h"
 #include "plugin_props.h"
 #include "plugin_damage.h"
@@ -52,6 +53,23 @@ FIELD(train_stop, sr_objects[i].stop_ticks)
 FIELD(train_target, sr_objects[i].track_target)
 FIELD(train_last, sr_objects[i].track_last)
 FIELD(account_ban, sr_data_accounts.records[i].ban_time)
+
+/* Values that the host computes. The getter fills a static value, and the property table reads it at once. */
+static void *train_off_track(int32_t i, uint32_t s)
+{
+    static int value;
+    (void)s;
+    value = sv_train_off_track_ticks(i);
+    return &value;
+}
+
+static void *train_derailed(int32_t i, uint32_t s)
+{
+    static int value;
+    (void)s;
+    value = sv_train_derailed(i);
+    return &value;
+}
 
 static struct {
     SvOwner owner;
@@ -340,6 +358,8 @@ static const Prop props[] = {
     { "object.key_away", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 1, object_key_away, train_check, NULL, NULL },
     { "train.track_target", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET, 0, 0x7fffffff, train_target, NULL, NULL, NULL },
     { "train.track_last", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET, 0, 0x7fffffff, train_last, NULL, NULL, NULL },
+    { "train.off_track_ticks", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET, 0, 0x7fffffff, train_off_track, NULL, NULL, NULL },
+    { "train.derailed", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET, 0, 1, train_derailed, NULL, NULL, NULL },
     { "train.stop_ticks", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 0x4b0, train_stop, locomotive_check, NULL, NULL },
     { "item.trigger_ticks", SV_ENTITY_ITEM, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 3600, item_trigger, NULL, NULL, NULL },
 };

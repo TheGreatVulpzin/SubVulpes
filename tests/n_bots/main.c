@@ -3,6 +3,7 @@
 #include "city.h"
 #include "ai_car.h"
 #include "sv_game_write.h"
+#include "plugin_train.h"
 #include "voice_encode.h"
 #include "sr_os.h"
 #include <math.h>
@@ -131,6 +132,30 @@ int main(int argc, char **argv)
     CHECK(sr_players[receiver].human_id == old_body && sr_humans[donor_body].team == 2);
     sr_players[donor].team = 0;
     sr_humans[donor_body].team = 0;
+    /* The detection of a train off the track: no contact for 96 ticks, or a locomotive on its side. */
+    {
+        Object saved = sr_objects[200];
+        int saved_ticks = (int)sr_game.ticks;
+        sr_objects[200].active = 1;
+        sr_objects[200].type = 12;
+        sr_objects[200].rot[1].y = 1.0f;
+        sr_game.ticks = 1000;
+        CHECK(sv_train_off_track_ticks(200) == 0 && !sv_train_derailed(200));
+        sv_train_contact(200);
+        sr_game.ticks = 1050;
+        CHECK(sv_train_off_track_ticks(200) == 50 && !sv_train_derailed(200));
+        sr_game.ticks = 1096;
+        CHECK(sv_train_off_track_ticks(200) == 96 && sv_train_derailed(200));
+        sv_train_contact(200);
+        CHECK(sv_train_off_track_ticks(200) == 0 && !sv_train_derailed(200));
+        sr_objects[200].rot[1].y = 0.0f;
+        CHECK(sv_train_derailed(200));
+        sr_objects[200].rot[1].y = 1.0f;
+        sr_objects[200].type = 5;
+        CHECK(!sv_train_derailed(200) && !sv_train_derailed(-1) && !sv_train_derailed(SR_MAX_OBJECT));
+        sr_objects[200] = saved;
+        sr_game.ticks = saved_ticks;
+    }
     h = sr_players[driver].human_id;
     command("nbots off");
     sv_ai_after_player(bot);

@@ -897,6 +897,16 @@ static int move_checks(SvOwner owner)
         STEP(props->get(owner, target_id, train, 0, &v) == SV_OK && props->get(owner, last_id, train, 0, &v) == SV_OK);
         v.i = 1;
         STEP(props->set(owner, target_id, train, 0, v) == SV_DENIED && props->set(owner, last_id, train, 0, v) == SV_DENIED);
+        /* The off-track reads: a locomotive gives a number, a car gives 0, and both are read only. */
+        {
+            uint32_t off_id = 0, derail_id = 0;
+            STEP(props->find(owner, "train.off_track_ticks", &off_id) == SV_OK && props->find(owner, "train.derailed", &derail_id) == SV_OK);
+            STEP(props->get(owner, off_id, train, 0, &v) == SV_OK && v.i >= 0);
+            STEP(props->get(owner, derail_id, train, 0, &v) == SV_OK && (v.i == 0 || v.i == 1));
+            STEP(props->get(owner, derail_id, car, 0, &v) == SV_OK && v.i == 0);
+            v.i = 1;
+            STEP(props->set(owner, off_id, train, 0, v) == SV_DENIED && props->set(owner, derail_id, train, 0, v) == SV_DENIED);
+        }
     }
     /* The color and the key of a vehicle. A piece of the train is refused. */
     {
@@ -1231,7 +1241,7 @@ static int props_checks(SvOwner owner)
         STEP(info.id == id);
         ++count;
     }
-    STEP(count == 45);
+    STEP(count == 47);
     /* Read. */
     STEP(props->get(owner, pid_health, human, 0, &v) == SV_OK && v.i == 80);
     STEP(props->get(owner, pid_health, player, 0, &v) == SV_NOT_FOUND && props->get(owner, pid_health, human, 1, &v) == SV_INVALID);
