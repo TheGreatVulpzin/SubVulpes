@@ -70,6 +70,10 @@ static SvResult SV_CALL world_command(SvOwner owner, uint64_t actor, const char 
         to.x = 40000;
         WORLD_CHECK(world_read->surface(owner, from, to, &hit) == SV_INVALID);
         WORLD_CHECK(world_read->surface(owner, from, to, NULL) == SV_INVALID);
+    } else if (!strcmp(arguments, "blocks-list")) {
+        WORLD_CHECK(world_write->block_set(owner, 3, 126, 63, 127, SV_BLOCK_SOLID, 30) == SV_OK);
+        WORLD_CHECK(world_write->block_set(owner, 3, 126, 63, 127, SV_BLOCK_SOLID, 44) == SV_INVALID);
+        WORLD_CHECK(world_write->block_set(owner, 3, 126, 63, 127, SV_BLOCK_CLEAR, 0) == SV_OK);
     } else if (!strcmp(arguments, "blocks")) {
         WORLD_CHECK(world_write->block_set(owner + 1, 3, 1, 1, 1, SV_BLOCK_SOLID, 7) == SV_STATE);
         WORLD_CHECK(world_write->block_set(owner, 3, 127, 63, 127, SV_BLOCK_SOLID, 8) == SV_OK);

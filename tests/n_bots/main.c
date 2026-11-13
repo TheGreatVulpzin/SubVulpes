@@ -310,6 +310,8 @@ int main(int argc, char **argv)
      * so three ticks of 16 ms send three frames. Every frame has what the client sends: 38 bytes, mode 1, Speex narrowband mode 5. */
     {
         int head = sr_speex.voice_ring[bot].head & 0x3f, t, f;
+        /* The game sets voice_off to 1 for every bot, and a player skips a speaker with that bit. A clip must clear it while it plays. */
+        sr_speex.voice_ring[bot].voice_off = 1;
         command("nbots voice-play");
         if (sv_voice_available()) {
             for (t = 0; t < 4000 && sr_speex.voice_ring[bot].head == head; ++t) {
@@ -319,6 +321,7 @@ int main(int argc, char **argv)
             sv_voice_tick();
             sv_voice_tick();
             CHECK(sr_speex.voice_ring[bot].head == ((head + 3) & 0x3f));
+            CHECK(sr_speex.voice_ring[bot].voice_off == 0);
             for (f = 0; f < 3; ++f) {
                 int k = (head + f) & 0x3f;
                 CHECK(sr_speex.voice_ring[bot].size[k] == 38 && sr_speex.voice_ring[bot].mode[k] == 1);
@@ -327,6 +330,7 @@ int main(int argc, char **argv)
             sv_voice_tick();
             CHECK(sr_speex.voice_ring[bot].head == ((head + 3) & 0x3f));
             CHECK(!sv_voice_busy(sv_entity_at(SV_ENTITY_PLAYER, (uint32_t)bot)));
+            CHECK(sr_speex.voice_ring[bot].voice_off == 1);
         }
     }
     /* A looping WAV file plays from an item. The emitter holds the item, the range and the listener. */

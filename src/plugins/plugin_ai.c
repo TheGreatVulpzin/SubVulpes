@@ -484,6 +484,16 @@ static void insert_street(SvVector position, SvAiStreetPosition *list, uint32_t 
     ++*used;
 }
 
+/* A road with bad data is skipped, and the scan goes on with the others. The log names the first skipped road, so the owner can see it. */
+static void street_skip(int road, const char *why)
+{
+    static int noted;
+    if (noted < 3) {
+        ++noted;
+        sv_log("The street scan skips road %d: %s.", road, why);
+    }
+}
+
 /* Finds the best candidate of each lane inside the radius and keeps the nearest capacity of them. */
 static SvResult street_scan(SvVector position, float radius, uint32_t kinds, double human_gap2, double object_gap2,
     SvAiStreetPosition *list, uint32_t capacity, uint32_t *found_count)
@@ -502,16 +512,23 @@ static SvResult street_scan(SvVector position, float radius, uint32_t kinds, dou
         vec3 start, end;
         double length, begin, finish, rise, ramp_start, ramp_length, norm, side_norm;
         int start_extent, end_extent;
-        if (!road_point_valid(&point) || r->width[0] < 0 || r->width[0] > 2 ||
-            r->width[1] < 0 || r->width[1] > 2)
-            return SV_FAILED;
+        if (!road_point_valid(&point)) {
+            street_skip(road, "the road or its crossings do not link");
+            continue;
+        }
+        if (r->width[0] < 0 || r->width[0] > 2 || r->width[1] < 0 || r->width[1] > 2) {
+            street_skip(road, "a lane count is outside 0 to 2");
+            continue;
+        }
         start = g_city.intersections[r->ends[0]].pos;
         end = g_city.intersections[r->ends[1]].pos;
         if (!position_valid((SvVector){start.x, start.y, start.z}) ||
             !position_valid((SvVector){end.x, end.y, end.z}) ||
             !position_valid((SvVector){r->dir.x, r->dir.y, r->dir.z}) ||
-            !position_valid((SvVector){r->side.x, r->side.y, r->side.z}))
-            return SV_FAILED;
+            !position_valid((SvVector){r->side.x, r->side.y, r->side.z})) {
+            street_skip(road, "a position or a direction is not a valid number");
+            continue;
+        }
         length = ((double)end.x - start.x) * r->dir.x +
             ((double)end.y - start.y) * r->dir.y + ((double)end.z - start.z) * r->dir.z;
         norm = (double)r->dir.x * r->dir.x + (double)r->dir.y * r->dir.y + (double)r->dir.z * r->dir.z;
@@ -520,16 +537,20 @@ static SvResult street_scan(SvVector position, float radius, uint32_t kinds, dou
         end_extent = g_city.intersections[r->ends[1]].extent[r->kind + 2];
         if (norm < 0.999 || norm > 1.001 || side_norm < 0.999 || side_norm > 1.001 ||
             r->dir.y != 0 || r->side.y != 0 || start_extent < 0 || start_extent > 64 ||
-            end_extent < 0 || end_extent > 64)
+            end_extent < 0 || end_extent > 64) {
+            street_skip(road, "a direction is not a unit vector, or a crossing extent is out of range");
             continue;
+        }
         begin = start_extent * 4.0;
         finish = length - end_extent * 4.0;
         rise = (double)end.y - start.y;
         ramp_length = (rise < 0 ? -rise : rise) * 6.0;
         /* City ramps use six four-unit tiles for each four-unit height step. */
         ramp_start = begin + (double)((int)((finish - begin) / 4.0) / 2) * 4.0 - ramp_length * 0.5;
-        if (ramp_length > finish - begin)
+        if (ramp_length > finish - begin) {
+            street_skip(road, "the ramp is longer than the road");
             continue;
+        }
         begin += 8.0;
         finish -= 8.0;
         if (finish < begin)

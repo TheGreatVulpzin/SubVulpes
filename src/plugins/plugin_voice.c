@@ -189,6 +189,9 @@ static int play_live(const Play *p)
 /* The worker thread waits first, so its memory is never freed under it. */
 static void play_free(Play *p)
 {
+    /* The game sets voice_off to 1 for a bot, because a bot has no client that speaks. A clip turns it off while it plays. It goes back to 1 here. */
+    if (p->owner && !p->is_item && (unsigned)p->index < SR_MAX_PLAYER)
+        sr_speex.voice_ring[p->index].voice_off = 1;
     if (p->thread) {
         WaitForSingleObject(p->thread, INFINITE);
         CloseHandle(p->thread);
@@ -388,6 +391,9 @@ void sv_voice_tick(void)
                 p->pos = 0;
             }
             n = p->clip[p->pos];
+            /* A player skips a speaker with voice_off set. The game sets it for every bot, so a clip on a bot clears it. */
+            if (!p->is_item && (unsigned)p->index < SR_MAX_PLAYER)
+                sr_speex.voice_ring[p->index].voice_off = 0;
             ring_put(p->is_item ? &item_rings[i] : &sr_speex.voice_ring[p->index], p->clip + p->pos + 1, n);
             p->pos += 1u + n;
         }

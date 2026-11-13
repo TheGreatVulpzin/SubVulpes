@@ -184,6 +184,16 @@ static void edit_note(SvOwner owner, uint32_t area, int x, int y, int z, int sec
     }
 }
 
+/* The number of materials that a block may use. The server fills the names of the materials in sr_data_materials.records and the count in
+ * sr_data_materiallist.num_materials, and sr_data_materials.count can stay 0. So the count of the list counts when the store has none. */
+static int material_count(void)
+{
+    int n = sr_data_materials.count;
+    if (n <= 0)
+        n = sr_data_materiallist.num_materials;
+    return n > 1024 ? 1024 : n;
+}
+
 SvResult SV_CALL sv_level_block_set(SvOwner owner, uint32_t area, int32_t x, int32_t y, int32_t z,
     uint32_t value, uint32_t material)
 {
@@ -194,7 +204,7 @@ SvResult SV_CALL sv_level_block_set(SvOwner owner, uint32_t area, int32_t x, int
     SvResult result;
     if (!sv_plugins_write_context(owner) || !sv_game_is_ready()) return SV_STATE;
     if (value > SV_BLOCK_SOLID || material >= 1024 || (value &&
-        (sr_data_materials.count <= 0 || material >= (uint32_t)sr_data_materials.count))) return SV_INVALID;
+        (material_count() <= 0 || material >= (uint32_t)material_count()))) return SV_INVALID;
     result = sv_level_cell(area, x, y, z, &sector[0], &cell[0]);
     if (result != SV_OK) return result;
     if (sector[0] >= 0) {

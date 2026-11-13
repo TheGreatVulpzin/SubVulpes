@@ -75,6 +75,15 @@ void test_plugin_world(void)
     g_areas[3].chunks[0].used = 1;
     WORLD_CHECK(((int *)(uintptr_t)g_areas[3].chunk_index)[3] == old_chunk);
     command("blocks");
+    /* The real server leaves sr_data_materials.count at 0 and fills the count of the list. The block API must use the list. */
+    {
+        int list_count = sr_data_materiallist.num_materials;
+        sr_data_materials.count = 0;
+        sr_data_materiallist.num_materials = 44;
+        command("blocks-list");
+        sr_data_materiallist.num_materials = list_count;
+        sr_data_materials.count = 16;
+    }
     WORLD_CHECK(area_getblocktexture(3, 10, 4, 10, 0) == 9);
     WORLD_CHECK(area_getblock(3, 127, 63, 127) != 0);
     sv_level_release(999);

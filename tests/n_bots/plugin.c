@@ -262,7 +262,11 @@ static int run(SvOwner owner, const char *text)
         STEP(ai->chase_mode(owner, driver, 1) == SV_STATE);
     } else if (!strcmp(text, "bad-graph")) {
         SvAiStreetPosition out = {sizeof out}, saved = out;
-        STEP(ai->street_near(owner, (SvVector){80, 5.5f, 2}, 16, &out) == SV_FAILED);
+        /* A count out of range fails the scan. A road with bad links is skipped, so the scan finds nothing. */
+        {
+            SvResult found = ai->street_near(owner, (SvVector){80, 5.5f, 2}, 16, &out);
+            STEP(found == SV_FAILED || found == SV_NOT_FOUND);
+        }
         STEP(!memcmp(&out, &saved, sizeof out));
     } else if (!strcmp(text, "possess")) {
         STEP(ai->unpossess(owner, receiver) == SV_NOT_FOUND);

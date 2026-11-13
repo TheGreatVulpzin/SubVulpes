@@ -264,7 +264,7 @@ namespace SubVulpes
                 AddRow(t, "Game Mode", null, modeBox, "Restart required");
                 AddRow(t, "Max Players", null, playersBox, "Restart required");
                 AddRow(t, "Round Time", "Minutes in Round mode.", roundBox, null);
-                AddRow(t, "Voice Chat", "Players hear each other. Plugin sounds need it on.", voiceBox, "Restart required");
+                AddRow(t, "Voice Chat", null, voiceBox, "Restart required");
                 WatchSettings();
             });
         }
