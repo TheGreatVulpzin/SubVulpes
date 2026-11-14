@@ -32,6 +32,9 @@ void disablesocket(int index);
 int getmasterserverip(void);
 int server_playermessage(int player, char *text);
 void calculateplayervoice(int conn, int player);
+/* A voice packet carries the frames of a plugin sound. source is the player index, or SR_MAX_PLAYER plus the emitter number. The first call for a sound
+ * writes one line to the log, so the owner can see that the server sent it. */
+void sv_voice_note_sent(int source);
 void serversend(void);
 void packevent(int index, int conn);
 void packobjectpacket(int conn, int player);

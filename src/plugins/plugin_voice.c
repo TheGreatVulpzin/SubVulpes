@@ -109,6 +109,7 @@ typedef struct {
     volatile LONG done; /* 0 in work, 1 done, 2 failed */
     uint8_t *result;
     size_t result_size;
+    int noted; /* 1 after the log line about the first packet. */
 } Play;
 
 typedef struct {
@@ -396,6 +397,19 @@ void sv_voice_tick(void)
                 sr_speex.voice_ring[p->index].voice_off = 0;
             ring_put(p->is_item ? &item_rings[i] : &sr_speex.voice_ring[p->index], p->clip + p->pos + 1, n);
             p->pos += 1u + n;
+        }
+    }
+}
+
+void sv_voice_note_sent(int source)
+{
+    int i;
+    for (i = 0; i < PLAY_MAX; ++i) {
+        Play *p = &plays[i];
+        int match = source >= SR_MAX_PLAYER ? (p->is_item && i == source - SR_MAX_PLAYER) : (!p->is_item && p->index == source);
+        if (p->owner && p->clip && !p->noted && match) {
+            p->noted = 1;
+            sv_log("Voice sound: the first packet with the frames of the %s %d goes to a player.", p->is_item ? "item" : "bot", (int)p->index);
         }
     }
 }

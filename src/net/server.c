@@ -751,6 +751,7 @@ static void send_voice(Connection *c, int conn)
             const VoiceRing *ring = slot->player >= SR_MAX_PLAYER ? (const VoiceRing *)sv_voice_emitter_ring(slot->player - SR_MAX_PLAYER)
                                                                  : &sr_speex.voice_ring[slot->player];
             uint32_t k = (uint32_t)(ring->head - 4) & 0x3f;
+            sv_voice_note_sent(slot->player);
             pbitwrite((const uint32_t *)&slot->human, 8);
             pbitwrite((const uint32_t *)&slot->item, 8);
             while ((int)k != ring->head) {
