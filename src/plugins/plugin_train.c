@@ -164,11 +164,18 @@ SvResult SV_CALL sv_train_create(SvOwner owner, uint32_t piece, uint32_t station
         return SV_LIMIT;
     pos = sr_data_track[piece].pos;
     pos.y = (float)((double)pos.y + 1.625);
-    face_toward(rot, sr_data_track[to].pos.x - pos.x, sr_data_track[to].pos.z - pos.z);
+    /* The trains of the game all drive the same way around the loop: from a piece to the piece with the next lower number, and from piece 0 to
+     * the last piece (measured in the real server on 2026-11-13). So the train faces the piece before the one that it starts on. Facing the
+     * station in a straight line sent a train backward at the start. */
+    {
+        int ahead = piece ? (int)piece - 1 : sr_data_numoftracks - 1;
+        face_toward(rot, sr_data_track[ahead].pos.x - sr_data_track[piece].pos.x, sr_data_track[ahead].pos.z - sr_data_track[piece].pos.z);
+    }
     made = createvehicle(0, &pos, rot);
     if (made < 0)
         return SV_FAILED;
     sr_objects[made].track_target = to;
+    sv_log("A plugin made a train: object %d on track piece %u, going to piece %d.", made, piece, to);
     contact_tick[made] = (uint32_t)sr_game.ticks + 1u; /* A train that is made off the track counts from now. */
     *locomotive = sv_entity_at(SV_ENTITY_OBJECT, (uint32_t)made);
     return SV_OK;

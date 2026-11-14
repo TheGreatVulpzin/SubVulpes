@@ -462,8 +462,10 @@ void objecttrainsimulation(int obj)
         track_bond(p, 0.015625f, 0.25f);
         o->track_last = t;
         sv_train_contact(obj);
-        if (o->linked_object != -1)
+        if (o->linked_object != -1) {
           sr_objects[o->linked_object].track_last = t;
+          sv_train_contact(o->linked_object); /* The wheels are on the bogies. The locomotive counts their contact. */
+        }
       }
       if (lineintersecttrackrail(&o->pos.x, &sr_particles[p].pos.x, t))
         track_bond(p, 0.00390625f, 0.125f);
