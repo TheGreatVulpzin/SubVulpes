@@ -417,7 +417,7 @@ static int road_point_valid(const SvAiStreetPoint *point)
     if (g_city.num_roads < 1 || g_city.num_roads > 512 ||
         g_city.num_intersections < 1 || g_city.num_intersections > 1024 ||
         point->road >= (uint32_t)g_city.num_roads ||
-        (point->direction != 0 && point->direction != 1) || point->lane < 0 || point->lane > 1)
+        (point->direction != 0 && point->direction != 1) || point->lane < 0 || point->lane > 2)
         return 0;
     r = &g_city.roads[point->road];
     if (r->kind != 0 && r->kind != 1)
@@ -516,8 +516,9 @@ static SvResult street_scan(SvVector position, float radius, uint32_t kinds, dou
             street_skip(road, "the road or its crossings do not link");
             continue;
         }
-        if (r->width[0] < 0 || r->width[0] > 2 || r->width[1] < 0 || r->width[1] > 2) {
-            street_skip(road, "a lane count is outside 0 to 2");
+        /* The real map has 3 lanes on each side of every road. The lane index goes from 0 to 2. */
+        if (r->width[0] < 0 || r->width[0] > 3 || r->width[1] < 0 || r->width[1] > 3) {
+            street_skip(road, "a lane count is outside 0 to 3");
             continue;
         }
         start = g_city.intersections[r->ends[0]].pos;
@@ -804,6 +805,8 @@ static const char *possess_refusal(int32_t receiver, int32_t donor, int old_body
         return "a body sits in a vehicle (get out first)";
     return NULL;
 }
+
+#define SV_AIM_POSTURE_ARM 1.56f
 
 static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags)
 {
@@ -1231,10 +1234,14 @@ void sv_ai_after_player(int32_t index)
     if (controls[index].aim == 1) {
         sr_players[index].input_buttons |= 2u;
         sr_players[index].move_mode = 2;
+        /* The arm pose of the aim posture points the gun 0.78 rad off the view of a bot, because a bot has no arm angle from a client. The
+         * arm angle puts the gun back on the view. Measured in the real server on 2026-11-13: each unit of arm_axis turns the gun by 0.5 rad. */
+        sr_players[index].input_extra[0] = SV_AIM_POSTURE_ARM;
     }
     if (controls[index].aim == 0) {
         sr_players[index].input_buttons &= ~2u;
         sr_players[index].move_mode = 1;
+        sr_players[index].input_extra[0] = 0.0f;
     }
 }
 

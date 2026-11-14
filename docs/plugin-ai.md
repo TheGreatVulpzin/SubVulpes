@@ -61,7 +61,7 @@ The default aim behavior also stays with the game.
 The new policy methods require a consistent body and the matching game hooks.
 They return `SV_STATE` until those conditions hold.
 
-A street point contains a road index, direction 0 or 1, and lane 0 or 1.
+A street point contains a road index, direction 0 or 1, and lane 0 to 2. The real map has 3 lanes on each side of every road.
 The route must connect the destination of each point to the start of the next point.
 The last point must connect to the first point. Immediate reversal on the same road is refused.
 The API checks road and intersection capacities, endpoint indices and reciprocal road membership.

@@ -191,7 +191,7 @@ int ai_fixture(const SvHost *host, SvOwner owner)
     roads[0].direction = 2;
     STEP(api->street_route(owner, driver, roads, 4) == SV_INVALID);
     roads[0] = street[0];
-    roads[0].lane = 2;
+    roads[0].lane = 3;
     STEP(api->street_route(owner, driver, roads, 4) == SV_INVALID);
     roads[0] = street[2];
     STEP(api->street_route(owner, driver, roads, 4) == SV_INVALID);
