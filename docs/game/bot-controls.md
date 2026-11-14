@@ -16,6 +16,11 @@ Input mask 8 multiplies either speed by 0.625.
 These are speed targets in the existing walk code. This change does not change that code.
 The original client was not tested. Client effect unknown.
 
+**The arm angle (2026-11-13).** A bot has no client, so its arm angle (`input_extra[0]`, the `arm_axis` of the human) stays 0. In the aim posture that leaves the gun 0.78 rad (45 degrees) off the view, so every shot missed.
+A probe plugin (`tests/duel_probe.c`, run by `tests/probe_run.ps1`) measured it in the real server: each unit of `arm_axis` turns the gun by 0.5 rad. So `aim_mode` 1 now sets `arm_axis` to 1.56, and 0 sets it back to 0.
+With that, 90 shots at 14 units took a target from 1000 to 21 health. The default hip fire of the game, with no `aim_mode`, also hits.
+A bot does not fire at a human of its own team that stands in its line of fire (`friend_in_line` in `player_ai.c`). In the world mode every human starts in team 7, so two bots in the same team never shoot each other. Put the target in another team.
+
 ## Driver chase (N59)
 
 `chase_mode(owner, bot, enabled)` appends a method to `SvGameAi`, capability 3, version 1.
@@ -170,6 +175,15 @@ A resting or moving train on the track touches a piece on every tick, so the val
 The host does not act. A plugin polls `train.derailed`, for example once each second, then it calls `train_remove` or tells the players. The host writes no event, so a plugin that wants one polls.
 Limits: a train that the host never saw touch the track reads 0 until its first contact, except a train from `train_create`, which counts from its creation. The 96 ticks and the 0.3 tilt are choices of this API, read from the code and not tested in the game.
 
+**The way of a made train (2026-11-14).** A probe plugin measured the trains of the game in the real server. They all drive the same way around the loop: from a piece to the piece with the next lower number, and from piece 0 to the last piece. `train_create` faces the new train toward that next piece, so it starts forward. A straight line to the station sent it backward at the start.
+A train stops when it comes within 128 units of its target piece, so a train that starts nearer than that stands still at once. A piece 18 pieces before station A (piece 92) gives about 250 units of drive. A train made on top of a train of the game, for example on piece 2 just after the round starts, collides with it and bounces.
+`train.derailed` read 0 for a train on the track and counted up for a train that no wheel touched.
+
+**Client test of 2026-11-12 and 2026-11-13: the original client does not show a train that `train_create` makes.** A player saw a train for half a second, and then it vanished. Another player saw it once and a third never saw it. An engine sound of a car stayed after `train_remove`.
+The reason, read from the code: the creation event of an object carries the type and the color only (`createevent_createobject`). The client makes its own trains when it sets up the round, and it ties the locomotive to its two bogies there. A train that the server makes in the middle of a round has no such tie on the client.
+The server also sends the state of the 16 objects with the best score only (2 full, 6 coarse, 8 place), by distance, so a far train is seldom sent.
+The server side works: the train drives, the speed and stop properties work, and `train.derailed` reads it. Use `train_create` for the server logic and for a modified client such as OverRosa. With the original client, a train that a plugin makes can be invisible or ghostly until the round resets.
+
 ## Driver speed (N64)
 
 `driver_speed(owner, bot, speed)` appends a method to `SvGameAi`, capability 3, version 1.
@@ -259,7 +273,7 @@ The output size must cover `SvAiStreetPosition`.
 The result copies one street point, position, direction vector and next node index.
 It returns no pointer into the shared road graph and allocates no memory.
 
-The search checks at most 512 roads, two directions and two lanes per direction.
+The search checks at most 512 roads, two directions and three lanes per direction.
 Each lane has 17 samples, at eight-unit steps within 64 units of the projection.
 Samples stay eight units beyond each intersection extent and follow the six-tile city ramp.
 The result is a car position, 1.5 units above the street.
@@ -267,7 +281,7 @@ This bounded search can miss a free position between samples or farther along th
 A candidate needs 16 units from every active object center and four units from every active human center.
 This is a bounded center-distance check. It does not reserve space or prove clearance for every vehicle shape.
 No candidate returns `SV_NOT_FOUND`. Bad arguments return `SV_INVALID`.
-Bad graph capacities, endpoints, membership, geometry or lane counts return `SV_FAILED`.
+A graph with a count out of range returns `SV_FAILED`. A road with bad endpoints, membership, geometry or a lane count above 3 is skipped, and the log names the first three skipped roads.
 An invalid context returns `SV_STATE`.
 Errors leave the output unchanged.
 The query changes no game state, sends no packet and needs no restart.
