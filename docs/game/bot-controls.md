@@ -195,7 +195,7 @@ the server, so a write for that body returns `SV_DENIED`, and a body that a play
 speed of the game while the player holds it. The scale belongs to one human reference in one world: a new human in the
 slot and a world reset start at 1. The last plugin that writes it owns it, and its stop gives 1 back.
 `add` returns `SV_DENIED`. The server moves the body, so the original client sees the new speed through the usual bone
-updates. Client effect unknown: no playtest ran.
+updates. A playtest on the 0.24 client showed a bot that runs at scales 1 to 3, and at 3 it did not trip. Other clients were not tested.
 
 ## Aim noise and sight range (N68)
 
