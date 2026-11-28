@@ -7,6 +7,8 @@
 #include "sr_types.h"
 
 void humansimulation(void);
+/* The walk of a standing human on foot, in each tick. Not static, so that a test can run it with no level. */
+void human_walk(Human *hu, const vec3 *floor_vel);
 void human_leavevehicle(int human);
 
 /* human_body.c */

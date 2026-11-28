@@ -27,6 +27,7 @@ Errors leave game records and output buffers unchanged.
 | `road` | Copy road `index` of the street map: the count, the end intersections, the kind, the lanes and the direction. An index from the count up returns `SV_NOT_FOUND`. |
 | `intersection` | Copy intersection `index`: the count, the position, the road and the extent at each side and the light of each side. An index from the count up returns `SV_NOT_FOUND`. |
 | `aim_snap` | Accept 0 or 1. With 1 the bot turns to its aim at once, on foot and as a passenger. Release and stop clear it. |
+| `move_mode` | Accept 0 (run, as a player who runs), 1 (walk, the mode of the game for bots) or 2 (slow), or -1 to end. `aim_mode` 1 keeps mode 2. Release and stop restore mode 1. See [bot controls](game/bot-controls.md#walk-mode-and-walk-scale-n80). |
 
 Route coordinates must be finite and within plus or minus 32768 on each axis.
 Invalid coordinates, a null nonempty array or more than 64 points return `SV_INVALID`.

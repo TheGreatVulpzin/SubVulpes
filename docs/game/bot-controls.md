@@ -168,6 +168,35 @@ A bot that does not drive a car returns `SV_STATE`. A stale reference returns `S
 The setting is part of the bot control lease. Release, plugin stop, slot reuse and world reset clear it.
 The server drives the car, so no client effect is expected.
 
+## Walk mode and walk scale (N80)
+
+`move_mode(owner, bot, mode)` appends a method to `SvGameAi`, capability 3, version 1.
+The game makes every bot walk: it writes `move_mode` 1 in the setup and nothing changes it, while a client sends the
+mode of a player. Mode 0 runs (target speed 0.15 in each tick), 1 walks (0.05) and 2 walks slowly (0.025).
+The method sets the mode of a bot on foot after each bot update, and the player simulation copies it to the human.
+-1 ends the setting and gives mode 1 back at once. `aim_mode` 1 keeps the last word, because mode 2 is the posture of
+the aim: a bot that aims walks slowly, and `aim_mode` 0 gives the chosen mode back. The setting is part of the bot
+control lease. Release and plugin stop end it and set mode 1. After slot reuse or a world reset the game keeps the mode
+that the record has, as for `aim_mode`. A human returns `SV_DENIED`, a bot with no body returns `SV_STATE`, a stale
+reference returns `SV_NOT_FOUND`, and a mode other than -1, 0, 1 or 2 returns `SV_INVALID`.
+
+The property `human.walk_scale` (float, get and set, 0.25 to 3, default 1) changes the speed of the walk itself, in
+`human_walk` of `humans.c`. A standing body moves toward the target speed of its mode, but the change in each tick has
+a limit, and 5% of the speed goes in each tick. Both together stop a body that runs near 0.089 in each tick, well below
+the target of 0.15. The scale multiplies the target speed and scales the limit the same way: the step that picks the
+limit is divided by the scale, and the limit is multiplied by it. So the top speed is the scale times the speed of the
+game, and the body reaches it in the same number of ticks. With 2 a running bot moves near 0.18 in each tick. With 1 the
+code runs as before. The leg phase follows the real speed. The balance, the muscles and a fall do not change, so a fast
+body can trip more, and above about 0.5 in each tick it may pass a thin wall in one tick: the bound of 3 keeps a running
+body near 0.27.
+
+Only a body with no player or with a bot takes a scale. The client of a real player moves its own body and would fight
+the server, so a write for that body returns `SV_DENIED`, and a body that a player takes later (`possess`) walks at the
+speed of the game while the player holds it. The scale belongs to one human reference in one world: a new human in the
+slot and a world reset start at 1. The last plugin that writes it owns it, and its stop gives 1 back.
+`add` returns `SV_DENIED`. The server moves the body, so the original client sees the new speed through the usual bone
+updates. Client effect unknown: no playtest ran.
+
 ## Aim noise and sight range (N68)
 
 `accuracy(owner, bot, scale)` and `sight_range(owner, bot, range)` append two methods to `SvGameAi`, capability 3, version 1.

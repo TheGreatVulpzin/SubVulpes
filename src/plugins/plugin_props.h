@@ -37,4 +37,8 @@ SvResult sv_props_add_group(const Prop *rows, size_t count);
 /* Puts back the first value of every slot of a restore row that this owner changed last. Called when a plugin stops. */
 void sv_props_release(SvOwner owner);
 
+/* The scale of the walk of a human that a plugin set with human.walk_scale, or 1. Only a body with no player or with a
+ * bot gets a scale: a client moves its own body and would fight the server. */
+float sv_props_walk_scale(int32_t human);
+
 #endif

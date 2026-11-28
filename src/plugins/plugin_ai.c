@@ -20,7 +20,7 @@ typedef struct {
     uint32_t aim_kind, aim_ticks, route_open, route_end;
     SvVector aim_point;
     SvEntity aim_entity;
-    int32_t perception, aim, chance, snap;
+    int32_t perception, aim, chance, snap, move;
     uint32_t road_count, road_next;
     SvAiStreetPoint roads[SV_AI_WAYPOINTS_MAX];
     int seated;
@@ -103,7 +103,7 @@ static Control *claim(SvOwner owner, SvEntity bot, int32_t index)
 {
     Control *c = &controls[index];
     if (!live_control(index) || c->owner != owner) {
-        if (live_control(index) && c->aim >= 0 && sr_players[index].is_bot) {
+        if (live_control(index) && (c->aim >= 0 || c->move >= 0) && sr_players[index].is_bot) {
             sr_players[index].move_mode = 1;
             sr_players[index].input_buttons &= ~2u;
         }
@@ -111,14 +111,14 @@ static Control *claim(SvOwner owner, SvEntity bot, int32_t index)
         c->owner = owner;
         c->bot = bot;
         c->reset = sv_game_reset_sequence();
-        c->perception = c->aim = c->chance = c->snap = -1;
+        c->perception = c->aim = c->chance = c->snap = c->move = -1;
     }
     return c;
 }
 
 static void clear_control(int32_t index)
 {
-    if (live_control(index) && sr_players[index].is_bot && controls[index].aim >= 0) {
+    if (live_control(index) && sr_players[index].is_bot && (controls[index].aim >= 0 || controls[index].move >= 0)) {
         sr_players[index].move_mode = 1;
         sr_players[index].input_buttons &= ~2u;
     }
@@ -400,6 +400,29 @@ static SvResult SV_CALL set_driver_speed(SvOwner owner, SvEntity bot, float spee
     c = claim(owner, bot, index);
     c->has_speed = speed != -1.0f;
     c->speed = c->has_speed ? speed : 0.0f;
+    return SV_OK;
+}
+
+/* The walk mode of a bot (N80). -1 ends the setting, and gives mode 1 back unless aim_mode 1 holds the bot. */
+static SvResult SV_CALL set_move_mode(SvOwner owner, SvEntity bot, int32_t mode)
+{
+    int32_t index;
+    Control *c;
+    SvResult result = resolve(owner, bot, &index);
+    if (result != SV_OK)
+        return result;
+    if (!sv_plugins_write_context(owner))
+        return SV_STATE;
+    if (mode < -1 || mode > 2)
+        return SV_INVALID;
+    if (!installed || body_state(index) != SV_OK)
+        return SV_STATE;
+    if (mode == -1 && (!live_control(index) || controls[index].owner != owner))
+        return SV_OK;
+    c = claim(owner, bot, index);
+    c->move = mode;
+    if (mode == -1 && c->aim != 1)
+        sr_players[index].move_mode = 1;
     return SV_OK;
 }
 
@@ -1180,6 +1203,9 @@ void sv_ai_after_player(int32_t index)
         sr_players[index].input_buttons &= ~2u;
         sr_players[index].move_mode = 1;
     }
+    /* aim_mode 1 keeps mode 2, the posture of the aim. */
+    if (controls[index].move >= 0 && controls[index].aim != 1)
+        sr_players[index].move_mode = controls[index].move;
 }
 
 int sv_ai_shot(int32_t index, int passenger)
@@ -1243,5 +1269,6 @@ const SvGameAi sv_game_ai = {
     sizeof(SvGameAi), SV_GAME_AI_VERSION,
     read_threats, set_destination, set_waypoints, set_target, override_input, release,
     set_perception, set_aim, set_chance, set_street_route, set_seated_target, set_chase, street_near, possess,
-    read_road, read_intersection, set_snap, unpossess, set_chase_effects, override_input_partial, street_list, aim_at, set_street_route_open, set_driver_speed, set_accuracy, set_sight_range
+    read_road, read_intersection, set_snap, unpossess, set_chase_effects, override_input_partial, street_list, aim_at, set_street_route_open, set_driver_speed, set_accuracy, set_sight_range,
+    set_move_mode
 };
