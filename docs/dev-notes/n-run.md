@@ -40,5 +40,5 @@ Each check was taken out, the test was built again, and `n-run-api` failed.
 ## Limits
 
 A playtest on the 0.24 client used a plugin bot that runs to a player with `move_mode` 0 and fights (walk scales 1
-to 3). The bot reached a running player, and at scale 3, the bound, it did not trip. The legs looked like a run. The
-playtest used a server with this branch and #4 together. Other clients were not tested.
+to 3). It worked as the plugin expects, and at scale 3, the bound, the bot did not trip. The playtest used a server
+with this branch and #4 together. The legs and the view of other clients were not checked one by one.
