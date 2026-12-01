@@ -783,6 +783,15 @@ static void write_api_tick(void)
         if (sr_objects[k2].active && sr_objects[k2].type == 0 && sr_objects[k2].color == 3)
             made_object = k2;
     CHECK(made_object > 0 && sr_objects[made_object].time_to_live == 0);
+    /* A write of object.color sends the creation event again, so the clients take the new color. */
+    {
+        int color_event = 0;
+        unsigned ev_i;
+        for (ev_i = (unsigned)events; ev_i != sr_numofevents; ev_i = (ev_i + 1) & 0xffff)
+            if (sr_events[ev_i].type == 3 && sr_events[ev_i].param == made_object && sr_events[ev_i].attach_id == 3)
+                color_event = 1;
+        CHECK(color_event);
+    }
     objecttimetolive();
     CHECK(!sr_objects[made_object].active && sr_objects[train_piece].active);
     check_item_links();

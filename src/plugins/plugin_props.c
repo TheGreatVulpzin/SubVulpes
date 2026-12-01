@@ -315,6 +315,13 @@ static void frozen_after(int32_t index)
     memset(&it->ang_momentum, 0, sizeof it->ang_momentum);
 }
 
+/* The client sets the color of a vehicle only when it reads the creation event, and it draws with that color at each frame.
+ * So the server sends the event again. The client also resets the face life and the tires of that vehicle. */
+static void object_color_after(int32_t index)
+{
+    createevent_createobject(index);
+}
+
 static const Prop props[] = {
     { "player.godmode", SV_ENTITY_PLAYER, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 1, player_godmode, NULL, NULL, NULL },
     { "player.admin", SV_ENTITY_PLAYER, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 1, player_admin, admin_check, admin_after, NULL },
@@ -354,7 +361,7 @@ static const Prop props[] = {
     { "human.bone_mass", SV_ENTITY_HUMAN, SV_PROP_FLOAT, 15, SV_PROP_GET | SV_PROP_SET | SV_PROP_ADD, 0.5, 50000000, human_bone_mass, NULL, NULL, NULL },
     { "human.despawn", SV_ENTITY_HUMAN, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 3600, human_despawn, despawn_check, NULL, NULL },
     { "world.clock", SV_ENTITY_WORLD, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 0x3b537f, world_clock, clock_check, NULL, NULL },
-    { "object.color", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 5, object_color, NULL, NULL, NULL },
+    { "object.color", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 5, object_color, NULL, object_color_after, NULL },
     { "object.key_away", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 1, object_key_away, train_check, NULL, NULL },
     { "train.track_target", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET, 0, 0x7fffffff, train_target, NULL, NULL, NULL },
     { "train.track_last", SV_ENTITY_OBJECT, SV_PROP_INT, 1, SV_PROP_GET, 0, 0x7fffffff, train_last, NULL, NULL, NULL },
