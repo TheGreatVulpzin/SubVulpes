@@ -18,6 +18,9 @@ The server writes the result of each case to `logs/`. Send the log after the run
 | `ai_duel` | Stage 0 shots at the head, stage 1 none, stage 2 at the torso. | Same aim change. Try it in more than one place. |
 | `ai_seated` | The bot in the car shoots the bot outside. | Same aim change. |
 | `possess_keep` | The body keeps the team of the bot. | New flag `SV_POSSESS_KEEP_TEAM`. |
+| `mission_shared` | Both teams hold a slot of the same mission. After the cancel, say if it left both lists. | New call `acquisition` (N78, Murilo). Also answers if `cancel` on the first slot ends the scenario for all. |
+| `arm_pose` | Guard, then a punch with one arm, then guard, then the arms go back to the game. | New properties `human.arm_pose` and `human.arm_target` (N79, Murilo). |
+| `bot_run` | The bot runs, walks slowly, runs about three times faster than a player, then walks again. | New call `move_mode` and property `human.walk_scale` (N80, Murilo). |
 | `possess` | You control the bot, then get your own body back. | `possess` now takes flags. |
 | `train_make` | The new train drives to the station and its door opens. | Known client limit: a train made in mid-round may not show. Report what you see. |
 | `train_drive` | Brake, release, fast, slow, turn. The state line shows speed and derail. | New facing and derail properties. |
