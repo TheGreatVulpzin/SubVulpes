@@ -23,7 +23,9 @@ That follow-up does not block S1 closure or establish full gameplay equivalence.
 **Complete for the structural migration.** The server owns 138 separate typed objects, with no reconstructed image region.
 Initial values, capacities, aliases and deterministic entity checks match the upstream migration tests.
 The independent source review finds no actionable introduced defect. The native checks pass again at closure.
-The type and storage generators run without a game executable. The deferred client playtest remains a follow-up.
+The type headers and `storage.c` are plain source: no generator and no game executable are needed.
+The server calls the system direct (`src/platform/os_calls.c`): there is no import table and no `sr_import`.
+The deferred client playtest remains a follow-up.
 S3 runtime implementation is in progress. See [S3 evidence](s3.md).
 
 ## S3: Core boundaries and official native plugins

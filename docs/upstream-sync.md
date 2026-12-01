@@ -103,7 +103,7 @@ The review uses the source diff and local verification evidence. It is not a mul
 
 Closure rechecks pass:
 
-- `python -I tools/re/gen_storage.py --check`: 138 objects and 499,799,832 declared bytes.
+- `python -I tools/re/gen_storage.py --check`: 138 objects and 499,799,832 declared bytes (the generator was removed later).
 - `python -I tools/ci/check_native.py`: 67 sources, without image storage or address dispatch.
 - Native storage executable: 138 initial objects, 276 state digests, nine boundary cases and 65,536 synthetic client records.
 
