@@ -71,7 +71,7 @@ set_target_properties(sv-n-roads-fixture PROPERTIES PREFIX "" OUTPUT_NAME n-road
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 add_test(NAME n-roads-api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_n_roads.py" "${CMAKE_BINARY_DIR}")
 add_executable(sv-n-mission-test tests/n_mission/main.c tests/systems/world.c
-    tests/platform_support.c src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
 target_include_directories(sv-n-mission-test PRIVATE src/include src/platform src/common src/net src/game src/plugins tests/systems)
 target_compile_definitions(sv-n-mission-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
 target_compile_options(sv-n-mission-test PRIVATE /W4 /WX /utf-8)
@@ -86,7 +86,7 @@ set_target_properties(sv-n-mission-fixture PROPERTIES PREFIX "" OUTPUT_NAME n-mi
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 add_test(NAME n-mission-api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_n_mission.py" "${CMAKE_BINARY_DIR}")
 add_executable(sv-n-arms-test tests/n_arms/main.c tests/systems/world.c
-    tests/platform_support.c src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
 target_include_directories(sv-n-arms-test PRIVATE src/include src/platform src/common src/net src/game src/plugins tests/systems)
 target_compile_definitions(sv-n-arms-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
 target_compile_options(sv-n-arms-test PRIVATE /W4 /WX /utf-8)
@@ -101,7 +101,7 @@ set_target_properties(sv-n-arms-fixture PROPERTIES PREFIX "" OUTPUT_NAME n-arms-
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 add_test(NAME n-arms-api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_n_arms.py" "${CMAKE_BINARY_DIR}")
 add_executable(sv-n-run-test tests/n_run/main.c tests/systems/world.c
-    tests/platform_support.c src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
 target_include_directories(sv-n-run-test PRIVATE src/include src/platform src/common src/net src/game src/plugins tests/systems)
 target_compile_definitions(sv-n-run-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
 target_compile_options(sv-n-run-test PRIVATE /W4 /WX /utf-8)
