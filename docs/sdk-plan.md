@@ -148,7 +148,7 @@ Total: about 10 days, without WP9. Stop after each milestone, run the full check
 1. On a clean folder, unzip the SDK, build the template, pack it, install it on a test server with the launcher in one dialog, and run its scenario. All steps pass.
 2. The same "health commands" scenario passes for the C and Lua versions. The WASM version joins when WP9 starts.
 3. The limit tests of WP10 pass.
-4. `ctest`, `gen_storage --check`, `check_native` and `check_repo` pass. No third-party source is in the repository.
+4. `ctest`, `check_native` and `check_repo` pass. No third-party source is in the repository.
 5. A removal proof exists for each security check: the capability wall, the script sandbox, the budgets and the bounds of the bindings.
 
 ## Risks
@@ -178,8 +178,8 @@ The first editor keeps working on the game API in the main checkout while the se
 
 - Work in a new worktree: `git worktree add ..\SubVulpes-SVS-codex-sdk -b codex/sdk`. Do not use the old folder `..\SubVulpes-SVS-codex`, which the owner must delete by hand. Keep every temporary file under `build/` so the owner can delete the worktree.
 - Read `CLAUDE.md` first. English for code, comments, documents and commits. Short commits. No AI coauthor lines. No push, no tag, no merge. The owner merges.
-- Keep the behavior of S0. Do not edit generated files by hand.
-- Run `tools\build_hook.bat`, `ctest`, `python -I tools/re/gen_storage.py --check`, `python -I tools/ci/check_native.py` and `python -I tools/ci/check_repo.py` before each commit.
+- Keep the behavior of S0.
+- Run `tools\build_hook.bat`, `ctest`, `python -I tools/ci/check_native.py` and `python -I tools/ci/check_repo.py` before each commit.
 - Lint the prose: `python3 <skills>/asd-ste100/scripts/ste-lint.py --fail-over 2.5 FILE`.
 - You are the only editor now, so you may change `plugin_host.c`, `plugin_files.c`, `plugin_internal.h`, `Launcher.cs`, `CMakeLists.txt` and the release scripts. Keep each change small and tested.
 - Prefer a long build or test in the background and prepare the next step while it runs.

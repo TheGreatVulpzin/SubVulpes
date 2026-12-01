@@ -29,7 +29,6 @@ cmd /c tools\build_hook.bat
 cmake -S . -B build/server -G 'NMake Makefiles' -DCMAKE_BUILD_TYPE=Release "-DSV_SDK_VERSION=$version"
 cmake --build build/server --target sdk-package
 ctest --test-dir build/server --output-on-failure
-python -I tools/re/gen_storage.py --check
 python -I tools/ci/check_native.py
 python -I tools/ci/check_repo.py
 git diff --check

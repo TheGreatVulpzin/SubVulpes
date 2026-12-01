@@ -39,8 +39,6 @@ CI now checks storage regeneration and the built server dependency closure.
 
 ```text
 tools\build_hook.bat
-python -I tools/re/gen_types.py
-python -I tools/re/gen_storage.py --check
 python -I tools/ci/check_native.py
 python -I tools/ci/check_repo.py
 git diff --check

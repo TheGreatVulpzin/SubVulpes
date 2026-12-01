@@ -12,18 +12,16 @@ Official plugins use the public API and separate versions/packages so compatible
 - Build the normal server and launcher with `tools\build_hook.bat`.
 - The server uses direct C calls and separate typed objects in `src/server/storage.c`.
 - Keep image allocation, address dispatch, lifted sources and verification adapters out of the server target.
-- Run `python -I tools/re/gen_storage.py --check` and `python -I tools/ci/check_native.py` after storage or build changes.
+- Run `python -I tools/ci/check_native.py` after storage or build changes.
   The native dependency check needs a normal build first.
 - There is no gate, lifter, harness, hook DLL or recording target in this repository.
 - Preserve S0 runtime behavior until a later milestone explicitly changes it.
 - Use focused tests, local server runs and launcher Start/Stop checks for changes.
 - Run `python -I tools/ci/check_repo.py` before each commit.
-- Run `python -I tools/re/gen_types.py` after type metadata changes. Check its generated diff.
 - Put field names in `analysis/structs/names.csv`. Do not assign a second name to an existing offset.
-- Do not edit generated type headers by hand. Keep their size and offset assertions.
-- `analysis/structs/layout_reference.h` is a generator-only record-size reference. It is not a runtime dependency.
-- `tools/re/gen_storage.py` owns storage definitions and declarations. Its inputs stay in `analysis/structs/`.
-- Do not edit generated storage files by hand. Preserve the checked defaults and shared storage aliases.
+- The type headers are plain source. Edit `src/include/sr_types.h` directly. Keep the size and offset assertion of each field.
+- `analysis/structs/layout_reference.h` is a record-size reference. It is not a runtime dependency.
+- `src/server/storage.c` and `src/include/sr_storage.h` are plain source. Edit them directly. Preserve the defaults and shared storage aliases.
 
 ## Code and text
 

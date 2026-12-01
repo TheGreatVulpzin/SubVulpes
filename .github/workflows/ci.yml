@@ -17,12 +17,6 @@ jobs:
         run: python -I tools/ci/check_repo.py
       - name: Check Python syntax
         run: python -I -m compileall -q tools
-      - name: Check type generation
-        run: |
-          python -I tools/re/gen_types.py
-          git diff --exit-code -- src/include
-      - name: Check storage generation
-        run: python -I tools/re/gen_storage.py --check
       - name: Check that the plugin API only grows
         if: github.event_name == 'pull_request'
         run: |

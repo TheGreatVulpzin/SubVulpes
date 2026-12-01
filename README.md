@@ -22,7 +22,6 @@ Open an x86 Native Tools prompt, or set `VCVARS` to your `vcvars32.bat` path.
 ```bat
 tools\build_hook.bat
 python -I tools\ci\check_repo.py
-python -I tools\re\gen_storage.py --check
 python -I tools\ci\check_native.py
 ```
 
