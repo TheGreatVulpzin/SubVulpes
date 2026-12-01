@@ -1,15 +1,23 @@
 # Sums the in-game test room results from the server logs.
 # Each log line looks like: TESTROOM <number> <name> PASS|FAIL|SKIP code=<error>
-# Usage: tests\testroom_tally.ps1 -LogFolder <absolute path to a logs folder>
+# Usage: tests\testroom_tally.ps1 [-LogFolder <absolute path to a logs folder>]
+# Without a folder it reads the logs folder of every test package in build\package.
 param(
-    [Parameter(Mandatory = $true)][string]$LogFolder
+    [string]$LogFolder
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not (Test-Path -LiteralPath $LogFolder)) { throw "Log folder not found: $LogFolder" }
+if ($LogFolder) {
+    $folders = @($LogFolder)
+} else {
+    $packages = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\package'
+    $folders = @(Get-ChildItem -LiteralPath $packages -Directory | ForEach-Object { Join-Path $_.FullName 'logs' })
+}
+$folders = @($folders | Where-Object { Test-Path -LiteralPath $_ })
+if ($folders.Count -eq 0) { throw 'No log folder found.' }
 
 $rows = @()
-$logs = Get-ChildItem -LiteralPath $LogFolder -Recurse -Filter server.log | Sort-Object { $_.Directory.Name }
+$logs = $folders | ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -Filter server.log } | Sort-Object { $_.Directory.Name }
 foreach ($log in $logs) {
     $stamp = $log.Directory.Name
     foreach ($line in (Select-String -Path $log.FullName -Pattern 'TESTROOM \d+ \S+ (PASS|FAIL|SKIP)')) {
