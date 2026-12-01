@@ -148,6 +148,7 @@ int sv_props_arm_target(int32_t human, int32_t side, float target[3])
     target[1] = arms[human].target[side].y;
     target[2] = arms[human].target[side].z;
     return 1;
+}
 
 /* The walk scale of a human (N80). The entry belongs to one human reference in one world, and the last plugin that
  * writes it owns the cleanup. A fresh entry has scale 1. */
