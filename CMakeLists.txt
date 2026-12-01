@@ -24,7 +24,7 @@ if(EXISTS "${SV_SPEEX_DIR}/libspeex/speex.c")
 endif()
 add_executable(subvulpes-server
     src/standalone/main.c src/platform/x87_math.c
-    src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    ${SV_GAME_SOURCES})
 target_include_directories(subvulpes-server PRIVATE
     src/include src/platform src/common src/net src/game src/plugins)
 target_compile_definitions(subvulpes-server PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
@@ -174,7 +174,7 @@ if(BUILD_TESTING)
     add_test(NAME version-names COMMAND "${Python3_EXECUTABLE}" "-I"
         "${CMAKE_SOURCE_DIR}/tests/test_version_names.py")
     add_executable(sv-codec-test tests/codec_bounds.c tests/platform_support.c
-        src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+        src/platform/x87_math.c ${SV_GAME_SOURCES})
     target_include_directories(sv-codec-test PRIVATE src/include src/platform src/common src/net src/game src/plugins)
     target_compile_definitions(sv-codec-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
     target_compile_options(sv-codec-test PRIVATE /W4 /WX /utf-8)
@@ -182,7 +182,7 @@ if(BUILD_TESTING)
     set_target_properties(sv-codec-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_test(NAME codec-bounds COMMAND sv-codec-test)
     add_executable(sv-game-test tests/plugin_game_test.c tests/plugin_cost.c tests/physics_bounds.c tests/infra_host.c tests/platform_support.c
-        src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+        src/platform/x87_math.c ${SV_GAME_SOURCES})
     target_include_directories(sv-game-test PRIVATE src/include src/platform src/common src/net src/game src/plugins)
     target_compile_definitions(sv-game-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
     target_compile_options(sv-game-test PRIVATE /W4 /WX /utf-8)

@@ -1,16 +1,24 @@
 /* Native platform services for focused tests of the real game sources. */
 #include <stdarg.h>
 #include <stdio.h>
-#include "platform.h"
 
-void *sr_import(const char *dll, const char *name)
+/* The calls of src/platform/os_calls.c to the server program. A test has no packet capture. */
+int __cdecl sv_printf(const char *format, ...)
 {
-    return plat_lookup(dll, name, 0);
+    int count;
+    va_list args;
+    va_start(args, format);
+    count = vprintf(format, args);
+    va_end(args);
+    return count;
 }
 
-void *sr_import_ordinal(const char *dll, unsigned ordinal)
+void sv_capture_packet(int outgoing, const void *data, int len, const void *addr)
 {
-    return plat_lookup(dll, NULL, ordinal);
+    (void)outgoing;
+    (void)data;
+    (void)len;
+    (void)addr;
 }
 
 /* A test program can set this hook to read each log line. The plugin test runner uses it. */

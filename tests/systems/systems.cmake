@@ -5,7 +5,7 @@ file(GLOB SV_SYSTEMS_PLUGIN CONFIGURE_DEPENDS tests/systems/*_plugin.c)
 set_property(SOURCE tests/systems/main.c tests/systems/world.c ${SV_SYSTEMS_HOST} tests/systems/fixture.c ${SV_SYSTEMS_PLUGIN}
     APPEND PROPERTY OBJECT_DEPENDS "${SV_PLUGIN_HEADERS};${SV_STORAGE_HEADERS}")
 add_executable(sv-systems-test tests/systems/main.c tests/systems/world.c ${SV_SYSTEMS_HOST}
-    tests/platform_support.c src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
 target_include_directories(sv-systems-test PRIVATE src/include src/platform src/common src/net src/game src/plugins tests/systems)
 target_compile_definitions(sv-systems-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
 target_compile_options(sv-systems-test PRIVATE /W4 /WX /utf-8)
@@ -21,7 +21,7 @@ set_target_properties(sv-systems-fixture PROPERTIES PREFIX "" OUTPUT_NAME system
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 # The plugin test runner (work package WP4): the game sources, a small world and a scenario interpreter.
 add_executable(subvulpes-plugin-test tests/runner/runner.c
-    tests/platform_support.c src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
 target_include_directories(subvulpes-plugin-test PRIVATE src/include src/platform src/common src/net src/game src/plugins)
 target_compile_definitions(subvulpes-plugin-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
 target_compile_options(subvulpes-plugin-test PRIVATE /W4 /WX /utf-8)
@@ -41,7 +41,7 @@ add_test(NAME systems-api COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_SOURCE_DIR}/tests/test_systems.py" "${CMAKE_BINARY_DIR}")
 
 add_executable(sv-n-bots-test tests/n_bots/main.c tests/systems/world.c
-    tests/platform_support.c src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
 target_include_directories(sv-n-bots-test PRIVATE src/include src/platform src/common src/net src/game src/plugins tests/systems)
 target_compile_definitions(sv-n-bots-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
 target_compile_options(sv-n-bots-test PRIVATE /W4 /WX /utf-8)
@@ -56,7 +56,7 @@ set_target_properties(sv-n-bots-fixture PROPERTIES PREFIX "" OUTPUT_NAME n-bots-
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 add_test(NAME n-bots-api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_n_bots.py" "${CMAKE_BINARY_DIR}")
 add_executable(sv-n-roads-test tests/n_roads/main.c tests/systems/world.c
-    tests/platform_support.c src/platform/x87_math.c src/platform/plat_imports.c ${SV_GAME_SOURCES})
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
 target_include_directories(sv-n-roads-test PRIVATE src/include src/platform src/common src/net src/game src/plugins tests/systems)
 target_compile_definitions(sv-n-roads-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
 target_compile_options(sv-n-roads-test PRIVATE /W4 /WX /utf-8)

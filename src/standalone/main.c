@@ -16,7 +16,6 @@
 
 #include "sr_runtime.h"
 #include "sr_math.h"
-#include "platform.h"
 #include "plugin_host.h"
 #include "server_version.h"
 
@@ -68,7 +67,7 @@ static int __cdecl sv_vprintf(const char *fmt, va_list ap)
     return n;
 }
 
-static int __cdecl sv_printf(const char *fmt, ...)
+int __cdecl sv_printf(const char *fmt, ...)
 {
     int n;
     va_list ap;
@@ -92,8 +91,6 @@ static void open_log(void)
 
 static FILE *g_packets;
 static DWORD g_packets_start, g_packets_flush;
-static int(WINAPI *g_recvfrom)(UINT_PTR, char *, int, int, void *, int *);
-static int(WINAPI *g_sendto)(UINT_PTR, const char *, int, int, const void *, int);
 
 static void capture(uint8_t dir, const void *data, int len, const void *addr)
 {
@@ -121,20 +118,11 @@ static void capture(uint8_t dir, const void *data, int len, const void *addr)
     }
 }
 
-static int WINAPI capture_recvfrom(UINT_PTR s, char *buf, int len, int flags, void *from, int *fromlen)
+/* os_recvfrom and os_sendto (src/platform/os_calls.c) call this for each datagram. */
+void sv_capture_packet(int outgoing, const void *data, int len, const void *addr)
 {
-    int n = g_recvfrom(s, buf, len, flags, from, fromlen);
-    if (n > 0)
-        capture(0, buf, n, from);
-    return n;
-}
-
-static int WINAPI capture_sendto(UINT_PTR s, const char *buf, int len, int flags, const void *to, int tolen)
-{
-    int n = g_sendto(s, buf, len, flags, to, tolen);
-    if (n > 0)
-        capture(1, buf, n, to);
-    return n;
+    if (g_packets)
+        capture((uint8_t)outgoing, data, len, addr);
 }
 
 static void open_packets(void)
@@ -152,42 +140,6 @@ static void open_packets(void)
     fwrite(&base, 4, 1, g_packets);
     g_packets_start = GetTickCount();
     sv_log("Packet capture: %s", path);
-}
-
-/* ------------------------------------------------------------ imports */
-
-/* Each import of the game is a function of src/platform/plat_imports.c (Phase 5.2). */
-void *sr_import(const char *dll, const char *name)
-{
-    void *p;
-    if (!_stricmp(dll, "MSVCR100.dll") && !strcmp(name, "printf"))
-        p = (void *)sv_printf;
-    else
-        p = plat_lookup(dll, name, 0);
-    if (!p) {
-        sv_log("Import not found: %s!%s", dll, name);
-        ExitProcess(1);
-    }
-    return p;
-}
-
-void *sr_import_ordinal(const char *dll, unsigned ordinal)
-{
-    void *p = plat_lookup(dll, NULL, ordinal);
-    if (!p) {
-        sv_log("Import not found: %s!#%u", dll, ordinal);
-        ExitProcess(1);
-    }
-    /* WSOCK32 ordinal 17 is recvfrom and 20 is sendto. */
-    if (g_packets && !_stricmp(dll, "WSOCK32.dll") && ordinal == 17) {
-        *(void **)&g_recvfrom = p;
-        p = (void *)capture_recvfrom;
-    }
-    if (g_packets && !_stricmp(dll, "WSOCK32.dll") && ordinal == 20) {
-        *(void **)&g_sendto = p;
-        p = (void *)capture_sendto;
-    }
-    return p;
 }
 
 /* SV_TIMERS prints each timer's cycles from the last tick. */
