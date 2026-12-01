@@ -164,6 +164,12 @@ typedef struct {
      * -1 ends the setting. The bot still needs a clear line to the enemy and the enemy must be in front of it. The rules of
      * accuracy apply. */
     SvResult (SV_CALL *sight_range)(SvOwner owner, SvEntity bot, float range);
+    /* Sets how a bot on foot moves: 0 runs (target speed 0.15 in each tick, as a player who runs), 1 walks (0.05, as the
+     * game makes its bots) and 2 walks slowly (0.025, as a player who aims). -1 ends the setting and gives mode 1 back.
+     * aim_mode 1 keeps the last word: a bot that aims walks slowly. The setting is part of the bot control lease: release
+     * and plugin stop end it and set mode 1 again. After slot reuse or a world reset the game keeps the mode that the
+     * record has. SV_STATE for a bot with no body. SV_INVALID for a mode other than -1, 0, 1 or 2. */
+    SvResult (SV_CALL *move_mode)(SvOwner owner, SvEntity bot, int32_t mode);
 } SvGameAi;
 #pragma pack(pop)
 

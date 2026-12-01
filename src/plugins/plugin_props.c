@@ -148,6 +148,54 @@ int sv_props_arm_target(int32_t human, int32_t side, float target[3])
     target[1] = arms[human].target[side].y;
     target[2] = arms[human].target[side].z;
     return 1;
+
+/* The walk scale of a human (N80). The entry belongs to one human reference in one world, and the last plugin that
+ * writes it owns the cleanup. A fresh entry has scale 1. */
+static struct {
+    SvOwner owner;
+    SvEntity human;
+    uint64_t reset;
+    float scale;
+} walks[SR_MAX_HUMAN];
+
+/* Forgets an entry of another human or of an older world, so a reused slot walks at the speed of the game. */
+static void walk_fresh(int32_t index)
+{
+    SvEntity human = sv_entity_at(SV_ENTITY_HUMAN, index);
+    if (walks[index].human != human || walks[index].reset != sv_game_reset_sequence() || !walks[index].owner) {
+        memset(&walks[index], 0, sizeof walks[index]);
+        walks[index].human = human;
+        walks[index].reset = sv_game_reset_sequence();
+        walks[index].scale = 1.0f;
+    }
+}
+
+static void *human_walk_scale(int32_t i, uint32_t s)
+{
+    (void)s;
+    walk_fresh(i);
+    return &walks[i].scale;
+}
+
+/* A client moves the body of a real player itself, so only a body with no player or with a bot takes a scale. */
+static int walk_body(int32_t index)
+{
+    int player = sr_humans[index].player_id;
+    return player == -1 || ((uint32_t)player < SR_MAX_PLAYER && sr_players[player].is_bot);
+}
+
+static SvResult walk_check(int32_t index, SvValue value)
+{
+    (void)value;
+    return walk_body(index) ? SV_OK : SV_DENIED;
+}
+
+float sv_props_walk_scale(int32_t human)
+{
+    if ((uint32_t)human >= SR_MAX_HUMAN || !walks[human].owner || walks[human].reset != sv_game_reset_sequence() ||
+        sv_entity_resolve(SV_ENTITY_HUMAN, walks[human].human) != human || !walk_body(human))
+        return 1.0f;
+    return walks[human].scale;
 }
 
 /* A row of a table with one value for each type: the record is 0 and the slot is the type. */
@@ -426,6 +474,7 @@ static const Prop props[] = {
     { "item.trigger_ticks", SV_ENTITY_ITEM, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 3600, item_trigger, NULL, NULL, NULL },
     { "human.arm_pose", SV_ENTITY_HUMAN, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 3, human_arm_pose, NULL, NULL, NULL },
     { "human.arm_target", SV_ENTITY_HUMAN, SV_PROP_VECTOR, 2, SV_PROP_GET | SV_PROP_SET, 0, 1.5, human_arm_target, NULL, NULL, NULL, 0, arm_target_set },
+    { "human.walk_scale", SV_ENTITY_HUMAN, SV_PROP_FLOAT, 1, SV_PROP_GET | SV_PROP_SET, 0.25, 3, human_walk_scale, walk_check, NULL, NULL },
 };
 
 enum { GROUP_MAX = 8, ROW_MAX = 256 };
@@ -655,6 +704,8 @@ static SvResult SV_CALL props_set(SvOwner owner, uint32_t id, SvEntity entity, u
         despawn_note(record, owner);
     if (p->field == human_arm_pose)
         arms[record].owner = owner;
+    if (p->field == human_walk_scale)
+        walks[record].owner = owner;
     restore_note(p, id, slot, owner, field);
     if (p->type == SV_PROP_INT)
         *(int32_t *)field = value.i;
@@ -709,6 +760,10 @@ void sv_props_release(SvOwner owner)
     for (i = 0; i < SR_MAX_HUMAN; ++i)
         if (arms[i].owner == owner)
             memset(&arms[i], 0, sizeof arms[i]);
+    /* The humans of a stopped plugin walk at the speed of the game again. */
+    for (i = 0; i < SR_MAX_HUMAN; ++i)
+        if (walks[i].owner == owner)
+            memset(&walks[i], 0, sizeof walks[i]);
     for (i = 0; i < SR_MAX_HUMAN; ++i) {
         if (despawn_restore[i].owner != owner)
             continue;

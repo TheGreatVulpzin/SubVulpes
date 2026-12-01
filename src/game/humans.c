@@ -18,6 +18,7 @@
 #include "plugin_damage.h"
 #include "plugin_game_events.h"
 #include "plugin_collapse.h"
+#include "plugin_props.h"
 #include "profiler.h"
 #include "rigid.h"
 #include "sr_math.h"
@@ -576,12 +577,16 @@ static void human_levelcontacts(Human *hu, int h)
 /* A standing human walks: bone 0 moves toward the floor velocity plus the input direction
  * (input_axes[1] sideways, input_axes[3] forward, turned by axis) at 0.15, or 0.05 and 0.025
  * in move modes 1 and 2, less while crouched. The change has a limit from the speed and the
- * body strength. Then 5% of the speed against the floor goes, and walk_phase moves on. */
-static void human_walk(Human *hu, const vec3 *floor_vel)
+ * body strength. Then 5% of the speed against the floor goes, and walk_phase moves on.
+ * At full strength the limit and the drag stop a body that runs near 0.089 in each tick, below the target.
+ * A plugin scale (human.walk_scale) multiplies the target speed, and it scales the limit the same way (the step that
+ * picks the limit is divided by the scale and the limit is multiplied by it). So the top speed is the scale times the
+ * speed of the game, and the body takes the same ticks to reach it. With scale 1 nothing changes. */
+void human_walk(Human *hu, const vec3 *floor_vel)
 {
   Bone *b0 = &hu->bones[0];
   vec3 m[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}, d;
-  float side, fwd, len, inv, speed, step, f, vz, phase;
+  float side, fwd, len, inv, speed, step, f, vz, phase, scale;
 
   rotateorientation(m, &g_yaxis, hu->axis);
   fwd = -hu->input_axes[3];
@@ -605,11 +610,16 @@ static void human_walk(Human *hu, const vec3 *floor_vel)
     speed = 0.02500000037252903f;
   if ((hu->input_buttons & 8) != 0)
     speed = (float)(speed * 0.625);
+  scale = sv_props_walk_scale((int32_t)(hu - sr_humans));
+  if (scale != 1.0f)
+    speed = (float)(speed * scale);
   d.x = (float)((float)(floor_vel->x + speed * d.x) - b0->vel.x);
   d.z = (float)((float)(floor_vel->z + (float)(speed * d.z)) - b0->vel.z);
   d.y = 0.0f;
   step = (float)x87_sqrt((double)(float)(d.x * d.x + 0.0 + d.z * d.z));
   f = (float)(step / 0.07500000298023224);
+  if (scale != 1.0f)
+    f = (float)(f / scale);
   if (0.0 <= f) {
     if (2.0 < f)
       f = 2.0f;
@@ -617,6 +627,8 @@ static void human_walk(Human *hu, const vec3 *floor_vel)
     f = 0.0f;
   }
   f = (float)((float)((float)((f * 0.125 + 0.125) / 60.0) * 1.25) * hu->body_strength);
+  if (scale != 1.0f)
+    f = (float)(f * scale);
   if (f < step) {
     f = (float)(f / step);
     d.x = f * d.x;
