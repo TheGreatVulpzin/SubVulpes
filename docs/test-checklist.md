@@ -66,4 +66,5 @@ The server writes the result of each case to `logs/`. Send the log after the run
 ## After the run
 
 - Type `/test stop` so the plugin gives back every changed value.
+- Run `tests\testroom_tally.ps1 -LogFolder <absolute path to logs>` to see the totals, the cases that do not pass and what changed since the last run.
 - Send the newest folder from `logs/`. Remove names, accounts and addresses first.
