@@ -1,0 +1,27 @@
+name: Bug report
+description: Something breaks or crashes in the server, the launcher or the plugin API. For a plugin issue, use the Workshop repository.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The server version, for example v0.4.0. The launcher shows it.
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to repeat it
+      description: Give the steps, one by one. Say which plugins were on.
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Paste the lines from logs\\<date>\\server.log. Remove passwords, account names, tokens and `config.txt` from logs and screenshots before you attach them."
+      render: text

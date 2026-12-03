@@ -1,0 +1,25 @@
+name: Test room case fails
+description: A case of /test fails or is skipped in the game.
+labels: [bug, testroom]
+body:
+  - type: input
+    id: case
+    attributes:
+      label: Case number and name
+      description: For example 44 ai_duel.
+    validations: {required: true}
+  - type: input
+    id: result
+    attributes:
+      label: Result and code
+      description: For example FAIL code=1. The line is in server.log.
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: Server and sv.testroom version
+    validations: {required: true}
+  - type: textarea
+    id: seen
+    attributes:
+      label: What you saw in the game

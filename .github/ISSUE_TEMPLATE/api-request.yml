@@ -1,0 +1,19 @@
+name: Plugin API request
+description: A plugin needs an API call or a property that does not exist.
+labels: [enhancement, api]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What the plugin must do
+    validations: {required: true}
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing today
+      description: Name the call or property you tried, and what it returns.
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea for the call (optional)

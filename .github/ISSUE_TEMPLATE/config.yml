@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Plugin problem
+    url: https://github.com/TheGreatVulpzin/SubVulpes-Workshop/issues/new/choose
+    about: A bug in a Workshop plugin, or a plugin idea, goes to the Workshop repository.
