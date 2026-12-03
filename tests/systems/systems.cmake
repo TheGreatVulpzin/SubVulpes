@@ -115,3 +115,22 @@ target_link_options(sv-n-run-fixture PRIVATE /EXPORT:sv_plugin_entry)
 set_target_properties(sv-n-run-fixture PROPERTIES PREFIX "" OUTPUT_NAME n-run-fixture
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 add_test(NAME n-run-api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_n_run.py" "${CMAKE_BINARY_DIR}")
+add_executable(sv-n-input-test tests/n_input/main.c tests/systems/world.c
+    tests/platform_support.c src/platform/x87_math.c ${SV_GAME_SOURCES})
+target_include_directories(sv-n-input-test PRIVATE src/include src/platform src/common src/net src/game src/plugins tests/systems)
+target_compile_definitions(sv-n-input-test PRIVATE _CRT_SECURE_NO_WARNINGS SR_STANDALONE)
+target_compile_options(sv-n-input-test PRIVATE /W4 /WX /utf-8)
+target_link_options(sv-n-input-test PRIVATE /LARGEADDRESSAWARE)
+set_target_properties(sv-n-input-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+foreach(fixture fixture other)
+    add_library(sv-n-input-${fixture} MODULE tests/n_input/plugin.c)
+    target_include_directories(sv-n-input-${fixture} PRIVATE src/plugins tests/systems)
+    target_compile_definitions(sv-n-input-${fixture} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-n-input-${fixture} PRIVATE /W4 /WX /utf-8)
+    target_link_options(sv-n-input-${fixture} PRIVATE /EXPORT:sv_plugin_entry)
+    set_target_properties(sv-n-input-${fixture} PROPERTIES PREFIX "" OUTPUT_NAME n-input-${fixture}
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+endforeach()
+# The second fixture is a second owner, for the conflict checks.
+target_compile_definitions(sv-n-input-other PRIVATE NINPUT_B)
+add_test(NAME n-input-api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_n_input.py" "${CMAKE_BINARY_DIR}")

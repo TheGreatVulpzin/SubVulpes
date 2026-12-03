@@ -17,7 +17,8 @@ static const char *const field_names[FIELD_COUNT] = {
     "runtime", "capabilities", "name", "description", "author", "homepage",
     "icon", "license", "kind", "side", "server_min", "tags", "channel", "entry"
 };
-/* Row order defines the manifest bits. Rows 1 to 12 match the public API IDs minus one. The row network has no API table. */
+/* Row order defines the manifest bits. Rows 1 to 12 match the public API IDs minus one. The rows network and player_input
+ * have no API table. */
 const SvCapabilityInfo sv_plugin_caps[SV_CAP_COUNT] = {
     { "read", "low", "Reads game state and player data." },
     { "write", "high", "Changes the world and can kick players." },
@@ -33,7 +34,8 @@ const SvCapabilityInfo sv_plugin_caps[SV_CAP_COUNT] = {
     { "plugins", "high", "Uses APIs from other plugins." },
     { "network", "high", "Reads the IP addresses of players." },
     { "server_control", "high", "Saves accounts and requests a controlled server stop." },
-    { "console", "high", "Runs plugin commands as the server console." }
+    { "console", "high", "Runs plugin commands as the server console." },
+    { "player_input", "high", "Drives the input of real players: steering, throttle, buttons and view." }
 };
 static const char *const setting_names[] = {
     "type", "live", "admin", "label", "help", "default", "min", "max", "maxlen", "choices"

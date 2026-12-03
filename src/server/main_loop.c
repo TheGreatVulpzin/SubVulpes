@@ -88,7 +88,9 @@ static void tick(void)
     if (sr_game.state == 2) {
         for (i = 0; i < 256; i++) {
             if (sr_players[i].active != 0 && sr_players[i].is_bot != 0) {
-                /* A plugin that controls this bot can replace the default AI for one tick. */
+                /* An ended input override gives its parts back as 0. A plugin that controls this bot can replace the default
+                 * AI for one tick. */
+                sv_input_before_ai(i);
                 if (!sv_ai_before_player(i))
                     playerai(i);
                 sv_ai_after_player(i);
@@ -97,7 +99,8 @@ static void tick(void)
     }
     servercycle();
     serverrecv();
-    sv_input_lock_apply();
+    /* The overrides of the plugins, then the input locks, over what the clients and the default AI gave. */
+    sv_input_apply();
     sv_voice_tick();
     sv_ai_possession_tick();
 

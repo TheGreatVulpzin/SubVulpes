@@ -432,6 +432,12 @@ No method lists addresses.
 An internal count outside 0 to `SR_MAX_KICKEDIP` returns `SV_FAILED` and changes nothing.
 Without `network`, all three methods return `SV_DENIED` and leave outputs unchanged.
 
+## Player input
+
+`player_input` is capability bit 15, after `console`. It has no table and the `high` danger level.
+`SvGameWrite.input_override` needs it for a real player, and `ai` for a bot. An administrator approves it apart from `ai`,
+because it lets a plugin steer the body and the car of a person. See [input override](game/bot-controls.md#input-override-n81).
+
 ## Server control and console access
 
 The public header `sv_server.h` adds two version 1 tables without changing an existing ABI 1 table.

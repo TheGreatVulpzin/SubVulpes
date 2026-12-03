@@ -18,7 +18,7 @@ SvWorldState size=168
 SvLineHit size=56
 SvConnectionState size=32
 SvGameRead size=92
-SvGameWrite size=156
+SvGameWrite size=164
 SvValue size=12
 SvPropInfo size=72
 SvGameProps size=28
@@ -66,7 +66,7 @@ SvPlugin functions=2 prefix=0 first=enable:84 last=disable:88
 SvConfig functions=3 prefix=0 first=get_int:8 last=get_text:16
 SvPlugins functions=4 prefix=0 first=refuse:8 last=borrow:20
 SvGameRead functions=21 prefix=0 first=entities:8 last=account_number:88
-SvGameWrite functions=37 prefix=0 first=message:8 last=voice_stop:152
+SvGameWrite functions=39 prefix=0 first=message:8 last=input_override_state:160
 SvGameProps functions=5 prefix=0 first=find:8 last=add:24
 SvGameAi functions=27 prefix=0 first=threats:8 last=move_mode:112
 SvGameEconomy functions=4 prefix=0 first=company:8 last=add_stocks:20
@@ -87,3 +87,5 @@ SvBlockState size=28
 SvSurfaceHit size=88
 SvServerControl functions=1 prefix=0 first=request:8 last=request:8
 SvConsole functions=1 prefix=0 first=execute:8 last=execute:8
+SvInputValues size=32
+SvInputOverrideState size=112

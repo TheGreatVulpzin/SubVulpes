@@ -100,7 +100,7 @@ int main(void)
     TABLE(SvConfig, get_int, get_text, 3);
     TABLE(SvPlugins, refuse, borrow, 4);
     TABLE(SvGameRead, entities, account_number, 21);
-    TABLE(SvGameWrite, message, voice_stop, 37);
+    TABLE(SvGameWrite, message, input_override_state, 39);
     TABLE(SvGameProps, find, add, 5);
     TABLE(SvGameAi, threats, move_mode, 27);
     TABLE(SvGameEconomy, company, add_stocks, 4);
@@ -124,5 +124,7 @@ int main(void)
     RECORD(SvSurfaceHit);
     TABLE(SvServerControl, request, request, 1);
     TABLE(SvConsole, execute, execute, 1);
+    RECORD(SvInputValues);
+    RECORD(SvInputOverrideState);
     return 0;
 }

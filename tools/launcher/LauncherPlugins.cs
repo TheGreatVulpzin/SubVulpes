@@ -35,7 +35,8 @@ namespace SubVulpes
             { "config", "Read and change server settings" }, { "plugins", "Control other plugins" }, { "ai", "Control the AI characters" },
             { "economy", "Change money" }, { "mission", "Control missions" }, { "settings", "Change the game rules" }, { "engine", "Change engine behavior" },
             { "shop", "Change the shops" }, { "network", "Read the IP addresses of players" },
-            { "server_control", "Save the accounts and stop the server" }, { "console", "Run plugin commands as the server console" } };
+            { "server_control", "Save the accounts and stop the server" }, { "console", "Run plugin commands as the server console" },
+            { "player_input", "Drive the input of real players" } };
 
         // ------------------------------------------------------------ data
 

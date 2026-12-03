@@ -31,6 +31,7 @@ The server writes the result of each case to `logs/`. Send the log after the run
 | `street_list` | Count and nearest position show. Stand near a street. | Same street scan. |
 | `block_set` | The API reports set and clear. Say if you see or feel the block. | Material fallback was added. |
 | `input_lock` | The body does not move. The camera may still turn (client limit). | Known client limit. |
+| `input_override` | `n81_steer`: the bot car circles, then stops. `n81_human`: your wheel turns for 3 s with no jumps, also for a second player. `n81_yield`: steering takes the wheel back. | Needs `player_input` for the human cases. Passed on 2026-12-02 (driver screen only). |
 | Launcher | The Voice Chat switch on the launcher screen works. Plugin download errors show in the window and in `logs\launcher.log`. | Never confirmed by the owner. |
 
 ## 2. Chat, sound and display
