@@ -9,13 +9,14 @@
 
 #define CHECK(test) do { if (!(test)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #test); exit(1); } } while (0)
 
-enum { DRIVER = 1, DRIVER_BODY = 2, CAR = 3, TARGET = 4, BOX = 5, TARGET_PLAYER = 6, GHOST_PLAYER = 7 };
+enum { DRIVER = 1, DRIVER_BODY = 2, CAR = 3, TARGET = 4, BOX = 5, TARGET_PLAYER = 6, GHOST_PLAYER = 7, TARGET_CAR = 8 };
 
 static struct {
     float x, z, yaw, speed;      /* the car */
     float ai_throttle;           /* the throttle that the fake AI gives when the helper does not hold it */
-    int blocked, is_bot, seat, target_health, target_gone, box_gone;
+    int blocked, is_bot, seat, target_health, target_gone, box_gone, target_in_car;
     float tx, tz, tvx, tvz;      /* the target human */
+    float cvx;                   /* the speed along x of the car of the target */
     /* The last input_override call. */
     int calls;
     SvInputValues values;
@@ -46,6 +47,8 @@ static SvResult SV_CALL read_player(SvOwner owner, SvEntity entity, SvPlayerStat
         return SV_NOT_FOUND;
     out->human = DRIVER_BODY;
     out->is_bot = w.is_bot;
+    /* The input of the last tick, which a plugin reads with read. */
+    out->input_axes[3] = w.applied_throttle;
     return SV_OK;
 }
 
@@ -62,6 +65,7 @@ static SvResult SV_CALL read_human(SvOwner owner, SvEntity entity, SvHumanState 
         out->health = w.target_health;
         out->position = vec(w.tx, 0, w.tz);
         out->velocity = vec(w.tvx, 0, w.tvz);
+        out->vehicle = w.target_in_car ? TARGET_CAR : 0;
         return SV_OK;
     }
     return SV_NOT_FOUND;
@@ -73,6 +77,11 @@ static SvResult SV_CALL read_object(SvOwner owner, SvEntity entity, SvObjectStat
     (void)owner;
     if (entity == BOX && !w.box_gone) {
         out->position = vec(-20, 0, 0);
+        return SV_OK;
+    }
+    if (entity == TARGET_CAR) {
+        out->position = vec(w.tx, 0, w.tz);
+        out->velocity = vec(w.cvx, 0, 0);
         return SV_OK;
     }
     if (entity != CAR)
@@ -107,7 +116,7 @@ static SvResult SV_CALL write_state(SvOwner owner, SvEntity player, SvInputOverr
     CHECK(player == DRIVER && out->size == sizeof *out);
     out->owner = w.owner;
     out->ended = w.ended;
-    out->applied.axes[3] = w.applied_throttle;
+    /* As for a plugin without read: applied stays 0, so the helper must not need it. */
     return SV_OK;
 }
 
@@ -181,10 +190,15 @@ static void check_offroad(void)
         step();
     }
     CHECK(status == SV_DRIVE_ARRIVED && d.distance <= 4.0f);
-    /* Without STOP_AT and KEEP_ROUTE the helper stops writing, and the lease runs out. */
-    i = w.calls;
-    CHECK(sv_drive_point(&d, vec(40, 0, 30)) == SV_DRIVE_ARRIVED);
-    CHECK(w.calls == i);
+    /* Without STOP_AT the wheel goes back at the point at once, so the lease does not keep the throttle on. */
+    CHECK(w.parts == 0 && !d.holding);
+    {
+        float at_point = w.speed;
+        CHECK(at_point > 0.1f);
+        for (i = 0; i < 60; ++i)
+            step();
+        CHECK(w.speed < at_point * 0.5f);
+    }
 }
 
 /* Without OFFROAD only the wheel is held: the throttle stays with the AI. */
@@ -221,14 +235,107 @@ static void check_stop_and_keep(void)
         step();
     }
     CHECK(w.speed < 0.01f);
+}
+
+/* KEEP_ROUTE gives the wheel back when the drive gets stuck and when it loses its target. Without it the helper keeps it. */
+static void check_keep_route(void)
+{
+    SvDrive d;
+    int i, status = SV_DRIVE_ACTIVE;
     reset_world();
+    w.blocked = 1;
     start(&d, SV_DRIVE_KEEP_ROUTE | SV_DRIVE_OFFROAD);
-    status = SV_DRIVE_ACTIVE;
-    for (i = 0; i < 2000 && status == SV_DRIVE_ACTIVE; ++i) {
-        status = sv_drive_point(&d, vec(0, 0, -30));
+    for (i = 0; i < 200 && status == SV_DRIVE_ACTIVE; ++i) {
+        status = sv_drive_point(&d, vec(0, 0, -50));
         step();
     }
-    CHECK(status == SV_DRIVE_ARRIVED && w.parts == 0 && !d.holding);
+    CHECK(status == SV_DRIVE_STUCK && w.parts == 0 && !d.holding);
+    reset_world();
+    w.tz = -60;
+    start(&d, SV_DRIVE_KEEP_ROUTE | SV_DRIVE_OFFROAD);
+    CHECK(sv_drive_follow(&d, TARGET) == SV_DRIVE_ACTIVE && w.parts != 0 && d.holding);
+    w.target_gone = 1;
+    CHECK(sv_drive_follow(&d, TARGET) == SV_DRIVE_LOST && w.parts == 0 && !d.holding);
+    reset_world();
+    w.tz = -60;
+    start(&d, SV_DRIVE_OFFROAD);
+    CHECK(sv_drive_follow(&d, TARGET) == SV_DRIVE_ACTIVE);
+    w.target_gone = 1;
+    CHECK(sv_drive_follow(&d, TARGET) == SV_DRIVE_LOST && w.parts != 0 && d.holding);
+}
+
+/* A human in a car moves with the car: the lead uses the velocity of the car, not of the body. */
+static void check_target_in_car(void)
+{
+    SvDrive d;
+    SvDriveConfig config;
+    reset_world();
+    w.tz = -40;
+    w.target_in_car = 1;
+    w.cvx = 0.5f;
+    sv_drive_defaults(&config);
+    config.lead_ticks = 100;
+    sv_drive_init(&d, &fake_read, &fake_write, 7, DRIVER, &config);
+    CHECK(sv_drive_follow(&d, TARGET) == SV_DRIVE_ACTIVE);
+    /* The point is 50 units along x from the target: sqrt(50 * 50 + 40 * 40). */
+    CHECK(fabsf(d.distance - 64.03f) < 0.05f);
+    w.target_in_car = 0;
+    CHECK(sv_drive_follow(&d, TARGET) == SV_DRIVE_ACTIVE && fabsf(d.distance - 40.0f) < 0.05f);
+}
+
+/* The parts of sv_drive_point, each alone. */
+static void check_parts(void)
+{
+    SvDriveConfig config;
+    SvObjectState car;
+    SvInputValues v;
+    SvDrive d;
+    uint32_t flags;
+    reset_world();
+    memset(&car, 0, sizeof car);
+    car.size = sizeof car;
+    read_object(0, CAR, &car);
+    sv_drive_defaults(&config);
+    /* build: the wheel alone, then the throttle with OFFROAD, the brake at the point with STOP_AT, and the yield flag. */
+    CHECK(sv_drive_build(&config, &car, vec(5, 0, -10), 0, 1, &v, &flags) == SV_INPUT_AXIS_1 && v.axes[1] > 0.0f &&
+        v.axes[3] == 0.0f && flags == 0 && v.size == sizeof v);
+    config.flags = SV_DRIVE_OFFROAD;
+    config.throttle = 0.7f;
+    CHECK(sv_drive_build(&config, &car, vec(5, 0, -10), 0, 1, &v, &flags) == (SV_INPUT_AXIS_1 | SV_INPUT_AXIS_3) &&
+        v.axes[3] == 0.7f);
+    config.flags = SV_DRIVE_STOP_AT;
+    CHECK(sv_drive_build(&config, &car, vec(5, 0, -10), 1, 1, &v, &flags) == (SV_INPUT_AXIS_1 | SV_INPUT_AXIS_3) &&
+        v.axes[1] == 0.0f && v.axes[3] == -1.0f);
+    config.flags = SV_DRIVE_YIELD;
+    CHECK(sv_drive_build(&config, &car, vec(5, 0, -10), 0, 0, &v, &flags) == SV_INPUT_AXIS_1 && flags == SV_INPUT_YIELD);
+    CHECK(sv_drive_build(&config, &car, vec(5, 0, -10), 0, 1, &v, &flags) == SV_INPUT_AXIS_1 && flags == 0);
+    /* braking: only with STOP_AT, from the stopping distance before the point. */
+    sv_drive_defaults(&config);
+    CHECK(!sv_drive_braking(&config, 1.0f, 0.0f));
+    config.flags = SV_DRIVE_STOP_AT;
+    CHECK(sv_drive_braking(&config, 4.0f, 0.0f) && !sv_drive_braking(&config, 4.5f, 0.0f));
+    /* At 0.2 in each tick the car needs 0.04 / 0.008 = 5 units more. */
+    CHECK(sv_drive_braking(&config, 8.9f, 0.2f) && !sv_drive_braking(&config, 9.1f, 0.2f));
+    /* check_stuck: only ticks with throttle and no speed count, and stuck_ticks 0 turns it off. */
+    sv_drive_defaults(&config);
+    config.stuck_ticks = 3;
+    sv_drive_init(&d, &fake_read, &fake_write, 7, DRIVER, &config);
+    CHECK(!sv_drive_check_stuck(&d, 0.0f, 1) && !sv_drive_check_stuck(&d, 0.0f, 1));
+    CHECK(!sv_drive_check_stuck(&d, 0.0f, 0) && d.still == 0);
+    CHECK(!sv_drive_check_stuck(&d, 0.0f, 1) && !sv_drive_check_stuck(&d, 0.5f, 1) && d.still == 0);
+    CHECK(!sv_drive_check_stuck(&d, 0.0f, 1) && !sv_drive_check_stuck(&d, 0.0f, 1) && sv_drive_check_stuck(&d, 0.0f, 1));
+    d.config.stuck_ticks = 0;
+    CHECK(!sv_drive_check_stuck(&d, 0.0f, 1));
+    /* yielded: only while the helper holds the wheel, and only for an end by a move of the player. */
+    CHECK(!sv_drive_yielded(&d));
+    d.holding = 1;
+    w.owner = SV_INPUT_OWNER_MINE;
+    CHECK(!sv_drive_yielded(&d));
+    w.owner = SV_INPUT_OWNER_NONE;
+    w.ended = SV_INPUT_END_TICKS;
+    CHECK(!sv_drive_yielded(&d));
+    w.ended = SV_INPUT_END_YIELD;
+    CHECK(sv_drive_yielded(&d));
 }
 
 static void check_stuck(void)
@@ -367,6 +474,9 @@ int main(void)
     check_wheel_only();
     check_stop_and_keep();
     check_stuck();
+    check_keep_route();
+    check_target_in_car();
+    check_parts();
     check_follow();
     check_yield();
     check_errors();

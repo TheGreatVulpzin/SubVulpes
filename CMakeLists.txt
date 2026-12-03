@@ -146,7 +146,7 @@ if(BUILD_TESTING)
     set_target_properties(sv-capability-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_test(NAME capability-bits COMMAND sv-capability-test)
     # The drive helper of the SDK (sv_drive.h) with fake tables: no server code.
-    add_executable(sv-drive-test tests/sdk_drive_test.c)
+    add_executable(sv-drive-test tests/sdk_drive_test.c tests/sdk_drive_names.c)
     target_include_directories(sv-drive-test PRIVATE src/plugins)
     target_compile_options(sv-drive-test PRIVATE /W4 /WX /utf-8)
     set_target_properties(sv-drive-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
