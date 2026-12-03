@@ -107,10 +107,10 @@ typedef struct {
     int32_t seat;
     uint32_t parts, button_mask, ticks, flags;
     SvInputValues values;
-    /* The last input of the client and the moves seen since the last write. */
-    int has_client;
-    float client_axes[4], client_yaw, client_pitch;
-    uint32_t client_buttons, touched;
+    /* The input of the client when the override started: a move is a change from it. A renewal keeps it. */
+    int has_base;
+    float base_axes[4], base_yaw, base_pitch;
+    uint32_t last_buttons, touched;
 } Override;
 
 /* What a plugin reads after its override ended. */
@@ -120,17 +120,29 @@ typedef struct {
     uint32_t yielded, ended;
 } OverrideEnd;
 
-/* The parts that an ended override of a bot held. They go back to 0 before the next run of the default AI, because the AI
- * does not write every part: a driver with no route keeps the old steering and throttle. */
+/* The last input that each client sent. fresh is 1 when a packet came in during this tick. */
 typedef struct {
     SvEntity player;
-    uint32_t parts, button_mask;
-} Neutral;
+    int has, fresh;
+    float axes[4], yaw, pitch;
+    uint32_t buttons;
+} Client;
+
+/* The parts that an ended override held. A bot gets them back as 0 before the next run of the default AI, because the AI
+ * does not write every part: a driver with no route would keep the old steering and throttle. A real player gets the last
+ * input of its client back, because a late packet would leave the plugin values in place. due is the apply pass from which
+ * the input of a real player comes back. */
+typedef struct {
+    SvEntity player;
+    uint32_t parts, button_mask, due;
+} Release;
 
 static Override overrides[SR_MAX_PLAYER];
 static OverrideEnd ends[SR_MAX_PLAYER];
-static Neutral neutral[SR_MAX_PLAYER];
+static Client clients[SR_MAX_PLAYER];
+static Release releases[SR_MAX_PLAYER];
 static SvInputValues applied[SR_MAX_PLAYER];
+static uint32_t apply_pass;
 
 static int finite_in(float value, float low, float high)
 {
@@ -160,6 +172,11 @@ static int override_live(const Override *o, int32_t index)
         sv_entity_resolve(SV_ENTITY_PLAYER, o->player) == index && sr_players[index].active;
 }
 
+static int client_of(int32_t index, SvEntity player)
+{
+    return clients[index].has && clients[index].player == player;
+}
+
 static void end_note(int32_t index)
 {
     const Override *o = &overrides[index];
@@ -171,28 +188,61 @@ static void end_note(int32_t index)
     }
 }
 
-/* Marks the held parts of a bot for sv_input_before_ai. */
-static void neutral_mark(int32_t index)
+/* Marks the parts that the override held, for sv_input_before_ai (a bot) or release_input (a real player). */
+static void release_mark(int32_t index, uint32_t due)
 {
     const Override *o = &overrides[index];
-    if (!sr_players[index].is_bot || !(o->parts & (SV_INPUT_ALL & ~SV_INPUT_VIEW)))
+    Release *r = &releases[index];
+    uint32_t parts = o->parts;
+    if (sr_players[index].is_bot)
+        parts &= ~(uint32_t)SV_INPUT_VIEW;
+    if (!parts)
         return;
-    if (neutral[index].player != o->player) {
-        memset(&neutral[index], 0, sizeof neutral[index]);
-        neutral[index].player = o->player;
+    if (r->player != o->player) {
+        memset(r, 0, sizeof *r);
+        r->player = o->player;
     }
-    neutral[index].parts |= o->parts & ~(uint32_t)SV_INPUT_VIEW;
-    neutral[index].button_mask |= o->button_mask;
+    r->parts |= parts;
+    r->button_mask |= o->button_mask;
+    r->due = due;
 }
 
-static void override_end(int32_t index, uint32_t reason)
+static void override_end(int32_t index, uint32_t reason, uint32_t due)
 {
     if (overrides[index].owner) {
         end_note(index);
         ends[index].ended = reason;
-        neutral_mark(index);
+        release_mark(index, due);
     }
     memset(&overrides[index], 0, sizeof overrides[index]);
+}
+
+/* Gives a real player the last input of its client for the parts that an ended override held. A packet in this tick
+ * already put the input of the client in place. A new override on the player writes its own values. */
+static void release_input(void)
+{
+    int32_t i;
+    int j;
+    for (i = 0; i < SR_MAX_PLAYER; ++i) {
+        Release *r = &releases[i];
+        Player *p = &sr_players[i];
+        const Client *c = &clients[i];
+        if (!r->parts || p->is_bot || r->due > apply_pass)
+            continue;
+        if (sv_entity_resolve(SV_ENTITY_PLAYER, r->player) == i && !override_live(&overrides[i], i) &&
+            !c->fresh && client_of(i, r->player)) {
+            for (j = 0; j < 4; ++j)
+                if (r->parts & ((uint32_t)SV_INPUT_AXIS_0 << j))
+                    p->input_axes[j] = c->axes[j];
+            if (r->parts & SV_INPUT_BUTTONS)
+                p->input_buttons = (p->input_buttons & ~r->button_mask) | (c->buttons & r->button_mask);
+            if (r->parts & SV_INPUT_VIEW) {
+                p->yaw = c->yaw;
+                p->input_pitch = c->pitch;
+            }
+        }
+        memset(r, 0, sizeof *r);
+    }
 }
 
 /* 1 when the body is still where the override started: the same human, alive, in the same vehicle and seat. */
@@ -219,6 +269,16 @@ static int values_valid(const SvInputValues *v)
     return 1;
 }
 
+/* The input of the client when the override starts: the last packet before it, or else the first packet after it. */
+static void base_from(Override *o, const float axes[4], float yaw, float pitch, uint32_t buttons)
+{
+    memcpy(o->base_axes, axes, sizeof o->base_axes);
+    o->base_yaw = yaw;
+    o->base_pitch = pitch;
+    o->last_buttons = buttons;
+    o->has_base = 1;
+}
+
 SvResult SV_CALL sv_input_override_set(SvOwner owner, SvEntity player, const SvInputValues *values, uint32_t parts,
     uint32_t button_mask, uint32_t ticks, uint32_t flags)
 {
@@ -238,8 +298,9 @@ SvResult SV_CALL sv_input_override_set(SvOwner owner, SvEntity player, const SvI
     if (override_live(o, index) && o->owner != owner)
         return SV_CONFLICT;
     if (!parts) {
+        /* The plugin calls this before the packets and the apply pass of this tick. */
         if (override_live(o, index))
-            override_end(index, SV_INPUT_END_PLUGIN);
+            override_end(index, SV_INPUT_END_PLUGIN, apply_pass + 1u);
         return SV_OK;
     }
     if (parts > SV_INPUT_ALL || flags > SV_INPUT_YIELD_ALL || (bot && flags) ||
@@ -250,7 +311,7 @@ SvResult SV_CALL sv_input_override_set(SvOwner owner, SvEntity player, const SvI
         return SV_STATE;
     if (!override_live(o, index) || o->human != sv_entity_at(SV_ENTITY_HUMAN, human) ||
         o->vehicle != vehicle_of(human) || (o->vehicle && o->seat != sr_humans[human].vehicle_seat)) {
-        /* A new override starts with no client input seen. A renewal keeps what the client did. */
+        /* A new override. A renewal keeps the start input and what the client did. */
         memset(o, 0, sizeof *o);
         o->owner = owner;
         o->player = player;
@@ -258,6 +319,8 @@ SvResult SV_CALL sv_input_override_set(SvOwner owner, SvEntity player, const SvI
         o->human = sv_entity_at(SV_ENTITY_HUMAN, human);
         o->vehicle = vehicle_of(human);
         o->seat = o->vehicle ? sr_humans[human].vehicle_seat : -1;
+        if (!bot && client_of(index, player))
+            base_from(o, clients[index].axes, clients[index].yaw, clients[index].pitch, clients[index].buttons);
     }
     o->parts = parts;
     o->button_mask = (parts & SV_INPUT_BUTTONS) ? button_mask : 0;
@@ -285,6 +348,7 @@ SvResult SV_CALL sv_input_override_state(SvOwner owner, SvEntity player, SvInput
     memset(&value, 0, sizeof value);
     value.size = sizeof value;
     value.values.size = sizeof value.values;
+    value.applied.size = sizeof value.applied;
     value.seat = -1;
     o = &overrides[index];
     if (override_live(o, index)) {
@@ -303,8 +367,11 @@ SvResult SV_CALL sv_input_override_state(SvOwner owner, SvEntity player, SvInput
         value.yielded = ends[index].yielded;
         value.ended = ends[index].ended;
     }
-    value.applied = applied[index];
-    value.applied.size = sizeof value.applied;
+    /* The applied input is the input of the player. SvGameRead.player gives the same fields only with read. */
+    if (sv_plugins_has_capability(owner, SV_CAP_READ)) {
+        value.applied = applied[index];
+        value.applied.size = sizeof value.applied;
+    }
     memcpy(out, &value, sizeof value);
     return SV_OK;
 }
@@ -319,38 +386,41 @@ static int angle_moved(float now, float before)
     return fabs(d) > 0.02;
 }
 
-/* The packet code calls this right after it reads the input of a client into the player. It runs before the override is
- * written, so it sees what the player did. A yield override keeps the moves until the next write. */
+/* The packet code calls this right after it reads the input of a client into the player, before any override is written.
+ * It keeps the input of the client, and for a yield override it notes the parts that moved away from the start input.
+ * A button counts when it is pressed anew, so a button that is down at the start does not count. */
 void sv_input_client(int32_t index)
 {
     Override *o;
+    Client *c;
     const Player *p;
     uint32_t touched = 0;
+    int j;
     if ((uint32_t)index >= SR_MAX_PLAYER)
         return;
-    o = &overrides[index];
     p = &sr_players[index];
+    c = &clients[index];
+    c->player = sv_entity_at(SV_ENTITY_PLAYER, index);
+    memcpy(c->axes, p->input_axes, sizeof c->axes);
+    c->buttons = p->input_buttons;
+    c->yaw = p->yaw;
+    c->pitch = p->input_pitch;
+    c->has = c->fresh = 1;
+    o = &overrides[index];
     if (!o->owner || !(o->flags & SV_INPUT_YIELD_ALL))
         return;
-    if (fabs((double)p->input_axes[1]) > 0.1)
-        touched |= SV_INPUT_AXIS_1;
-    if (fabs((double)p->input_axes[3]) > 0.1)
-        touched |= SV_INPUT_AXIS_3;
-    if (o->has_client) {
-        if (fabs((double)p->input_axes[0] - o->client_axes[0]) > 0.1)
-            touched |= SV_INPUT_AXIS_0;
-        if (fabs((double)p->input_axes[2] - o->client_axes[2]) > 0.1)
-            touched |= SV_INPUT_AXIS_2;
-        if (p->input_buttons & ~o->client_buttons & o->button_mask)
-            touched |= SV_INPUT_BUTTONS;
-        if (angle_moved(p->yaw, o->client_yaw) || fabs((double)p->input_pitch - o->client_pitch) > 0.02)
-            touched |= SV_INPUT_VIEW;
+    if (!o->has_base) {
+        base_from(o, p->input_axes, p->yaw, p->input_pitch, p->input_buttons);
+        return;
     }
-    memcpy(o->client_axes, p->input_axes, sizeof o->client_axes);
-    o->client_buttons = p->input_buttons;
-    o->client_yaw = p->yaw;
-    o->client_pitch = p->input_pitch;
-    o->has_client = 1;
+    for (j = 0; j < 4; ++j)
+        if (fabs((double)p->input_axes[j] - o->base_axes[j]) > 0.1)
+            touched |= (uint32_t)SV_INPUT_AXIS_0 << j;
+    if (p->input_buttons & ~o->last_buttons & o->button_mask)
+        touched |= SV_INPUT_BUTTONS;
+    if (angle_moved(p->yaw, o->base_yaw) || fabs((double)p->input_pitch - o->base_pitch) > 0.02)
+        touched |= SV_INPUT_VIEW;
+    o->last_buttons = p->input_buttons;
     o->touched |= touched & o->parts;
 }
 
@@ -370,16 +440,18 @@ static void yield(int32_t index)
             o->button_mask = 0;
     } else {
         ends[index].yielded |= o->parts;
-        o->parts = 0;
     }
-    if (!o->parts)
-        override_end(index, SV_INPUT_END_YIELD);
+    if (!(o->flags & SV_INPUT_YIELD_PART) || !o->parts)
+        override_end(index, SV_INPUT_END_YIELD, apply_pass);
 }
 
 void sv_input_override_apply(void)
 {
     int32_t i;
     int j;
+    ++apply_pass;
+    /* Ends from the plugin callbacks of this tick and from the time limit of the last pass. */
+    release_input();
     for (i = 0; i < SR_MAX_PLAYER; ++i) {
         Override *o = &overrides[i];
         Player *p = &sr_players[i];
@@ -391,7 +463,7 @@ void sv_input_override_apply(void)
             continue;
         }
         if (!override_place(o, i)) {
-            override_end(i, SV_INPUT_END_BODY);
+            override_end(i, SV_INPUT_END_BODY, apply_pass);
             continue;
         }
         yield(i);
@@ -406,9 +478,12 @@ void sv_input_override_apply(void)
             p->yaw = o->values.yaw;
             p->input_pitch = o->values.pitch;
         }
+        /* The last write of the time limit stays for this tick. The input comes back in the next pass. */
         if (!--o->ticks)
-            override_end(i, SV_INPUT_END_TICKS);
+            override_end(i, SV_INPUT_END_TICKS, apply_pass + 1u);
     }
+    /* Ends of this pass: a moved part or a body change. */
+    release_input();
 }
 
 /* The overrides first, then the locks, then a copy of what the simulation will use. */
@@ -425,27 +500,28 @@ void sv_input_apply(void)
         memcpy(a->axes, p->input_axes, sizeof a->axes);
         a->yaw = p->yaw;
         a->pitch = p->input_pitch;
+        clients[i].fresh = 0;
     }
 }
 
 /* The main loop calls this for a bot just before the default AI. */
 void sv_input_before_ai(int32_t index)
 {
-    Neutral *n;
+    Release *r;
     int j;
     if ((uint32_t)index >= SR_MAX_PLAYER)
         return;
-    n = &neutral[index];
-    if (!n->parts)
+    r = &releases[index];
+    if (!r->parts || !sr_players[index].is_bot)
         return;
-    if (sv_entity_resolve(SV_ENTITY_PLAYER, n->player) == index && sr_players[index].is_bot) {
+    if (sv_entity_resolve(SV_ENTITY_PLAYER, r->player) == index) {
         Player *p = &sr_players[index];
         for (j = 0; j < 4; ++j)
-            if (n->parts & ((uint32_t)SV_INPUT_AXIS_0 << j))
+            if (r->parts & ((uint32_t)SV_INPUT_AXIS_0 << j))
                 p->input_axes[j] = 0.0f;
-        p->input_buttons &= ~n->button_mask;
+        p->input_buttons &= ~r->button_mask;
     }
-    memset(n, 0, sizeof *n);
+    memset(r, 0, sizeof *r);
 }
 
 void sv_input_override_release(SvOwner owner)
@@ -454,7 +530,7 @@ void sv_input_override_release(SvOwner owner)
     for (i = 0; i < SR_MAX_PLAYER; ++i) {
         if (overrides[i].owner == owner) {
             if (override_live(&overrides[i], i))
-                neutral_mark(i);
+                release_mark(i, apply_pass + 1u);
             memset(&overrides[i], 0, sizeof overrides[i]);
         }
         if (ends[i].owner == owner)

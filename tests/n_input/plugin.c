@@ -149,9 +149,34 @@ static int setup(SvOwner owner)
     return 0;
 }
 
+/* The mode without read: the test gives the references of the pilot and of the player that marks a result. The plugin
+ * holds the pilot, and applied stays 0 for it, as SvGameRead.player would refuse. */
+static int noread(SvOwner owner, const char *text)
+{
+    const void *table;
+    SvInputOverrideState s;
+    unsigned long long a = 0, b = 0;
+    if (!strncmp(text, "noread ", 7)) {
+        STEP(sscanf(text + 7, "%llu %llu", &a, &b) == 2);
+        STEP(host->get_api(owner, SV_API_GAME_READ, 1, &table) == SV_DENIED);
+        STEP(host->get_api(owner, SV_API_GAME_PROPS, 1, &table) == SV_OK);
+        props = table;
+        STEP(host->get_api(owner, SV_API_GAME_WRITE, 1, &table) == SV_OK);
+        write = table;
+        pilot = (SvEntity)a;
+        normal = (SvEntity)b;
+        STEP(set(owner, pilot, values(0, 0.4f, 0, 0), SV_INPUT_AXIS_1, 600, 0) == SV_OK);
+    }
+    STEP(state(owner, pilot, &s) && s.owner == SV_INPUT_OWNER_MINE && s.parts == SV_INPUT_AXIS_1);
+    STEP(s.applied.size == sizeof s.applied && s.applied.axes[1] == 0 && s.applied.axes[3] == 0 && !s.applied.buttons);
+    return 0;
+}
+
 static int run(SvOwner owner, const char *text)
 {
     SvInputOverrideState s;
+    if (!strncmp(text, "noread", 6))
+        return noread(owner, text);
     if (!normal) {
         int line = setup(owner);
         if (line) return line;
@@ -208,6 +233,10 @@ static int run(SvOwner owner, const char *text)
         STEP(write->input_lock(owner, pilot, SV_INPUT_LOCK_BODY) == SV_OK);
     } else if (!strcmp(text, "unlock")) {
         STEP(write->input_lock(owner, pilot, 0) == SV_OK);
+    } else if (!strcmp(text, "pilot-short")) {
+        STEP(set(owner, pilot, values(0, 0.4f, 0, 0), SV_INPUT_AXIS_1, 2, 0) == SV_OK);
+    } else if (!strcmp(text, "ended-ticks-pilot")) {
+        STEP(state(owner, pilot, &s) && s.owner == SV_INPUT_OWNER_NONE && s.ended == SV_INPUT_END_TICKS);
     } else if (!strcmp(text, "applied")) {
         STEP(state(owner, pilot, &s) && s.applied.axes[3] == 0.5f && s.applied.axes[1] == 0.25f && s.applied.size == sizeof s.applied);
     } else if (!strcmp(text, "yield")) {
@@ -221,6 +250,9 @@ static int run(SvOwner owner, const char *text)
     } else if (!strcmp(text, "part-yielded")) {
         STEP(state(owner, pilot, &s) && s.owner == SV_INPUT_OWNER_MINE && s.parts == SV_INPUT_AXIS_1 &&
             s.yielded == SV_INPUT_AXIS_3 && s.ended == SV_INPUT_END_NONE);
+        /* A renewal takes the part back and clears yielded: a plugin that respects the player stops renewing. */
+        STEP(set(owner, pilot, values(0, 0.8f, 0, 0.6f), SV_INPUT_AXIS_1 | SV_INPUT_AXIS_3, 600, SV_INPUT_YIELD_PART) == SV_OK);
+        STEP(state(owner, pilot, &s) && s.parts == (SV_INPUT_AXIS_1 | SV_INPUT_AXIS_3) && !s.yielded);
     } else if (!strcmp(text, "end-pilot")) {
         STEP(set(owner, pilot, values(0, 0, 0, 0), 0, 0, 0) == SV_OK);
     } else if (!strcmp(text, "buttons")) {

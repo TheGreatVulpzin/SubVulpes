@@ -4,6 +4,7 @@
 #include "sv_plugin.h"
 #include "sv_game_events.h"
 
+#define SV_CAP_READ (1u << 0)
 #define SV_CAP_AI (1u << 2)
 #define SV_CAP_NETWORK (1u << 12)
 #define SV_CAP_SERVER_CONTROL (1u << 13)

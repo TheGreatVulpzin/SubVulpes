@@ -12,6 +12,7 @@ modes = {
     "normal": ("read,write,ai,props,player_input", "N_INPUT_PASS"),
     "missing-player-input": ("read,write,ai,props", "N_INPUT_PLAYER_CAP_PASS"),
     "missing-ai": ("read,write,props,player_input", "N_INPUT_AI_CAP_PASS"),
+    "missing-read": ("write,ai,props,player_input", "N_INPUT_READ_CAP_PASS"),
     "reset": ("read,write,ai,props,player_input", "N_INPUT_CLEANUP_PASS --reset"),
     "stop": ("read,write,ai,props,player_input", "N_INPUT_CLEANUP_PASS --stop"),
     "leave": ("read,write,ai,props,player_input", "N_INPUT_CLEANUP_PASS --leave"),
