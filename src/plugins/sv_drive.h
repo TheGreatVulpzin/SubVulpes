@@ -18,7 +18,10 @@
  * - SV_DRIVE_KEEP_ROUTE: when the drive arrives, gets stuck or loses its target, the helper gives the wheel back at once,
  *   so the route of the AI takes the car again.
  * - SV_DRIVE_YIELD: for a real player at the wheel, the override ends when the player steers (SV_INPUT_YIELD). The flag
- *   is ignored for a bot. Driving a real player needs the capability player_input. */
+ *   is ignored for a bot. Driving a real player needs the capability player_input.
+ *
+ * The plugin needs the capabilities read (the car, and the applied input of input_override_state) and write, plus ai for
+ * a bot at the wheel. */
 
 #include <math.h>
 #include <stddef.h>
