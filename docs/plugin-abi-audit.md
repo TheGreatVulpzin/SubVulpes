@@ -23,6 +23,7 @@ No field, method, result code or capability number changes in this audit.
 | `sv_game_settings.h` | Records have size fields or an `SvEvent` prefix. The table has a version. |
 | `sv_game_shop.h` | `SvShopRow` has no `size`. Other records have size fields or an event prefix. |
 | `sv_game_storage.h` | All records have size fields. The table has a version. |
+| `sv_drive.h` | No table and no record of the host. Inline helper code over `SvGameRead` and `input_override`; its records live in the plugin. |
 
 The snapshot covers these 53 records, including `SvVector` and `SvShopRow`, plus 14 callback tables.
 The five records without size fields cannot gain a prefix. The lists that the host fills now carry the size of one item in their container (rule 6a of the ABI page).
