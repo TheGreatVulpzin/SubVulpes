@@ -16,7 +16,7 @@ Errors leave game records and output buffers unchanged.
 | `destination` | Replace the foot route with one position. |
 | `waypoints` | Replace the foot route with zero to 64 positions. Zero clears the route and permits a null array. |
 | `target` | Select a live human through a reference. The bot cannot select its own body. The host restores this target after each perception scan. |
-| `override_input` | Replace four movement axes, buttons, yaw and pitch for 1 to 3600 bot updates. |
+| `override_input` | Replace four movement axes, buttons, yaw and pitch for 1 to 3600 bot updates. Legacy: new plugins use `SvGameWrite.input_override` (N81), which holds each axis alone, works for a driver and wins over this call. |
 | `release` | Clear the target and input lease. The next update runs the default AI. Repeated release succeeds. |
 | `perception` | Select target body part 1 (torso) or 2 (head). Other indices return `SV_INVALID`. |
 | `aim_mode` | Accept 0 or 1. After the AI update, 1 sets input mask 2 and player `move_mode` 2. Zero clears the mask and sets mode 1. Release and stop restore mode 1. Mode 2 halves base walking speed. |

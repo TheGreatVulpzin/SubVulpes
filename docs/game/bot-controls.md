@@ -71,6 +71,7 @@ Item actions and menu choices in the packet still run, because the server reads 
 A bot returns `SV_DENIED`: use `override_input`. A player that another plugin locks returns `SV_CONFLICT`. A stale reference returns `SV_NOT_FOUND`.
 `parts` outside 0 to 3 returns `SV_INVALID`. A call outside a safe callback returns `SV_STATE`.
 The lock ends when the plugin stops, when the player leaves, or when the round resets.
+The lock wins over an `input_override` (N81) on the same player: the server writes the overrides first and the locks after them.
 Client test of 2026-11-12: the body part works. The body does not move. The view part does not lock the camera on the screen of the player. The player still turns the camera freely.
 The client reads its own mouse for the camera, and the server has no known packet that sets it. The view part still holds the server view: the yaw and pitch that other players see and that the server uses for the body. A plugin cannot lock the camera of a client with this call.
 The view part also covers the camera need of N74 for a player. For a bot on foot, `aim_at` and `override_input_partial` with the view part turn the body,
@@ -263,6 +264,9 @@ The test checks the angles of a point, of an entity and of a passenger against t
 
 ## Partial input override (N76)
 
+Legacy: new plugins use `input_override` (N81). It holds each axis alone, works for a driver and for a real player, and wins over this call.
+`override_input` and `override_input_partial` stay for old plugins.
+
 `override_input_partial(owner, bot, input, parts, button_mask, ticks)` appends a method to `SvGameAi`, capability 3, version 1.
 It is `override_input` for some parts of the input. `parts` is a mix of `SV_AI_PART_AXES`, `SV_AI_PART_BUTTONS` and `SV_AI_PART_VIEW` (yaw and pitch).
 For the buttons, `button_mask` says which bits to replace. The other bits stay with the default AI.
@@ -271,6 +275,63 @@ All parts with all button bits (`SV_AI_BUTTONS_ALL`) are the same as `override_i
 The aim policy of `aim_mode` keeps the last word on button bit 2. A bot in a vehicle returns `SV_CONFLICT`, as for `override_input`.
 `parts` 0, a bit outside `SV_AI_PART_ALL`, a button bit outside `SV_AI_BUTTONS_ALL`, a null input and `ticks` outside 1 to 3600 return `SV_INVALID`.
 The test checks that the default AI runs, that the chosen axes, button bits and yaw go over it, and that the effect ends after the given updates.
+
+## Input override (N81)
+
+`input_override(owner, player, values, parts, button_mask, ticks, flags)` and `input_override_state(owner, player, out)` append two methods to
+`SvGameWrite`, capability 2, version 1. They put plugin values over chosen parts of the input of any player: a bot, or a real player.
+The steering of a car is the main use: the default AI and the street routes drive a car only along a lane line, so a plugin cannot aim a car at a point.
+
+`parts` is a mix of `SV_INPUT_AXIS_0` to `SV_INPUT_AXIS_3` (each axis alone), `SV_INPUT_BUTTONS` (only the bits of `button_mask`) and `SV_INPUT_VIEW`
+(yaw and pitch). The other parts keep the input of the client or of the default AI. On foot, axis 1 walks sideways and axis 3 walks forward.
+In the driver seat, axis 0 is the shifter, axis 1 the steering, axis 2 the gear pedal and axis 3 the throttle, which brakes below 0 (`human_invehicle` copies
+the four axes to `drive_input`, and `car_pick_gear` and `car_steer` in `vehicles.c` read them). Axis 0 takes -2 to 2, because the reverse gear needs 2.
+The other axes take -1 to 1. The input mode does not change: the simulation copies the axes of a body in a car only with input mode 2 or 3.
+
+Order in a tick. The default AI of the bots runs first. Then the server reads the packets of the clients. `sv_input_apply` then writes the overrides,
+then the input locks, and keeps a copy of the result. The simulation runs after it. So an override wins over the default AI, the street route, the chase,
+`override_input` and `override_input_partial` on the parts that it holds. The old override keeps the parts that the new one does not hold.
+`input_lock` wins over an override, because it is the tool of an administrator. The route and the other controls of the ai table live in their own slot:
+a plugin that owns the route of a bot and another plugin that owns the steering of that bot do not conflict. `release` of the ai table does not end an override.
+
+Owners and limits. One plugin at a time holds the override of a player. Another plugin gets `SV_CONFLICT`, and `input_override_state` shows it as
+`SV_INPUT_OWNER_OTHER` with no values. A bot needs the capability `ai`. A real player needs the capability `player_input` (bit 15, no table), which an
+administrator approves apart from `ai`. `ticks` is 1 to 3600 for a bot and 1 to 600 for a real player: a fixed limit of the core, so a plugin must renew the override.
+`parts` 0 ends the override of the plugin.
+
+Yield. For a real player, `SV_INPUT_YIELD` ends the override when the player moves a part of it, and `SV_INPUT_YIELD_PART` ends only the moved parts.
+The packet code calls `sv_input_client` right after it reads the input of a client, before any override is written, so the check sees the player and not the plugin.
+A move is axis 1 or 3 out of -0.1 to 0.1, a change of axis 0 or 2 by more than 0.1, a change of the view by more than 0.02 rad, or a new press of a button of `button_mask`.
+A button that is down when the override starts is not a move. A renewal by the same plugin keeps what the client did. A tick with no packet is not a move.
+The flags on a bot return `SV_INVALID`.
+
+End. The override ends after `ticks` writes, when the plugin stops, when the player leaves, when the round resets, when the body dies (health 0 or less),
+and when the body changes its seat or vehicle, leaves a vehicle or enters one. When the override of a bot ends, the axes and buttons that it held go back to 0
+before the next run of the default AI (`sv_input_before_ai`), because the AI of a driver with no route writes only the gears and would keep the plugin values.
+
+State. `input_override_state` gives the owner, the parts, the mask, the ticks that are left, the flags and the values of the own override, the parts that
+the player took back (`yielded`) and the reason of the last end (`SV_INPUT_END_TICKS`, `_YIELD`, `_BODY`, `_PLUGIN`), the place of the override and
+`applied`: the input that the simulation of the last tick used. Position, direction and speed of a car come from `SvObjectState`.
+`SvObjectState` does not grow, because the read call refuses an output shorter than the current record, and an old plugin would get `SV_INVALID`.
+States such as arrived, stuck or lost are plugin policy: a plugin or an SDK helper computes them from these values with its own limits.
+
+Errors. A stale reference returns `SV_NOT_FOUND`. A missing capability returns `SV_DENIED`. A player with no living body returns `SV_STATE`.
+A bit outside `SV_INPUT_ALL` or `SV_INPUT_YIELD_ALL`, a flag on a bot, `button_mask` 0 with the buttons, a button bit outside `SV_INPUT_BUTTONS_ALL`,
+`ticks` out of range, a short or null input and a value out of range return `SV_INVALID`. A call outside a safe callback returns `SV_STATE`.
+
+Client effect. The original client predicts the movement of its own body and car. The server does not know if the client fights an override of a
+real player, as it may fight `input_lock` and teleports. A modified client (OverRosa) could take the server input for its prediction, or turn the prediction
+off while a plugin drives. Client test: drive a car, run the test room case `n81_human` (the wheel turns full for 3 seconds), once slow and once fast.
+Look for jumps or a car that snaps back on your screen, and ask a second player to watch, because the second player sees what the server computes.
+Then run `n81_yield` and steer: the wheel must come back at once. Bots have no client, so their overrides have no such effect.
+Client test of 2026-12-02 on the 0.24 client, with the test room cases: on the screen of the driver the car turned smoothly while the server held
+the wheel, with no jumps and no snap back. Only the screen of the driver was checked. `n81_yield` gave the wheel back when the player steered,
+`n81_cleanup` ended the override with reason 3 when the player left the car, `n81_steer` stopped the bot car after the end, and `n81_weave` made a
+traffic car weave while its AI kept the throttle, then return to its lane.
+
+The test `n-input-api` runs two real plugins and checks each axis, the reverse gear, the input mode, the conflict, the ai control of another plugin,
+the old partial override, the lock, the applied input, both yields, a button press, a renewal, the end by seat, by death, by time, by stop, by reset and by a
+player that leaves, the 0 of the parts after the end of a bot override, and the refusals with and without `ai` and `player_input`.
 
 ## Death counter (N60)
 
