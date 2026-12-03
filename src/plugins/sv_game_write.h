@@ -23,6 +23,29 @@ enum { SV_LOOK_COUNT = 5, SV_ITEM_TYPE_COUNT = 27, SV_ITEM_SLOT_COUNT = 7, SV_OB
 #define SV_BULLET_SPEED_MAX 64.0f
 
 #pragma pack(push, 8)
+/* The values of an input_override: the buttons, the four axes and the view. The layout is the layout of SvAiInput. On foot,
+ * axis 1 walks sideways and axis 3 walks forward. In the driver seat, axis 0 is the shifter (0 to 2: 2 with axis 2 above 0.5
+ * is the reverse gear), axis 1 is the steering, axis 2 is the gear pedal (-1, 0 or 1) and axis 3 is the throttle (below 0
+ * it brakes). yaw is -pi to pi and pitch is -pi/2 to pi/2. */
+typedef struct {
+    uint32_t size, buttons;
+    float axes[4];
+    float yaw, pitch;
+} SvInputValues;
+
+/* What input_override_state gives. owner is SV_INPUT_OWNER_NONE, SV_INPUT_OWNER_MINE or SV_INPUT_OWNER_OTHER. parts,
+ * button_mask, ticks (the ticks that are left), flags and values are those of the override of this plugin, and 0 for the
+ * override of another plugin. yielded is the mask of the parts that the player took back from this plugin with the yield
+ * flags, and ended is the reason of the last end of an override of this plugin (SV_INPUT_END_). Both stay until the next
+ * input_override of this plugin on the player. applied is the input that the simulation of the last tick used, after the
+ * default AI, the override and the input lock. vehicle and seat are the place of the override: 0 and -1 on foot. */
+typedef struct {
+    uint32_t size, owner, parts, button_mask, ticks, flags, yielded, ended;
+    SvInputValues values, applied;
+    SvEntity vehicle;
+    int32_t seat;
+} SvInputOverrideState;
+
 typedef struct {
     uint32_t size, version;
     /* Sends a text of 1 to 63 printable ASCII bytes to every client. */
@@ -169,10 +192,46 @@ typedef struct {
     /* Ends the sound on a source. SV_OK also when no sound plays. SV_CONFLICT for the sound of another plugin. SV_NOT_FOUND for a
      * source that is gone. */
     SvResult (SV_CALL *voice_stop)(SvOwner owner, SvEntity source);
+    /* Puts plugin values over the input of a player, for the parts in the mask SV_INPUT_: each axis alone, the buttons (only
+     * the bits of button_mask) and the view. The other parts keep the input of the client or of the default AI. The server
+     * writes the values after it reads the packets of the clients and after the default AI, just before the simulation, so
+     * they win over the route, the chase and the overrides of the ai table. The input lock wins over them. The input mode
+     * does not change. A bot needs the capability ai. A real player needs the capability player_input. The override lasts
+     * ticks ticks: 1 to SV_INPUT_TICKS_MAX for a bot, 1 to SV_INPUT_PLAYER_TICKS_MAX for a real player. A plugin that wants
+     * more calls again before the end. parts 0 ends the override of this plugin. flags is 0 for a bot. For a real player,
+     * SV_INPUT_YIELD ends the override when the player moves a part of it, and SV_INPUT_YIELD_PART ends only the parts that
+     * the player moved. The server reads the input of the client before it writes the override: axis 1 or 3 out of -0.1 to
+     * 0.1, a change of axis 0 or 2 or of the view, or a new press of a button of button_mask is a move. The override ends when
+     * the plugin stops, the player leaves, the round resets, the body dies (health 0 or less) or the body changes its seat or
+     * vehicle, or leaves or enters a vehicle. The release of the ai table does not end it. When the override of a bot ends,
+     * its axes and buttons go back to 0 before the next run of the default AI, which then writes what it drives. An override of another plugin on
+     * the player gives SV_CONFLICT. SV_STATE for a player with no body. SV_DENIED without the capability. SV_INVALID for a
+     * bit outside SV_INPUT_ALL or SV_INPUT_YIELD_ALL, a flag on a bot, button_mask 0 with SV_INPUT_BUTTONS, a button bit
+     * outside SV_INPUT_BUTTONS_ALL, ticks out of range, or a value out of range: axis 0 is -2 to 2, axes 1 to 3 are -1 to
+     * 1. Safe callbacks only. Client effect unknown: the client predicts the movement of its own body and car. */
+    SvResult (SV_CALL *input_override)(SvOwner owner, SvEntity player, const SvInputValues *values, uint32_t parts,
+        uint32_t button_mask, uint32_t ticks, uint32_t flags);
+    /* The override on a player and the input that the simulation used. Any plugin can read it. SV_NOT_FOUND for a player
+     * that is gone. SV_INVALID for a short out. */
+    SvResult (SV_CALL *input_override_state)(SvOwner owner, SvEntity player, SvInputOverrideState *out);
 } SvGameWrite;
 #pragma pack(pop)
 
 enum { SV_INPUT_LOCK_BODY = 1, SV_INPUT_LOCK_VIEW = 2, SV_INPUT_LOCK_ALL = 3 };
+/* The parts of input_override. */
+enum { SV_INPUT_AXIS_0 = 1, SV_INPUT_AXIS_1 = 2, SV_INPUT_AXIS_2 = 4, SV_INPUT_AXIS_3 = 8, SV_INPUT_BUTTONS = 16,
+    SV_INPUT_VIEW = 32, SV_INPUT_ALL = 63 };
+/* The flags of input_override. YIELD_PART ends only the parts that the player moves. */
+enum { SV_INPUT_YIELD = 1, SV_INPUT_YIELD_PART = 2, SV_INPUT_YIELD_ALL = 3 };
+enum { SV_INPUT_OWNER_NONE = 0, SV_INPUT_OWNER_MINE = 1, SV_INPUT_OWNER_OTHER = 2 };
+/* Why an override ended: the time, a move of the player, the body (death, a seat or vehicle change, or no body), or the
+ * plugin itself (parts 0). */
+enum { SV_INPUT_END_NONE = 0, SV_INPUT_END_TICKS = 1, SV_INPUT_END_YIELD = 2, SV_INPUT_END_BODY = 3,
+    SV_INPUT_END_PLUGIN = 4 };
+#define SV_INPUT_TICKS_MAX 3600u
+/* A fixed limit of the core for a real player: 10 seconds, so a plugin must renew the override. */
+#define SV_INPUT_PLAYER_TICKS_MAX 600u
+#define SV_INPUT_BUTTONS_ALL 0x7ffffu
 enum { SV_VOICE_DEFAULT = 0, SV_VOICE_DENY = 1, SV_VOICE_FORCE = 2 };
 enum { SV_VOICE_LOOP = 1 };
 enum { SV_TRAIN_STATION_A = 0, SV_TRAIN_STATION_B = 1 };
@@ -181,6 +240,17 @@ enum { SV_TRAIN_STATION_A = 0, SV_TRAIN_STATION_B = 1 };
 SvResult SV_CALL sv_input_lock_set(SvOwner owner, SvEntity player, uint32_t parts);
 void sv_input_lock_apply(void);
 void sv_input_lock_release(SvOwner owner);
+/* The core side of input_override. The packet code calls sv_input_client after it reads the input of a client. The main loop
+ * calls sv_input_apply after it reads the packets: it writes the overrides, then the locks, and keeps the applied input. */
+SvResult SV_CALL sv_input_override_set(SvOwner owner, SvEntity player, const SvInputValues *values, uint32_t parts,
+    uint32_t button_mask, uint32_t ticks, uint32_t flags);
+SvResult SV_CALL sv_input_override_state(SvOwner owner, SvEntity player, SvInputOverrideState *out);
+void sv_input_client(int32_t player);
+void sv_input_override_apply(void);
+void sv_input_apply(void);
+void sv_input_override_release(SvOwner owner);
+/* The main loop calls this for each bot before the default AI: an ended override gives the parts that it held back as 0. */
+void sv_input_before_ai(int32_t player);
 SvResult SV_CALL sv_voice_route(SvOwner owner, SvEntity speaker, SvEntity listener, uint32_t mode);
 int sv_voice_mode(int speaker, int listener);
 void sv_voice_release(SvOwner owner);

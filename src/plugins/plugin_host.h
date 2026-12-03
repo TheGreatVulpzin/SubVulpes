@@ -4,9 +4,11 @@
 #include "sv_plugin.h"
 #include "sv_game_events.h"
 
+#define SV_CAP_AI (1u << 2)
 #define SV_CAP_NETWORK (1u << 12)
 #define SV_CAP_SERVER_CONTROL (1u << 13)
 #define SV_CAP_CONSOLE (1u << 14)
+#define SV_CAP_PLAYER_INPUT (1u << 15)
 
 #define SV_PLUGIN_MAX 32
 #define SV_PLUGIN_COMMAND_MAX 128

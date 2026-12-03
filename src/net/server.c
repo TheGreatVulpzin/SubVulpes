@@ -515,6 +515,8 @@ static void handle_input(InputState *st)
     if (c->game_id != sr_game.round_number)
         return;
     cs_pread((uint8_t *)pl + offsetof(Player, input_axes), 4, 9);
+    /* An override that yields to the player sees this input before it writes its own. */
+    sv_input_client(c->player_id);
     pbitread((uint32_t *)&pl->input_mode, 8);
     pbitread((uint32_t *)&pl->move_mode, 4);
     pbitread((uint32_t *)&c->event_ack, 16);

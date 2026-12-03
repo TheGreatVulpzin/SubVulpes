@@ -44,7 +44,8 @@ static const struct {
     { "plugins",  1u << 11, SV_API_PLUGINS },
     { "network",  1u << 12, 0 },
     { "server_control", 1u << 13, SV_API_SERVER_CONTROL },
-    { "console", 1u << 14, SV_API_CONSOLE }
+    { "console", 1u << 14, SV_API_CONSOLE },
+    { "player_input", 1u << 15, 0 }
 };
 
 static int check(const char *path)
@@ -69,7 +70,7 @@ static int check(const char *path)
                 expected[i].name, expected[i].bit, manifest.cap_mask);
             return 1;
         }
-        if (strcmp(sv_plugin_caps[i].name, expected[i].name) || (expected[i].api != i + 1u && strcmp(expected[i].name, "network")) ||
+        if (strcmp(sv_plugin_caps[i].name, expected[i].name) || (expected[i].api != i + 1u && expected[i].api != 0) ||
             !sv_manifest_caps_text(expected[i].bit, 0, text, sizeof text) || strcmp(text, expected[i].name)) {
             fprintf(stderr, "Capability order, API ID or output changed for %s.\n", expected[i].name);
             return 1;

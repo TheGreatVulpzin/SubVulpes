@@ -39,6 +39,7 @@ static void release(SvOwner owner)
     sv_made_release(owner);
     sv_ai_release_owner(owner);
     sv_input_lock_release(owner);
+    sv_input_override_release(owner);
     sv_voice_release(owner);
     sv_train_release(owner);
     sv_engine_release_owner(owner);
