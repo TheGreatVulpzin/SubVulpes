@@ -71,6 +71,7 @@ static int axes(int p, float a0, float a1, float a2, float a3)
 /* The plugins hold the driver and the pilot. Each mode below ends them in another way, and then nothing is written. */
 static void cleanup_mode(const char *mode, int driver, int pilot)
 {
+    packet(pilot, 0, 0, 0, 0, 0);
     command("ninput hold-all");
     put(driver, 1, 0.2f, 1, 0.9f, 0);
     sv_input_apply();
@@ -81,6 +82,9 @@ static void cleanup_mode(const char *mode, int driver, int pilot)
         put(driver, 1, 0.3f, 1, 0.9f, 0);
         sv_input_before_ai(driver);
         CHECK(axes(driver, 1, 0, 1, 0.9f));
+        /* A real player gets the input of its client back with no new packet. */
+        sv_input_apply();
+        CHECK(axes(pilot, 0, 0, 0, 0));
     } else if (!strcmp(mode, "--reset")) {
         sv_game_reset();
     } else {
@@ -129,6 +133,20 @@ int main(int argc, char **argv)
         command("ninput missing-ai");
         sv_plugins_stop();
         puts("N_INPUT_AI_CAP_PASS");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "--missing-read")) {
+        /* Without read the plugin finds no player by name, so the test gives the references. applied stays 0. */
+        char text[96];
+        packet(pilot, 0, 0.5f, 0, 0.7f, 0);
+        sv_input_apply();
+        snprintf(text, sizeof text, "ninput noread %llu %llu", (unsigned long long)sv_entity_at(SV_ENTITY_PLAYER, (uint32_t)pilot),
+            (unsigned long long)sv_entity_at(SV_ENTITY_PLAYER, (uint32_t)world_player));
+        command(text);
+        sv_input_apply();
+        command("ninput noread-check");
+        sv_plugins_stop();
+        puts("N_INPUT_READ_CAP_PASS");
         return 0;
     }
     if (argc > 1) {
@@ -206,32 +224,40 @@ int main(int argc, char **argv)
     packet(pilot, 0, 0.25f, 0, 0.3f, 0);
     sv_input_apply();
     CHECK(axes(pilot, 0, 0.25f, 0, 0.5f));
+    /* With read, applied is the input of the player. */
     command("ninput applied");
     command("ninput end-pilot");
 
-    /* Yield: the server reads the input of the client before it writes the override. A tick with no packet leaves the
-     * written values in the player, and they are not a move of the player. */
+    /* Yield: the server reads the input of the client before it writes the override. A move is a change from the input at
+     * the start: here the player already steers 0.25 and holds the throttle at 0.3, which is no move. A tick with no packet
+     * leaves the written values in the player, and they are not a move either. */
     command("ninput yield");
-    packet(pilot, 0, 0, 0, 0, 0);
+    packet(pilot, 0, 0.25f, 0, 0.3f, 0);
     sv_input_apply();
     CHECK(axes(pilot, 0, 0.8f, 0, 0.6f));
     sv_input_apply();
     CHECK(axes(pilot, 0, 0.8f, 0, 0.6f));
+    packet(pilot, 0, 0.3f, 0, 0.35f, 0);
+    sv_input_apply();
+    CHECK(axes(pilot, 0, 0.8f, 0, 0.6f));
+    packet(pilot, 0, 0.9f, 0, 0.3f, 0);
+    sv_input_apply();
+    CHECK(axes(pilot, 0, 0.9f, 0, 0.3f));
+    command("ninput yielded");
+    /* With no packet before it, the first packet after the start is the start input: a held throttle does not end it. */
+    command("ninput yield-part");
+    packet(pilot, 0, 0.9f, 0, 0.3f, 0);
+    sv_input_apply();
+    CHECK(axes(pilot, 0, 0.8f, 0, 0.6f));
+    /* Yield only the parts that the player moved: letting go of the throttle is a move too. */
     packet(pilot, 0, 0.9f, 0, 0, 0);
     sv_input_apply();
-    CHECK(axes(pilot, 0, 0.9f, 0, 0));
-    command("ninput yielded");
-    /* Yield only the parts that the player moved. */
-    command("ninput yield-part");
-    packet(pilot, 0, 0, 0, 0, 0);
-    sv_input_apply();
-    CHECK(axes(pilot, 0, 0.8f, 0, 0.6f));
-    packet(pilot, 0, 0, 0, 1, 0);
-    sv_input_apply();
-    CHECK(axes(pilot, 0, 0.8f, 0, 1));
+    CHECK(axes(pilot, 0, 0.8f, 0, 0));
     command("ninput part-yielded");
     command("ninput end-pilot");
     /* A button that is down when the override starts is not a move. A new press is, also after a renewal. */
+    packet(pilot, 0, 0, 0, 0, 4);
+    sv_input_apply();
     command("ninput buttons");
     packet(pilot, 0, 0, 0, 0, 4);
     sv_input_apply();
@@ -244,25 +270,45 @@ int main(int argc, char **argv)
     CHECK(sr_players[pilot].input_buttons == 4);
     command("ninput button-yielded");
 
+    /* When the override of a real player ends and the next packet is late, the parts that it held get the last input of the
+     * client back: after an end by the plugin, by the time limit, by a seat change and by death. */
+    packet(pilot, 0, 0.1f, 0, 0.2f, 0);
+    command("ninput pilot");
+    sv_input_apply();
+    CHECK(axes(pilot, 0, 0.4f, 0, 0.2f));
+    command("ninput end-pilot");
+    sv_input_apply();
+    CHECK(axes(pilot, 0, 0.1f, 0, 0.2f));
+    command("ninput pilot-short");
+    sv_input_apply();
+    sv_input_apply();
+    CHECK(axes(pilot, 0, 0.4f, 0, 0.2f));
+    sv_input_apply();
+    CHECK(axes(pilot, 0, 0.1f, 0, 0.2f));
+    command("ninput ended-ticks-pilot");
+    /* A packet in the tick of the end wins over the stored input. */
+    command("ninput pilot-short");
+    sv_input_apply();
+    sv_input_apply();
+    packet(pilot, 0, -0.5f, 0, 0.2f, 0);
+    sv_input_apply();
+    CHECK(axes(pilot, 0, -0.5f, 0, 0.2f));
+    packet(pilot, 0, 0.1f, 0, 0.2f, 0);
     /* The override ends when the body leaves its seat, and when the body dies. */
     command("ninput pilot");
-    packet(pilot, 0, 0, 0, 0, 0);
     sv_input_apply();
-    CHECK(axes(pilot, 0, 0.4f, 0, 0));
+    CHECK(axes(pilot, 0, 0.4f, 0, 0.2f));
     sr_humans[body].vehicle_id = -1;
     sr_objects[car].driver = -1;
-    packet(pilot, 0, 0, 0, 0, 0);
     sv_input_apply();
-    CHECK(axes(pilot, 0, 0, 0, 0));
+    CHECK(axes(pilot, 0, 0.1f, 0, 0.2f));
     command("ninput ended-body");
     command("ninput pilot");
-    packet(pilot, 0, 0, 0, 0, 0);
     sv_input_apply();
-    CHECK(axes(pilot, 0, 0.4f, 0, 0));
+    CHECK(axes(pilot, 0, 0.4f, 0, 0.2f));
     sr_humans[body].health = 0;
-    packet(pilot, 0, 0, 0, 0, 0);
     sv_input_apply();
-    CHECK(axes(pilot, 0, 0, 0, 0));
+    CHECK(axes(pilot, 0, 0.1f, 0, 0.2f));
     command("ninput ended-body");
     command("ninput dead");
     sv_plugins_stop();

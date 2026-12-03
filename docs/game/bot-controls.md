@@ -301,17 +301,25 @@ administrator approves apart from `ai`. `ticks` is 1 to 3600 for a bot and 1 to 
 
 Yield. For a real player, `SV_INPUT_YIELD` ends the override when the player moves a part of it, and `SV_INPUT_YIELD_PART` ends only the moved parts.
 The packet code calls `sv_input_client` right after it reads the input of a client, before any override is written, so the check sees the player and not the plugin.
-A move is axis 1 or 3 out of -0.1 to 0.1, a change of axis 0 or 2 by more than 0.1, a change of the view by more than 0.02 rad, or a new press of a button of `button_mask`.
-A button that is down when the override starts is not a move. A renewal by the same plugin keeps what the client did. A tick with no packet is not a move.
+The server keeps the last input of each client. A move is a change from the input of the client when the override started: the last packet before the
+start, or else the first packet after it. Each axis counts when it moves by more than 0.1 from its start value, and the view when it turns by more than
+0.02 rad. So a player who already holds the throttle or the wheel when the override starts keeps it, and letting go of it is a move. For the buttons of
+`button_mask` a move is a new press, so a button that is down at the start does not count. A tick with no packet is not a move.
+A renewal by the same plugin keeps the start input, but it also takes back the parts that the player moved and clears `yielded`. A plugin that wants to
+respect the player reads `yielded` (or `ended` with `SV_INPUT_END_YIELD`) and stops renewing those parts, as the SDK drive helper does.
 The flags on a bot return `SV_INVALID`.
 
 End. The override ends after `ticks` writes, when the plugin stops, when the player leaves, when the round resets, when the body dies (health 0 or less),
 and when the body changes its seat or vehicle, leaves a vehicle or enters one. When the override of a bot ends, the axes and buttons that it held go back to 0
 before the next run of the default AI (`sv_input_before_ai`), because the AI of a driver with no route writes only the gears and would keep the plugin values.
+When the override of a real player ends, the parts that it held get the last input of its client back, because a late packet would leave the plugin values
+in place for some ticks. A packet in the same tick already put the input of the client there, and wins. After the time limit, the last write stays for that
+tick and the input comes back in the next one.
 
 State. `input_override_state` gives the owner, the parts, the mask, the ticks that are left, the flags and the values of the own override, the parts that
 the player took back (`yielded`) and the reason of the last end (`SV_INPUT_END_TICKS`, `_YIELD`, `_BODY`, `_PLUGIN`), the place of the override and
-`applied`: the input that the simulation of the last tick used. Position, direction and speed of a car come from `SvObjectState`.
+`applied`: the input that the simulation of the last tick used. `applied` needs the capability `read`, as `SvGameRead.player` gives the same fields only
+with `read`; without it `applied` is 0. Position, direction and speed of a car come from `SvObjectState`.
 `SvObjectState` does not grow, because the read call refuses an output shorter than the current record, and an old plugin would get `SV_INVALID`.
 States such as arrived, stuck or lost are plugin policy: a plugin or an SDK helper computes them from these values with its own limits.
 
@@ -329,9 +337,11 @@ the wheel, with no jumps and no snap back. Only the screen of the driver was che
 `n81_cleanup` ended the override with reason 3 when the player left the car, `n81_steer` stopped the bot car after the end, and `n81_weave` made a
 traffic car weave while its AI kept the throttle, then return to its lane.
 
-The test `n-input-api` runs two real plugins and checks each axis, the reverse gear, the input mode, the conflict, the ai control of another plugin,
+The test `n-input-api` runs two real plugins in seven modes (normal, without `player_input`, without `ai`, without `read`, reset, stop and leave) and checks each axis, the reverse gear, the input mode, the conflict, the ai control of another plugin,
 the old partial override, the lock, the applied input, both yields, a button press, a renewal, the end by seat, by death, by time, by stop, by reset and by a
-player that leaves, the 0 of the parts after the end of a bot override, and the refusals with and without `ai` and `player_input`.
+player that leaves, the 0 of the parts after the end of a bot override, the input of the client after the end of the override of a real player with a late
+packet (by the plugin, by time, by seat, by death and by stop), a yield that starts while the player holds the wheel and the throttle, a renewal after a
+yield, `applied` without `read`, and the refusals with and without `ai` and `player_input`.
 
 ## Death counter (N60)
 

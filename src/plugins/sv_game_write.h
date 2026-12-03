@@ -38,7 +38,8 @@ typedef struct {
  * override of another plugin. yielded is the mask of the parts that the player took back from this plugin with the yield
  * flags, and ended is the reason of the last end of an override of this plugin (SV_INPUT_END_). Both stay until the next
  * input_override of this plugin on the player. applied is the input that the simulation of the last tick used, after the
- * default AI, the override and the input lock. vehicle and seat are the place of the override: 0 and -1 on foot. */
+ * default AI, the override and the input lock. It needs the capability read, as SvGameRead.player does, and is 0 without
+ * it. vehicle and seat are the place of the override: 0 and -1 on foot. */
 typedef struct {
     uint32_t size, owner, parts, button_mask, ticks, flags, yielded, ended;
     SvInputValues values, applied;
@@ -200,19 +201,24 @@ typedef struct {
      * ticks ticks: 1 to SV_INPUT_TICKS_MAX for a bot, 1 to SV_INPUT_PLAYER_TICKS_MAX for a real player. A plugin that wants
      * more calls again before the end. parts 0 ends the override of this plugin. flags is 0 for a bot. For a real player,
      * SV_INPUT_YIELD ends the override when the player moves a part of it, and SV_INPUT_YIELD_PART ends only the parts that
-     * the player moved. The server reads the input of the client before it writes the override: axis 1 or 3 out of -0.1 to
-     * 0.1, a change of axis 0 or 2 or of the view, or a new press of a button of button_mask is a move. The override ends when
-     * the plugin stops, the player leaves, the round resets, the body dies (health 0 or less) or the body changes its seat or
-     * vehicle, or leaves or enters a vehicle. The release of the ai table does not end it. When the override of a bot ends,
-     * its axes and buttons go back to 0 before the next run of the default AI, which then writes what it drives. An override of another plugin on
+     * the player moved. The server reads the input of the client before it writes the override. A move is a change from the
+     * input of the client when the override started (the last packet before it, or else the first packet after it): an axis
+     * by more than 0.1 or the view by more than 0.02 rad. For the buttons of button_mask a move is a new press, so a button
+     * that is down at the start does not count. A renewal keeps the start input, but it clears yielded and takes back the
+     * parts: a plugin that respects the player reads yielded and stops renewing. The override ends when the plugin stops,
+     * the player leaves, the round resets, the body dies (health 0 or less) or the body changes its seat or vehicle, or
+     * leaves or enters a vehicle. The release of the ai table does not end it. When the override of a bot ends, its axes and
+     * buttons go back to 0 before the next run of the default AI, which then writes what it drives. When the override of a
+     * real player ends, the parts that it held get the last input of the client back, unless a packet came in that tick. An override of another plugin on
      * the player gives SV_CONFLICT. SV_STATE for a player with no body. SV_DENIED without the capability. SV_INVALID for a
      * bit outside SV_INPUT_ALL or SV_INPUT_YIELD_ALL, a flag on a bot, button_mask 0 with SV_INPUT_BUTTONS, a button bit
      * outside SV_INPUT_BUTTONS_ALL, ticks out of range, or a value out of range: axis 0 is -2 to 2, axes 1 to 3 are -1 to
      * 1. Safe callbacks only. Client effect unknown: the client predicts the movement of its own body and car. */
     SvResult (SV_CALL *input_override)(SvOwner owner, SvEntity player, const SvInputValues *values, uint32_t parts,
         uint32_t button_mask, uint32_t ticks, uint32_t flags);
-    /* The override on a player and the input that the simulation used. Any plugin can read it. SV_NOT_FOUND for a player
-     * that is gone. SV_INVALID for a short out. */
+    /* The override on a player and the input that the simulation used. Any plugin with the write table can read the owner
+     * and its own override; applied needs the capability read. SV_NOT_FOUND for a player that is gone. SV_INVALID for a
+     * short out. */
     SvResult (SV_CALL *input_override_state)(SvOwner owner, SvEntity player, SvInputOverrideState *out);
 } SvGameWrite;
 #pragma pack(pop)
