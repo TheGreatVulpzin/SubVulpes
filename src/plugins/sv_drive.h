@@ -19,8 +19,8 @@
  *   throttle stays with the default AI and its route: the car keeps the speed of the traffic and stops at red lights.
  *   A bot with no route needs it, because its AI writes no throttle.
  * - SV_DRIVE_STOP_AT: the helper brakes (throttle -1) from the stopping distance before the point, and holds the car still
- *   there. A braking car loses about SV_DRIVE_BRAKE of speed in each tick (measured on the real server), so the stopping
- *   distance is speed * speed / (2 * SV_DRIVE_BRAKE). Without the flag the helper gives the wheel back at the point: a bot
+ *   there. A braking car loses about config.brake of speed in each tick (default SV_DRIVE_BRAKE, measured on the real
+ *   server with a traffic car), so the stopping distance is speed * speed / (2 * brake). Without the flag the helper gives the wheel back at the point: a bot
  *   gets 0 for the held parts, a real player gets the input of the client.
  * - SV_DRIVE_KEEP_ROUTE: when the drive gets stuck or loses its target, the helper gives the wheel back at once, so the
  *   route of the AI takes the car again. Without it the helper keeps the wheel until the plugin calls sv_drive_stop.
@@ -45,8 +45,8 @@
 #endif
 
 enum { SV_DRIVE_OFFROAD = 1, SV_DRIVE_STOP_AT = 2, SV_DRIVE_KEEP_ROUTE = 4, SV_DRIVE_YIELD = 8 };
-/* The speed that a braking car loses in each tick, units per tick. On the real server on 2026-12-03 a car at 0.2 stopped
- * in about 6 units with the throttle at -1. */
+/* The default of config.brake: the speed that a braking car loses in each tick, units per tick. On the real server on
+ * 2026-12-03 a traffic car at 0.2 stopped in about 6 units with the throttle at -1. */
 #define SV_DRIVE_BRAKE 0.004f
 enum { SV_DRIVE_IDLE, SV_DRIVE_ACTIVE, SV_DRIVE_ARRIVED, SV_DRIVE_STUCK, SV_DRIVE_LOST, SV_DRIVE_YIELDED, SV_DRIVE_ERROR };
 
@@ -58,6 +58,7 @@ typedef struct {
     float arrive_radius;  /* SV_DRIVE_ARRIVED at this flat distance or less. Default 4 units. */
     float stuck_speed;    /* units per tick. Default 0.03. */
     float lead_ticks;     /* sv_drive_follow aims where the target will be after this many ticks. Default 0. */
+    float brake;          /* speed lost per tick at throttle -1 (STOP_AT). Default SV_DRIVE_BRAKE; 0 or less uses it. */
 } SvDriveConfig;
 
 typedef struct {
@@ -82,6 +83,7 @@ SV_DRIVE_FN void sv_drive_defaults(SvDriveConfig *sd_config)
     sd_config->throttle = 1.0f;
     sd_config->arrive_radius = 4.0f;
     sd_config->stuck_speed = 0.03f;
+    sd_config->brake = SV_DRIVE_BRAKE;
 }
 
 /* 1 when the server has input_override (N81). Without it, every call gives SV_DRIVE_ERROR with SV_INCOMPATIBLE. */
@@ -189,7 +191,7 @@ SV_DRIVE_FN int sv_drive_final(SvDrive *sd_drive, int sd_status)
 SV_DRIVE_FN int sv_drive_yielded(SvDrive *sd_drive)
 {
     SvInputOverrideState sd_state;
-    if (!sd_drive->holding)
+    if (!sd_drive->holding || !sv_drive_available(sd_drive->write))
         return 0;
     memset(&sd_state, 0, sizeof sd_state);
     sd_state.size = sizeof sd_state;
@@ -201,8 +203,9 @@ SV_DRIVE_FN int sv_drive_yielded(SvDrive *sd_drive)
 /* 1 when a car at this distance and speed should brake to stop at the point (SV_DRIVE_STOP_AT). */
 SV_DRIVE_FN int sv_drive_braking(const SvDriveConfig *sd_config, float sd_distance, float sd_speed)
 {
+    float sd_brake = sd_config->brake > 0.0f ? sd_config->brake : SV_DRIVE_BRAKE;
     return (sd_config->flags & SV_DRIVE_STOP_AT) &&
-        sd_distance <= sd_config->arrive_radius + sd_speed * sd_speed / (2.0f * SV_DRIVE_BRAKE);
+        sd_distance <= sd_config->arrive_radius + sd_speed * sd_speed / (2.0f * sd_brake);
 }
 
 /* The input of one tick: the wheel toward the point, and the throttle with OFFROAD (config.throttle) or STOP_AT (-1 while
@@ -234,7 +237,9 @@ SV_DRIVE_FN int sv_drive_check_stuck(SvDrive *sd_drive, float sd_speed, int sd_p
     return sd_drive->config.stuck_ticks && sd_drive->still >= sd_drive->config.stuck_ticks;
 }
 
-/* One tick of a drive to a point. Call it once in each tick. */
+/* One tick of a drive to a point. Call it once in each tick. SV_DRIVE_ARRIVED is not final: without STOP_AT the wheel goes
+ * back at the point, but if the car then leaves arrive_radius and the plugin still calls, the helper takes the wheel again
+ * (a follow drive needs this, as the target moves on). A plugin that is done stops calling or calls sv_drive_stop. */
 SV_DRIVE_FN int sv_drive_point(SvDrive *sd_drive, SvVector sd_point)
 {
     SvPlayerState sd_player;

@@ -198,6 +198,10 @@ static void check_offroad(void)
         for (i = 0; i < 60; ++i)
             step();
         CHECK(w.speed < at_point * 0.5f);
+        /* ARRIVED is not final: when the car coasts out of the radius and the plugin still calls, the helper takes the wheel. */
+        w.x = 0;
+        w.z = 0;
+        CHECK(sv_drive_point(&d, vec(40, 0, 30)) == SV_DRIVE_ACTIVE && d.holding && w.parts != 0);
     }
 }
 
@@ -315,6 +319,11 @@ static void check_parts(void)
     config.flags = SV_DRIVE_STOP_AT;
     CHECK(sv_drive_braking(&config, 4.0f, 0.0f) && !sv_drive_braking(&config, 4.5f, 0.0f));
     /* At 0.2 in each tick the car needs 0.04 / 0.008 = 5 units more. */
+    CHECK(sv_drive_braking(&config, 8.9f, 0.2f) && !sv_drive_braking(&config, 9.1f, 0.2f));
+    /* config.brake tunes the distance (a weaker brake needs more), and 0 uses the default. */
+    config.brake = 0.002f;
+    CHECK(sv_drive_braking(&config, 13.9f, 0.2f) && !sv_drive_braking(&config, 14.1f, 0.2f));
+    config.brake = 0.0f;
     CHECK(sv_drive_braking(&config, 8.9f, 0.2f) && !sv_drive_braking(&config, 9.1f, 0.2f));
     /* check_stuck: only ticks with throttle and no speed count, and stuck_ticks 0 turns it off. */
     sv_drive_defaults(&config);
@@ -441,6 +450,10 @@ static void check_errors(void)
     old.size = (uint32_t)offsetof(SvGameWrite, input_override);
     sv_drive_init(&d, &fake_read, &old, 7, DRIVER, NULL);
     CHECK(!sv_drive_available(&old) && sv_drive_point(&d, vec(0, 0, -50)) == SV_DRIVE_ERROR && d.result == SV_INCOMPATIBLE);
+    /* sv_drive_yielded on its own does not read past the short table, even while the helper holds the wheel. */
+    d.holding = 1;
+    CHECK(!sv_drive_yielded(&d));
+    d.holding = 0;
     /* The lease stays in 2 to 60, and stop sends parts 0 once. */
     {
         SvDriveConfig config;

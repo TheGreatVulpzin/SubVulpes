@@ -337,7 +337,8 @@ the wheel, with no jumps and no snap back. Only the screen of the driver was che
 `n81_cleanup` ended the override with reason 3 when the player left the car, `n81_steer` stopped the bot car after the end, and `n81_weave` made a
 traffic car weave while its AI kept the throttle, then return to its lane.
 
-The test `n-input-api` runs two real plugins in seven modes (normal, without `player_input`, without `ai`, without `read`, reset, stop and leave) and checks each axis, the reverse gear, the input mode, the conflict, the ai control of another plugin,
+The test `n-input-api` runs two real plugins in seven modes (normal, without `player_input`, without `ai`, without `read`, reset, stop and leave)
+and checks each axis, the reverse gear, the input mode, the conflict, the ai control of another plugin,
 the old partial override, the lock, the applied input, both yields, a button press, a renewal, the end by seat, by death, by time, by stop, by reset and by a
 player that leaves, the 0 of the parts after the end of a bot override, the input of the client after the end of the override of a real player with a late
 packet (by the plugin, by time, by seat, by death and by stop), a yield that starts while the player holds the wheel and the throttle, a renewal after a
@@ -372,8 +373,8 @@ The flags of `SvDriveConfig`:
 
 - `SV_DRIVE_OFFROAD` also holds the throttle (`throttle`), so the car leaves the lanes. Without it the throttle stays with the AI and its route.
   A bot with no route needs it, because its AI writes no throttle.
-- `SV_DRIVE_STOP_AT` brakes (throttle -1, wheel straight) from the stopping distance before the point, `speed * speed / (2 * SV_DRIVE_BRAKE)`
-  past `arrive_radius`, and holds the car still there. `SV_DRIVE_BRAKE` is 0.004: on the real server a car at 0.2 in each tick stopped in about
+- `SV_DRIVE_STOP_AT` brakes (throttle -1, wheel straight) from the stopping distance before the point, `speed * speed / (2 * brake)`
+  past `arrive_radius`, and holds the car still there. `config.brake` (default `SV_DRIVE_BRAKE`) is 0.004: on the real server a car at 0.2 in each tick stopped in about
   6 units with the throttle at -1.
 - `SV_DRIVE_KEEP_ROUTE` gives the wheel back at once when the drive gets stuck or loses its target. Without it the helper keeps the wheel until the
   plugin calls `sv_drive_stop`.

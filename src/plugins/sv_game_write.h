@@ -209,7 +209,8 @@ typedef struct {
      * the player leaves, the round resets, the body dies (health 0 or less) or the body changes its seat or vehicle, or
      * leaves or enters a vehicle. The release of the ai table does not end it. When the override of a bot ends, its axes and
      * buttons go back to 0 before the next run of the default AI, which then writes what it drives. When the override of a
-     * real player ends, the parts that it held get the last input of the client back, unless a packet came in that tick. An override of another plugin on
+     * real player ends, the parts that it held get the last input of the client back, unless a packet came in that tick.
+     * An override of another plugin on
      * the player gives SV_CONFLICT. SV_STATE for a player with no body. SV_DENIED without the capability. SV_INVALID for a
      * bit outside SV_INPUT_ALL or SV_INPUT_YIELD_ALL, a flag on a bot, button_mask 0 with SV_INPUT_BUTTONS, a button bit
      * outside SV_INPUT_BUTTONS_ALL, ticks out of range, or a value out of range: axis 0 is -2 to 2, axes 1 to 3 are -1 to
