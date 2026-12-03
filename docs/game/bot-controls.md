@@ -333,6 +333,38 @@ The test `n-input-api` runs two real plugins and checks each axis, the reverse g
 the old partial override, the lock, the applied input, both yields, a button press, a renewal, the end by seat, by death, by time, by stop, by reset and by a
 player that leaves, the 0 of the parts after the end of a bot override, and the refusals with and without `ai` and `player_input`.
 
+### Drive helper of the SDK (`sv_drive.h`)
+
+`sv_drive.h` is a public header with no table of the host. Its functions are `static` inline code that compiles into the plugin, and they call only
+`SvGameRead` and `input_override`. Steering policy belongs in plugins, not in the core, so a fix to the helper needs a rebuild of the plugin, not of the server.
+A plugin that needs another policy copies the header and changes it.
+
+A plugin calls `sv_drive_point(drive, point)` or `sv_drive_follow(drive, target)` once in each tick for each car. Each call:
+
+1. reads the player, the body (seat 0 of a vehicle) and the car;
+2. stops when a real player took the wheel back (`SV_DRIVE_YIELDED`);
+3. turns the wheel toward the point with the steering law of `ai_playercar`: the side of the direction to the point in the frame of the car, full lock
+   for a point within 45 degrees of the tail (`sv_drive_steer`);
+4. renews the override for `lease` ticks (default 4, 2 to 60), so one missed tick does not give the wheel back;
+5. gives the state: `SV_DRIVE_ACTIVE`, `SV_DRIVE_ARRIVED` (flat distance at most `arrive_radius`), `SV_DRIVE_STUCK` (`stuck_ticks` ticks below
+   `stuck_speed` while the car has throttle), `SV_DRIVE_LOST` (a target that is gone or has no health), `SV_DRIVE_YIELDED` or `SV_DRIVE_ERROR`
+   (`drive->result` holds the API result, for example `SV_CONFLICT` or `SV_INCOMPATIBLE` on a server without N81).
+
+`sv_drive_follow` aims at a player (through its body), a human or an object, `lead_ticks` ticks ahead along its velocity. The flags of `SvDriveConfig`:
+`SV_DRIVE_OFFROAD` also holds the throttle (`throttle`), so the car leaves the lanes; without it the throttle stays with the AI and its route.
+A bot with no route needs it, because its AI writes no throttle. `SV_DRIVE_STOP_AT` brakes at the point and holds the car still.
+`SV_DRIVE_KEEP_ROUTE` gives the wheel back at once when the drive arrives, gets stuck or loses its target.
+`SV_DRIVE_YIELD` passes `SV_INPUT_YIELD` for a real player, and nothing for a bot. `sv_drive_stop` gives the wheel back.
+
+The test `sdk-drive-helper` (`tests/sdk_drive_test.c`) runs the helper with fake tables and a simple car that turns as the real server does:
+the law, a drive to a point to the side and behind, the wheel alone, the brake at the point, `KEEP_ROUTE`, stuck with the helper throttle and
+with the AI throttle, a moving human with a lead, a player through its body, a lost player, human and object, the yield of a real player, a conflict, a body out of seat 0, a server
+without N81, the lease bounds and `sv_drive_stop`. With the sign of the wheel turned, the drive to a point fails.
+On the real server on 2026-12-02 a test plugin drove traffic cars off the road with `SV_DRIVE_OFFROAD` to points 40 to 60 units away: 3 of 5
+arrived within 5 units, and the 2 others hit an obstacle and gave `SV_DRIVE_STUCK`. A hunt plugin that gives a bot car a street route to an NPC
+on foot and, within 40 units, follows the NPC with the helper (wheel and throttle, 15 ticks of lead) ran over 20 of 20 NPCs that stood one lane
+beside the car and 19 of 22 on the sidewalk. With the route alone the same test gave 12 of 24 and 1 of 10.
+
 ## Death counter (N60)
 
 `human.despawn` appends an integer property with get and set, capability 10, version 1.

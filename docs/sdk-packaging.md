@@ -50,7 +50,7 @@ The target `sdk-package` runs `tools/sdk/make_sdk.ps1`. It makes `SubVulpes-sdk-
 
 | Folder | Content |
 | --- | --- |
-| `include/` | The 16 public headers `sv_*.h`. No other header. |
+| `include/` | The 17 public headers `sv_*.h`. No other header. `sv_drive.h` holds plugin code (inline functions) and no table. |
 | `template/` | A small plugin: `hello.c`, `plugin.ini`, `build.bat`, `CMakeLists.txt` and `test.svtest`. |
 | `tools/` | `pack.ps1`, `validate_plugin.ps1`, `install_plugin.ps1`, `sv_plugin.cmake`, the test script, the runner and the probe plugin. |
 | `docs/` | The pages of the API, starting with the first steps, the SDK page, the manifest page and the ABI rules. |
