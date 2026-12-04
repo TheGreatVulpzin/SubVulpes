@@ -18,7 +18,7 @@ Status on 2026-11-03: planned, not started. The launcher already has the Worksho
 
 ## Scope
 
-Only plugins exist now. The format and the code reserve `mod` and `bundle` so that they do not change later. The launcher lists the `plugin` kind only, until the first mod exists.
+Only plugins exist now. The format and the code accept `kind=mod` in the manifest since 2026-12-04 (see [OverRosa base](overrosa-base.md), step 2). `bundle` stays reserved so that it does not change later. The launcher lists the `plugin` kind only, until the first mod exists.
 A mod changes the client, and the client lives on the computer of each player. So the launcher cannot install a mod on the server. The card of a mod will offer Download. OverRosa will support downloading mods to the computer of the player.
 
 ## Custom mods and delivery to players (future)

@@ -8,14 +8,14 @@ enum {
     FIELD_ID, FIELD_VERSION, FIELD_LIBRARY, FIELD_API, FIELD_LIVE, FIELD_UNSAFE, FIELD_ROLE,
     FIELD_DEPENDENCIES, FIELD_CONFLICTS, FIELD_RUNTIME, FIELD_CAPS, FIELD_NAME, FIELD_DESCRIPTION,
     FIELD_AUTHOR, FIELD_HOMEPAGE, FIELD_ICON, FIELD_LICENSE, FIELD_KIND, FIELD_SIDE, FIELD_SERVER_MIN,
-    FIELD_TAGS, FIELD_CHANNEL, FIELD_ENTRY, FIELD_COUNT,
+    FIELD_TAGS, FIELD_CHANNEL, FIELD_ENTRY, FIELD_MIN_API, FIELD_REQUIRES, FIELD_COUNT,
     MANIFEST_LIMIT = 65536, SECTION_LIMIT = SV_SETTING_MAX + 1
 };
 
 static const char *const field_names[FIELD_COUNT] = {
     "id", "version", "library", "api", "live", "unsafe_events", "role", "dependencies", "conflicts",
     "runtime", "capabilities", "name", "description", "author", "homepage",
-    "icon", "license", "kind", "side", "server_min", "tags", "channel", "entry"
+    "icon", "license", "kind", "side", "server_min", "tags", "channel", "entry", "min_api", "requires"
 };
 /* Row order defines the manifest bits. Rows 1 to 12 match the public API IDs minus one. The rows network and player_input
  * have no API table. */
@@ -45,6 +45,7 @@ typedef struct {
     SvManifestReport report;
     void *context;
     unsigned errors;
+    int settings_seen;
     HANDLE file;
     char *value[FIELD_COUNT];
 } Reader;
@@ -184,6 +185,7 @@ static void scan(char *data, Reader *reader)
                 plugin_seen = 1;
             } else if (!_strnicmp(text, "setting.", 8) && text[8]) {
                 section = 2;
+                reader->settings_seen = 1;
             } else {
                 problem(reader, "ini", "The manifest contains an unknown section.");
                 continue;
@@ -363,7 +365,29 @@ static int tags_ok(const char *text)
     }
 }
 
-/* The keys of the plugin store. A value of a reserved kind or side is refused until that kind exists. */
+/* The kind and the side. A plugin runs on the server. A mod is client data. A bundle is reserved. */
+static void kind_keys(Reader *reader, SvManifest *out)
+{
+    const char *text = field(reader, FIELD_KIND);
+    out->kind = SV_KIND_PLUGIN;
+    if (reader->value[FIELD_KIND] && !strcmp(text, "mod"))
+        out->kind = SV_KIND_MOD;
+    else if (reader->value[FIELD_KIND] && strcmp(text, "plugin"))
+        problem(reader, "kind", !strcmp(text, "bundle") ?
+                "This kind is reserved and is not supported yet." : "The kind must be plugin, mod, or bundle.");
+    text = field(reader, FIELD_SIDE);
+    if (!reader->value[FIELD_SIDE])
+        return;
+    if (out->kind == SV_KIND_MOD) {
+        if (strcmp(text, "client"))
+            problem(reader, "side", "The side of a mod must be client.");
+    } else if (strcmp(text, "server")) {
+        problem(reader, "side", !strcmp(text, "client") || !strcmp(text, "both") ?
+                "This side is reserved and is not supported yet." : "The side must be server, client, or both.");
+    }
+}
+
+/* The keys of the plugin store. */
 static void store_keys(Reader *reader, SvManifest *out)
 {
     static const char *const channels[] = { "stable", "beta", "experimental" };
@@ -381,14 +405,6 @@ static void store_keys(Reader *reader, SvManifest *out)
         else
             strcpy(out->license, text);
     }
-    text = field(reader, FIELD_KIND);
-    if (reader->value[FIELD_KIND] && strcmp(text, "plugin"))
-        problem(reader, "kind", !strcmp(text, "mod") || !strcmp(text, "bundle") ?
-                "This kind is reserved and is not supported yet." : "The kind must be plugin, mod, or bundle.");
-    text = field(reader, FIELD_SIDE);
-    if (reader->value[FIELD_SIDE] && strcmp(text, "server"))
-        problem(reader, "side", !strcmp(text, "client") || !strcmp(text, "both") ?
-                "This side is reserved and is not supported yet." : "The side must be server, client, or both.");
     text = field(reader, FIELD_SERVER_MIN);
     if (reader->value[FIELD_SERVER_MIN]) {
         if (!sv_plugin_version_min(text))
@@ -489,6 +505,81 @@ static void id_list(Reader *reader, int index, const char *self, char ids[8][48]
     }
 }
 
+/* The mods that a mod needs: up to 8 entries separated by commas. An entry is an id and, after a space, the lowest version. */
+static void requires_list(Reader *reader, SvManifest *out)
+{
+    char *part = reader->value[FIELD_REQUIRES], *next;
+    if (!part)
+        return;
+    for (;;) {
+        char *minimum;
+        uint32_t i;
+        int valid = 1;
+        next = strchr(part, ',');
+        if (next)
+            *next = 0;
+        part = trim(part);
+        minimum = strchr(part, ' ');
+        if (minimum) {
+            *minimum++ = 0;
+            minimum = trim(minimum);
+            if (!sv_plugin_version_min(minimum))
+                valid = 0;
+        }
+        if (!valid || !sv_plugin_id(part) || !strcmp(part, out->id)) {
+            problem(reader, "requires", "An entry needs a safe mod ID, then an optional version, and not the mod itself.");
+            valid = 0;
+        }
+        for (i = 0; valid && i < out->requires_count; ++i)
+            if (!strcmp(out->requires[i], part)) {
+                problem(reader, "requires", "The list repeats an ID.");
+                valid = 0;
+            }
+        if (valid && out->requires_count == 8) {
+            problem(reader, "requires", "The list permits at most eight IDs.");
+            valid = 0;
+        }
+        if (valid) {
+            strcpy(out->requires[out->requires_count], part);
+            strcpy(out->requires_min[out->requires_count++], minimum ? minimum : "");
+        }
+        if (!next)
+            break;
+        part = next + 1;
+    }
+}
+
+/* A mod holds data only. It has no code, no capability, no dependency and no setting. min_api is the lowest OverRosa API
+ * that the mod needs. */
+static void validate_mod(Reader *reader, SvManifest *out)
+{
+    static const int refused[] = { FIELD_LIBRARY, FIELD_API, FIELD_LIVE, FIELD_UNSAFE, FIELD_ROLE, FIELD_DEPENDENCIES,
+        FIELD_CONFLICTS, FIELD_RUNTIME, FIELD_CAPS, FIELD_SERVER_MIN, FIELD_ENTRY };
+    size_t i;
+    out->min_api = 1;
+    for (i = 0; i < sizeof refused / sizeof refused[0]; ++i)
+        if (reader->value[refused[i]])
+            problem(reader, field_names[refused[i]], "A mod holds data only and cannot use this key.");
+    if (reader->settings_seen)
+        problem(reader, "settings", "A mod holds data only and cannot declare settings.");
+    if (reader->value[FIELD_MIN_API]) {
+        const char *text = field(reader, FIELD_MIN_API);
+        char *end;
+        long number = strtol(text, &end, 10);
+        if (!*text || *end || number < 1 || number > 1000 || strlen(text) > 4)
+            problem(reader, "min_api", "The API number must be from 1 to 1000.");
+        else
+            out->min_api = (uint32_t)number;
+    }
+    requires_list(reader, out);
+    copy_field(reader, FIELD_NAME, out->name, sizeof out->name, 1);
+    copy_field(reader, FIELD_DESCRIPTION, out->description, sizeof out->description, 0);
+    copy_field(reader, FIELD_AUTHOR, out->author, sizeof out->author, 0);
+    if (copy_field(reader, FIELD_HOMEPAGE, out->homepage, sizeof out->homepage, 0) && !homepage_ok(out->homepage))
+        problem(reader, "homepage", "The homepage needs an HTTP or HTTPS URL with a host and no spaces.");
+    store_keys(reader, out);
+}
+
 static void validate(Reader *reader, SvManifest *out)
 {
     static const char *const runtimes[] = { "native", "lua", "wasm" };
@@ -500,6 +591,15 @@ static void validate(Reader *reader, SvManifest *out)
         problem(reader, "id", "The plugin ID is not safe for a path.");
     if (copy_field(reader, FIELD_VERSION, out->version, sizeof out->version, 1) && !version_ok(out->version))
         problem(reader, "version", "The package version contains invalid characters.");
+    kind_keys(reader, out);
+    if (out->kind == SV_KIND_MOD) {
+        validate_mod(reader, out);
+        return;
+    }
+    if (reader->value[FIELD_MIN_API])
+        problem(reader, "min_api", "Only a mod can use this key.");
+    if (reader->value[FIELD_REQUIRES])
+        problem(reader, "requires", "Only a mod can use this key.");
     if (strcmp(field(reader, FIELD_API), "1"))
         problem(reader, "api", "The API version must be 1.");
     flag(reader, FIELD_LIVE, &out->live, 1);
@@ -559,7 +659,8 @@ int sv_manifest_read(const char *path, SvManifest *out, SvManifestReport report,
         return 0;
     scan(data, &reader);
     validate(&reader, out);
-    sv_config_declare_report(path, &out->config, NULL, 0, setting_problem, &reader);
+    if (out->kind == SV_KIND_PLUGIN)
+        sv_config_declare_report(path, &out->config, NULL, 0, setting_problem, &reader);
     CloseHandle(reader.file);
     free(data);
     return reader.errors == 0;

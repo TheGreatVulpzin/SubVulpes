@@ -177,6 +177,8 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/tests/sdk_dev_plugins_test.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME manifest-rules COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_manifest.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME mod-manifest-rules COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/test_mod_manifest.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME version-names COMMAND "${Python3_EXECUTABLE}" "-I"
         "${CMAKE_SOURCE_DIR}/tests/test_version_names.py")
     add_executable(sv-codec-test tests/codec_bounds.c tests/platform_support.c

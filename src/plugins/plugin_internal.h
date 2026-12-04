@@ -61,6 +61,8 @@ void sv_plugin_unload(SvModule *module);
 int sv_plugin_inspect(const char *id, SvModule *module);
 int sv_plugin_declared(const char *id, SvModule *module);
 int sv_plugin_validate_folder(const char *folder);
+/* Checks the folder of a mod (kind=mod). It prints MOD or INVALID lines and returns 0 for a good mod. */
+int sv_mod_validate_folder(const char *folder);
 int sv_plugin_approved(const SvModule *module);
 int sv_plugin_approve(const char *id, const char *hash);
 /* The scoped review store. Neither command loads plugin code. */
