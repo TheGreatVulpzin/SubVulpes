@@ -83,6 +83,10 @@ scans it.
 A mod that no line names keeps the `required=` of its `mod.ini`. The address override for download
 sources waits for request 1 to OverRosa.
 
+A mod change (add, remove or edit) needs a restart, like a plugin. The files `motd.txt`, `icon.png` and
+`host.ini` reload while the server runs, and so do the consent detail lines. A map mod keeps the host
+off until the asset layer of step 5 loads it on the server.
+
 ## Required mods
 
 The owner decides what a player must have. Three levels, from the strongest:
