@@ -2,9 +2,9 @@
 
 Plan to give SubVulpes Server (SVS) and the Workshop a base for the mods of OverRosa 0.1.
 OverRosa is a client that loads content from the server. Its host library runs inside a server.
-Status on 2026-12-04: steps 1 and 2 are done. Step 4 is in progress: the vendored host, the option,
+Status on 2026-12-04: steps 1, 2 and 3 are done. Step 4 is in progress: the vendored host, the option,
 the glue, the packet filter, the policy and the consent motd and icon work. The mod list in config, the
-detail and player consent fields and the launcher are open. Steps 3 and 5 to 9 are not started. See the
+detail and player consent fields and the launcher are open. Steps 5 to 9 are not started. See the
 table "Steps".
 
 ## The option
@@ -59,8 +59,8 @@ The build option is on for release builds. The runtime option decides whether th
 | Step | Result | State |
 | --- | --- | --- |
 | 1 | This page. | Done |
-| 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. The content rules and the hashes wait for step 3. |
-| 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Not started |
+| 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. |
+| 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Done for `.svmod`: the format ([svmod.md](svmod.md)), the reader with the hostile rules and the hashes, `--mod-unpack`, and a Python test. |
 | 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | In progress: the option, the vendored host, the glue, the packet filter, the policy and the consent motd and icon work. The mod list in config, the detail and player consent fields and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Not started |
 | 6 | Design for the holding game. Code only if small and safe. | Not started |
