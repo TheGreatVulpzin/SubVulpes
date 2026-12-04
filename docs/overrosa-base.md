@@ -83,6 +83,7 @@ The adapter writes the final mark into `required=` of the staged `mod.ini`. The 
 | `kind=mod`, `side=client` | none (a mod is always client data) |
 | `api` | `min_api` (OverRosa API number) |
 | mod list mark `required` | `required=1` (the adapter writes it into the staged copy) |
+| `requires=<mod id> <min version>[, ...]` | `requires` (same text; OverRosa ignores it today, request 6) |
 | `library`, `live`, `capabilities`, `runtime`, `entry` | refused: a mod holds data only |
 
 A mod has no code. The adapter refuses `scripts/`, executables and archives inside the mod.
@@ -99,3 +100,56 @@ For the owner to decide later. No change was made in OverRosa.
 1. **The `required` mark and the address live in files of the mod** (`mod.ini`, `urls.txt`). The server owner wants to set them in the server config. Request: a field in the host API, or a mod list parameter, that overrides `required` and adds addresses. Until then the adapter stages a copy of the mod with those files rewritten.
 2. **`host_net.c` is Windows only and holds the file system and sockets.** Request: the declaration of `sr_name_ok` in its own header, so a vendored copy need not take `files.h`.
 3. **No archive reader.** Request: say if `overrosa_pack` will read a `.svmod`. SVS does it in step 3.
+4. **A shared reader for item files** (`items/<name>.ini`) in `src/common`, so the SVS server reads the record with the code of the client. Also a call that gives the host the item numbers before the server builds its tables.
+5. **The accepted optional mods in `HostClient`** (S7), and the state of each client (none, refused, partial, full) as a plain call, so the glue can feed the plugin API.
+6. **`requires=<mod id> <min version>` in `mod.ini`**, read by `mod_manifest.c` and checked by the host when it makes the offer.
+7. **Budgets in the catalog**: the numbers that each mod uses and the limits, readable by the server, so the launcher can show them.
+
+## Plugin API for mod content (design only)
+
+Nothing here is built. It follows the plan `docs/modular.md` of OverRosa (slices S1 to S7). Every call is a new table of the plugin API, named `SvOverRosa`, with its own capability `overrosa` and the danger level `high`.
+
+### 1. Names and calls
+
+A plugin names mod content as `<mod id>:<name>`, for example `demo-gun:rifle`. The host turns the name into a number (the order of the offer, the same on the server and on each client), so the plugin never sees the number of a registry.
+
+| Call | Does | A client without the mod |
+| --- | --- | --- |
+| `item_id(name)` | The item type number of a name, for the existing item and shop calls. | Not a call to it: the item exists only in the world of the server. See section 5. |
+| `spawn_item(name, place)` | Makes an item in the world. | The server holds or refuses this client when the mod is required. When it is optional, the server gives a stand-in item (S7). |
+| `spawn_vehicle(name, place)` | Makes a vehicle of a template (S4). | Same as above. |
+| `shop_add(shop, name, price)` | Puts the item in a shop. | The shop shows the stand-in. |
+| `play_sound(name, place)`, `play_sound_to(player, name)` | Plays a sound (S2). | Dropped. No packet. |
+| `hud_show(player, widget, name, value)` | Shows a message, a bar or an icon from a fixed set (S2). | Dropped. |
+| Later: `spawn_effect`, `set_model(entity, name)`, `shake_camera(player, power)` | Effects and looks. | Dropped. |
+
+Every call goes through the host. The host drops a call for a client that does not have the mod, and it never sends a packet that uses a mod that the player refused. The call returns `SV_OK`, or `SV_NOT_FOUND` for a name that no mod gives, or `SV_DENIED` for a client that is dropped.
+
+How the plugin learns what a client has: `HostClient` gets the list of accepted mod ids (S7, request 5). The plugin calls `client_has(player, mod_id)` and reads an event `SV_EVENT_OVERROSA_JOIN` with the state of the client: `none` (a vanilla client), `refused`, `partial` or `full`. A call that needs a mod checks this list by itself, so a plugin that does not check is still safe.
+
+### 2. The option
+
+Each call sits behind the option `overrosa_compat`. When it is off, the table `SvOverRosa` still exists (the ABI does not change), but every call does nothing and returns `SV_UNAVAILABLE`, a new result code. A plugin reads it with `get_status()`, which returns the state `off`, `on` or `unavailable` (a build without the host). The events do not fire. The plugin with a `SvOverRosa` dependency in its manifest still loads: it must handle the code. The launcher shows the plugin state "OverRosa compatibility is off" and offers the switch.
+
+### 3. Dependencies
+
+A mod may say `requires=<mod id> <minimum version>` in its manifest. A list is allowed, separated by commas. Step 2 adds the key `requires` to the mod manifest and maps it to the same key of `mod.ini`. OverRosa ignores it today, so the adapter also checks it (request 6).
+The host offers a mod only when each requirement is in the offer, with at least the minimum version, and the requirement comes first in the order. The Workshop index has the field `requires` for each mod (step 8). When a requirement is missing, the Workshop card says "Needs <name> <version>" with a button for it, and the Install button of the mod waits. The launcher shows the same text next to the mod in the mod list, and the state "missing requirement".
+
+### 4. Budgets
+
+Each mod has start-value budgets that the shared rules of OverRosa check (request 7): vertices, particles per second, sounds per second and widgets. The host reads them from the catalog. The launcher shows, for each mod in the list, the numbers that the mod uses and the limit, with the sum for the server. A mod over a budget is a bad file: the host leaves it out and the state says which budget. The numbers are start values, to measure with real assets.
+
+### 5. Acceptance demo: a gun that a player buys and fires
+
+The mod `demo-gun` has `items/rifle.ini`, a model, a texture and a sound. What SVS needs:
+
+1. **The shop call.** A plugin calls `shop_add(shop, "demo-gun:rifle", price)`. SVS has `SvGameShop`. The new call takes the item number from the registry and writes the same record of the shop. The price in the file of the mod is the default.
+2. **The item id.** The first free number after the base items, in the order of the offer (27 are used, so ids 27 to 63). The host gives the number to the game before the server builds its item table, so the table is the same as on the client. The server reads the file `items/rifle.ini` with the same reader as the client (request 4). SVS must change nothing in the simulation: it reads the record from the table.
+3. **The saved world.** An item id is saved in the world, and the id depends on the mods. So the key of the saved world has the world hash (step 5) and the list of the item mods with their versions. A change gives a new world, and the log asks for a restart. A world that has an item of a mod that is gone loads the item as nothing, and the log says so.
+4. **A client without OverRosa.** The item changes the wire (a type number above the base range), so the host refuses or holds that client, as for a map mod. With the holding game (step 6) it sees the holding game. With an optional mod and a stand-in, it sees the base gun.
+5. **The shop price and the budget.** The shop price comes from the plugin. The fire delay and the bullets come from the file, and the server and client both read them.
+
+### 6. What SVS does not decide
+
+The item layout over 64 items, the format of `items/<name>.ini` and the numbers of the budgets are OverRosa work. SVS only follows them.
