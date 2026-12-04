@@ -251,6 +251,196 @@ static void details_build(void)
     g_detail_count++;
 }
 
+/* The mod list of the owner: overrosa/mods.ini marks a mod required or optional, and require_all marks
+ * every mod. The host reads the required mark from the staged mod.ini, so the adapter rewrites that
+ * line before the scan. */
+#define MODS_INI "overrosa\\mods.ini"
+#define MODS_INI_MAX 65536
+#define MOD_INI_MAX 65536
+#define MARKS_MAX 64
+
+typedef struct {
+    char id[64];
+    int required;
+} ModMark;
+
+static ModMark g_marks[MARKS_MAX];
+static int g_mark_count;
+static int g_require_all;
+
+static void marks_read(void)
+{
+    FILE *file = fopen(MODS_INI, "rb");
+    char text[MODS_INI_MAX + 1];
+    size_t got;
+    char *line, *next;
+
+    g_mark_count = 0;
+    g_require_all = 0;
+    if (file == NULL)
+        return;
+    got = fread(text, 1, MODS_INI_MAX, file);
+    fclose(file);
+    text[got] = 0;
+    for (line = text; line != NULL && *line != 0; line = next) {
+        char *equal, *key, *value, *end;
+        int required;
+
+        next = strchr(line, '\n');
+        if (next != NULL)
+            *next++ = 0;
+        key = line;
+        while (*key == ' ' || *key == '\t')
+            key++;
+        if (*key == 0 || *key == '\r' || *key == '#' || *key == ';')
+            continue;
+        equal = strchr(key, '=');
+        if (equal == NULL) {
+            sv_log("OverRosa: " MODS_INI ": a line has no \"=\" and is left out");
+            continue;
+        }
+        *equal = 0;
+        value = equal + 1;
+        while (*value == ' ' || *value == '\t')
+            value++;
+        end = value + strlen(value);
+        while (end > value && (end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
+            *--end = 0;
+        end = key + strlen(key);
+        while (end > key && (end[-1] == ' ' || end[-1] == '\t'))
+            *--end = 0;
+        if (word_is(key, "require_all")) {
+            g_require_all = atoi(value) != 0;
+            continue;
+        }
+        if (word_is(key, "required"))
+            required = 1;
+        else if (word_is(key, "optional"))
+            required = 0;
+        else {
+            sv_log("OverRosa: " MODS_INI ": unknown key %s, left out", key);
+            continue;
+        }
+        if (value[0] != 0 && strlen(value) < sizeof g_marks[0].id && g_mark_count < MARKS_MAX) {
+            strcpy(g_marks[g_mark_count].id, value);
+            g_marks[g_mark_count].required = required;
+            g_mark_count++;
+        } else {
+            sv_log("OverRosa: " MODS_INI ": a mod id is empty or too long, left out");
+        }
+    }
+}
+
+/* Rewrite the required= line of one staged mod.ini. */
+static void rewrite_required(const char *folder, int value)
+{
+    char path[MAX_PATH], tmp[MAX_PATH];
+    char out[MOD_INI_MAX + 64];
+    char *text;
+    FILE *file;
+    long size;
+    int length, out_len = 0, found = 0;
+    char *line, *next, *p;
+
+    length = snprintf(path, sizeof path, MODS_FOLDER "\\%s\\mod.ini", folder);
+    if (length < 0 || (size_t)length >= sizeof path)
+        return;
+    file = fopen(path, "rb");
+    if (file == NULL)
+        return;
+    fseek(file, 0, SEEK_END);
+    size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    if (size < 0 || size > MOD_INI_MAX) {
+        fclose(file);
+        return;
+    }
+    text = malloc((size_t)size + 1);
+    if (text == NULL) {
+        fclose(file);
+        return;
+    }
+    if (fread(text, 1, (size_t)size, file) != (size_t)size) {
+        fclose(file);
+        free(text);
+        return;
+    }
+    fclose(file);
+    text[size] = 0;
+
+    for (line = text; line != NULL && *line != 0; line = next) {
+        int n;
+        next = strchr(line, '\n');
+        if (next != NULL)
+            *next++ = 0;
+        p = line;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (strncmp(p, "required=", 9) == 0) {
+            n = snprintf(out + out_len, sizeof out - out_len, "required=%d\n", value);
+            found = 1;
+        } else {
+            n = snprintf(out + out_len, sizeof out - out_len, "%s\n", p);
+        }
+        if (n < 0 || n >= (int)(sizeof out - out_len)) {
+            free(text);
+            return;
+        }
+        out_len += n;
+    }
+    if (!found) {
+        int n = snprintf(out + out_len, sizeof out - out_len, "required=%d\n", value);
+        if (n < 0 || n >= (int)(sizeof out - out_len)) {
+            free(text);
+            return;
+        }
+        out_len += n;
+    }
+    free(text);
+
+    length = snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (length < 0 || (size_t)length >= sizeof tmp)
+        return;
+    file = fopen(tmp, "wb");
+    if (file == NULL)
+        return;
+    if (fwrite(out, 1, (size_t)out_len, file) != (size_t)out_len) {
+        fclose(file);
+        DeleteFileA(tmp);
+        return;
+    }
+    fclose(file);
+    if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        DeleteFileA(tmp);
+}
+
+static void apply_marks(void)
+{
+    WIN32_FIND_DATAA found;
+    HANDLE search;
+    int i;
+
+    marks_read();
+    search = FindFirstFileA(MODS_FOLDER "\\*", &found);
+    if (search == INVALID_HANDLE_VALUE)
+        return;
+    do {
+        int required = -1;
+        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            continue;
+        if (!strcmp(found.cFileName, ".") || !strcmp(found.cFileName, ".."))
+            continue;
+        if (g_require_all)
+            required = 1;
+        for (i = 0; i < g_mark_count; i++)
+            if (strcmp(g_marks[i].id, found.cFileName) == 0)
+                required = g_marks[i].required;
+        if (required >= 0)
+            rewrite_required(found.cFileName, required);
+    } while (FindNextFileA(search, &found));
+    FindClose(search);
+}
+
 /* 1 when user/overrosa.ini sets overrosa_compat=1. A missing file means off. */
 int overrosa_enabled(void)
 {
@@ -319,6 +509,7 @@ int overrosa_server_start(uint16_t port)
     g_config.policy = policy;
     g_config.random = host_net_random;
     policy_read(&g_policy);
+    apply_marks();
     details_build();
     g_config.details = g_details;
     g_config.detail_count = g_detail_count;
