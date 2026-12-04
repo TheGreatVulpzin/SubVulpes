@@ -52,6 +52,7 @@ static int g_lock_ready;
 static SOCKET g_tcp = INVALID_SOCKET;
 static HostNetPool *g_pool;
 static HANDLE g_thread;
+static HANDLE g_watcher;
 static volatile LONG g_stop;
 static HostConfig g_config;
 static Policy g_policy;
@@ -339,7 +340,7 @@ static void rewrite_required(const char *folder, int value)
     char *text;
     FILE *file;
     long size;
-    int length, out_len = 0, found = 0;
+    int length, out_len = 0, found = 0, changed = 0;
     char *line, *next, *p;
 
     length = snprintf(path, sizeof path, MODS_FOLDER "\\%s\\mod.ini", folder);
@@ -377,6 +378,8 @@ static void rewrite_required(const char *folder, int value)
         while (*p == ' ' || *p == '\t')
             p++;
         if (strncmp(p, "required=", 9) == 0) {
+            if (atoi(p + 9) != value)
+                changed = 1;
             n = snprintf(out + out_len, sizeof out - out_len, "required=%d\n", value);
             found = 1;
         } else {
@@ -395,8 +398,13 @@ static void rewrite_required(const char *folder, int value)
             return;
         }
         out_len += n;
+        if (value != 0)
+            changed = 1;
     }
     free(text);
+    /* The mark is already right: do not rewrite, so the file time stays the same and the watcher does not loop. */
+    if (!changed)
+        return;
 
     length = snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (length < 0 || (size_t)length >= sizeof tmp)
@@ -439,6 +447,76 @@ static void apply_marks(void)
             rewrite_required(found.cFileName, required);
     } while (FindNextFileA(search, &found));
     FindClose(search);
+}
+
+/* The watcher reads the folder again when the mods, the message, the image, the policy or the marks
+ * change. A change counts when two looks in a row see the same state, so a mod that the owner is still
+ * copying is not read half done. */
+#define WATCH_STEP_MS 250
+#define WATCH_STEPS 4
+
+static uint64_t folder_signature(void)
+{
+    uint64_t signature = host_net_signature(MODS_FOLDER, 0);
+
+    signature = host_net_signature(MOTD_FILE, signature);
+    signature = host_net_signature(ICON_FILE, signature);
+    signature = host_net_signature(POLICY_FILE, signature);
+    signature = host_net_signature(MODS_INI, signature);
+    return signature;
+}
+
+static void reload(void)
+{
+    HostConfig config;
+    char motd[MOTD_MAX + 1];
+    Policy new_policy;
+    HostScan *scan;
+    const HostCatalog *catalog;
+    int i;
+
+    policy_read(&new_policy);
+    apply_marks();
+    scan_config(&config, motd);
+    scan = host_scan(&config);
+    if (scan == NULL) {
+        sv_log("OverRosa: the reload ran out of memory, the host keeps the old mods.");
+        return;
+    }
+    lock_module(NULL);
+    g_policy = new_policy;
+    host_net_pool_limits(g_pool, g_policy.connections, g_policy.per_ip);
+    host_apply(g_host, scan);
+    catalog = host_catalog(g_host);
+    sv_log("OverRosa: the folder changed, %d mods now in " MODS_FOLDER ".", catalog->mod_count);
+    for (i = 0; i < catalog->issue_count; i++)
+        sv_log("OverRosa: left out: %s", catalog->issues[i]);
+    unlock_module(NULL);
+}
+
+static DWORD WINAPI watch_thread(void *unused)
+{
+    uint64_t applied = folder_signature(), pending = applied;
+
+    (void)unused;
+    for (;;) {
+        uint64_t now;
+        int i;
+
+        for (i = 0; i < WATCH_STEPS && !g_stop; i++)
+            Sleep(WATCH_STEP_MS);
+        if (g_stop)
+            return 0;
+        now = folder_signature();
+        if (now == applied) {
+            pending = applied;
+        } else if (now == pending) {
+            reload();
+            applied = now;
+        } else {
+            pending = now;
+        }
+    }
 }
 
 /* 1 when user/overrosa.ini sets overrosa_compat=1. A missing file means off. */
@@ -571,6 +649,9 @@ int overrosa_server_start(uint16_t port)
         return 0;
     }
     sr_packet_filter = filter;
+    g_watcher = CreateThread(NULL, 0, watch_thread, NULL, 0, NULL);
+    if (g_watcher == NULL)
+        sv_log("OverRosa: cannot start the folder watcher, the mods are read at start only.");
     sv_log("OverRosa: the host runs on port %u (UDP and TCP).", (unsigned)port);
     return 1;
 }
@@ -583,6 +664,11 @@ void overrosa_server_stop(void)
         return;
     sr_packet_filter = NULL;
     InterlockedExchange(&g_stop, 1);
+    if (g_watcher != NULL) {
+        WaitForSingleObject(g_watcher, 10000);
+        CloseHandle(g_watcher);
+        g_watcher = NULL;
+    }
     if (g_thread != NULL) {
         WaitForSingleObject(g_thread, 5000);
         CloseHandle(g_thread);
