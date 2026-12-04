@@ -149,7 +149,7 @@ if(BUILD_TESTING)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-plugin-test tests/plugin_host_test.c src/plugins/plugin_host.c
         src/plugins/plugin_files.c src/plugins/plugin_control.c src/plugins/plugin_events.c src/plugins/plugin_config.c
-        src/plugins/plugin_manifest.c)
+        src/plugins/plugin_manifest.c src/plugins/svmod.c)
     target_include_directories(sv-plugin-test PRIVATE src/plugins)
     target_compile_definitions(sv-plugin-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(sv-plugin-test PRIVATE /W4 /WX /utf-8)
@@ -195,6 +195,8 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/tests/test_manifest.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME mod-manifest-rules COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_mod_manifest.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME svmod-unpack COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/svmod_test.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME version-names COMMAND "${Python3_EXECUTABLE}" "-I"
         "${CMAKE_SOURCE_DIR}/tests/test_version_names.py")
     add_executable(sv-codec-test tests/codec_bounds.c tests/platform_support.c
