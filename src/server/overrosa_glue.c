@@ -66,6 +66,10 @@ static uint64_t g_catalog_sig;
 /* The hash of the map files that the game loaded at start, and 1 when a mod brings map files. */
 static char g_world_hash[65];
 static int g_world_mods;
+/* The player list of the consent screen. The host reads the array at each offer. Off by default. */
+static char g_player_names[OFFER_MAX_PLAYERS][32];
+static const char *g_player_ptrs[OFFER_MAX_PLAYERS];
+static int g_show_players;
 
 /* Every call into the module goes through this lock: the game thread gives the packets, and the HTTP
  * threads give the requests. */
@@ -260,6 +264,23 @@ static void details_build(void)
     g_details[g_detail_count].name = "mode";
     g_details[g_detail_count].value = g_mode_value;
     g_detail_count++;
+}
+
+/* Fill the names that the consent screen shows: the players in the game, not the bots. Off by default. */
+static void players_update(void)
+{
+    int i, count = 0;
+
+    for (i = 0; i < OFFER_MAX_PLAYERS; i++)
+        g_player_ptrs[i] = NULL;
+    if (!g_show_players)
+        return;
+    for (i = 0; i < 256 && count < OFFER_MAX_PLAYERS; i++)
+        if (sr_players[i].active && !sr_players[i].is_bot && sr_players[i].name[0] != 0) {
+            snprintf(g_player_names[count], sizeof g_player_names[count], "%s", sr_players[i].name);
+            g_player_ptrs[count] = g_player_names[count];
+            count++;
+        }
 }
 
 /* The mod list of the owner: overrosa/mods.ini marks a mod required or optional, and require_all marks
@@ -607,17 +628,22 @@ static DWORD WINAPI watch_thread(void *unused)
         } else {
             pending = now;
         }
+        if (g_show_players) {
+            lock_module(NULL);
+            players_update();
+            unlock_module(NULL);
+        }
     }
 }
 
-/* 1 when user/overrosa.ini sets overrosa_compat=1. A missing file means off. */
-int overrosa_enabled(void)
+/* The value of one key of user/overrosa.ini, or 0. A missing file means 0. */
+static int option_int(const char *want)
 {
     FILE *file = fopen(OPTION_FILE, "rb");
     char text[128];
     size_t got;
     char *line, *next;
-    int enabled = 0;
+    int value_int = 0;
 
     if (file == NULL)
         return 0;
@@ -648,10 +674,16 @@ int overrosa_enabled(void)
         end = key + strlen(key);
         while (end > key && (end[-1] == ' ' || end[-1] == '\t'))
             *--end = 0;
-        if (word_is(key, "overrosa_compat"))
-            enabled = atoi(value) != 0;
+        if (word_is(key, want))
+            value_int = atoi(value);
     }
-    return enabled;
+    return value_int;
+}
+
+/* 1 when user/overrosa.ini sets overrosa_compat=1. A missing file means off. */
+int overrosa_enabled(void)
+{
+    return option_int("overrosa_compat") != 0;
 }
 
 int overrosa_server_start(uint16_t port)
@@ -683,6 +715,10 @@ int overrosa_server_start(uint16_t port)
     g_config.details = g_details;
     g_config.detail_count = g_detail_count;
     g_config.hide_plugins = 1;
+    g_show_players = option_int("show_players") != 0;
+    players_update();
+    g_config.players = g_player_ptrs;
+    g_config.player_count = OFFER_MAX_PLAYERS;
     scan_config(&g_config, motd);
     /* The module copies the message, so the buffer can go. */
     {
