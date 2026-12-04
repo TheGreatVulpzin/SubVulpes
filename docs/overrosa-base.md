@@ -2,7 +2,10 @@
 
 Plan to give SubVulpes Server (SVS) and the Workshop a base for the mods of OverRosa 0.1.
 OverRosa is a client that loads content from the server. Its host library runs inside a server.
-Status on 2026-12-04: steps 1 and 2 are done. Steps 3 to 9 are not started. See the table "Steps".
+Status on 2026-12-04: steps 1 and 2 are done. Step 4 is in progress: the vendored host, the option,
+the glue, the packet filter, the policy and the consent motd and icon work. The mod list in config, the
+detail and player consent fields and the launcher are open. Steps 3 and 5 to 9 are not started. See the
+table "Steps".
 
 ## The option
 
@@ -34,7 +37,8 @@ A fetch at build time (as for Speex) needs the network, so CI and a clean checko
 - `tools/overrosa/update.ps1 -From <OverRosa checkout> -Tag vX.Y.Z` copies the files and writes the pin. It refuses a dirty checkout or a commit that is not the tag.
 - `tools/ci/check_overrosa_pin.py` compares each file with the pin. `check_repo.py` calls it. A hand edit fails CI.
   So the file rules (`media_check.c`, `map_check.c`, `mod_manifest.c`) are never forked. A change goes to OverRosa first.
-- First pin: `v0.1.0`. Newer commits of OverRosa are not a release.
+- First pin: the branch `modular-s1` at commit `6762b58` (the user chose the modular work over a tag).
+  The update script pins a commit, not a moving branch.
 
 **Name clash.** OverRosa `files.h` differs from the SVS one (it adds `sr_name_ok` and `checkfilespec`).
 So the vendored files build as a CMake OBJECT library with their own include order, and the SVS game code never sees `src/overrosa/`.
@@ -57,7 +61,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 1 | This page. | Done |
 | 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. The content rules and the hashes wait for step 3. |
 | 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Not started |
-| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Not started |
+| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | In progress: the option, the vendored host, the glue, the packet filter, the policy and the consent motd and icon work. The mod list in config, the detail and player consent fields and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Not started |
 | 6 | Design for the holding game. Code only if small and safe. | Not started |
 | 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Not started |
