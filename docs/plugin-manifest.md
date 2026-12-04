@@ -23,16 +23,36 @@ All keys sit in the section `[plugin]`. A key is lower case. A key that appears 
 | `homepage` | no | A web address that starts with `https://` or `http://`, up to 96 characters. |
 | `icon` | no | The file name of a PNG in the plugin folder, such as `icon.png`. A safe lower-case name that ends in `.png`. The file is square, from 64 to 512 pixels, and at most 128 KiB. The package carries it. The server checks it when it validates a folder or a package, and never when the plugin loads. |
 | `license` | no | An SPDX identifier, such as `GPL-3.0-only`: 1 to 32 letters, digits, dots, plus signs and hyphens. |
-| `kind` | no | `plugin` (the default). The values `mod` and `bundle` are reserved and are refused for now. |
-| `side` | no | `server` (the default). The values `client` and `both` are reserved and are refused for now. |
+| `kind` | no | `plugin` (the default) or `mod`. A mod is client data: see [Mods](#mods). The value `bundle` is reserved and is refused for now. |
+| `side` | no | `server` (the default for a plugin). A mod uses `client`. The value `both` is reserved and is refused for now. |
 | `server_min` | no | The lowest server version that the plugin needs, such as `0.1.1`. Digits and dots, up to 23 characters. A server that is older than this version does not start the plugin. The state shows "The plugin needs a newer server." A suffix such as `-rc.1` does not count, so `0.2.0-rc.1` meets `0.2.0`. A development build has no version and accepts any plugin. Release builds carry the version of the tag. `subvulpes_server.exe --version` prints it. |
 | `tags` | no | Up to 5 tags separated by commas, with no spaces. A tag has 2 to 20 characters from `a-z`, `0-9` and the hyphen, and no tag repeats. The plugin catalog uses them to filter. |
 | `channel` | no | `stable` (the default), `beta` or `experimental`. The launcher hides the last two unless the user turns on Include Beta Versions. |
+| `min_api` | no | Mods only. The lowest OverRosa API that the mod needs, from 1 to 1000. The default is 1. A plugin that uses it is invalid. |
+| `requires` | no | Mods only. The mods that this mod needs: up to 8 entries separated by commas. An entry is a mod ID and, after a space, the lowest version, such as `base.pack 1.2.0`. A plugin that uses it is invalid. |
 | `entry` | no | Reserved for the main file of a script plugin. The server refuses it until script runtimes exist. |
 
 The display keys and the store keys (`icon`, `license`, `kind`, `side`, `server_min`, `tags`, `channel`, `entry`) are for people and for the catalog. They do not change what the plugin can do. An old manifest without them stays valid.
 The display keys are for people only. The launcher shows the name first and the identifier in small text.
 Every action, such as enable, disable or approve, uses the identifier.
+
+## Mods
+
+A mod has `kind=mod` in the same file, `plugin.ini`, in the section `[plugin]`. It holds client data only: textures, sounds, models and map files.
+The server never loads it. It gives the mod to OverRosa clients (see [OverRosa base](overrosa-base.md)).
+
+A mod needs `id`, `version` and `name`. It may use `description`, `author`, `homepage`, `icon`, `license`, `tags`, `channel`, `side=client`, `min_api` and `requires`.
+A mod cannot use `library`, `api`, `live`, `runtime`, `capabilities`, `role`, `dependencies`, `conflicts`, `unsafe_events`, `server_min` or `entry`, and it cannot declare a `[setting.KEY]` section. Each one is an error.
+
+```text
+subvulpes_server.exe --mod-validate-folder FOLDER
+```
+
+The command checks the manifest and the folder. It prints one line that starts with `MOD` (id, version, name, file count, bytes) and returns 0, or it prints one `INVALID` line for each problem and returns 1.
+The folder must have no link, no folder `scripts`, no file of code or archive (`.exe`, `.dll`, `.lua`, `.zip` and the like), and only safe names.
+If `files.txt` exists, each line is `SHA-256 size path`. The path is relative, uses `/`, and has no `..`, no drive and no empty part. Each listed file must exist with that size.
+The command does not read the content of a file. The rules of OverRosa do that when the mod is staged.
+`--plugin-validate-folder` refuses a mod, and `--mod-validate-folder` refuses a plugin.
 
 ## Capabilities
 

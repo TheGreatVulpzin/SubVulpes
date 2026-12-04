@@ -1260,6 +1260,8 @@ int sv_plugins_command(uint64_t actor, const char *text)
 int sv_plugins_cli(int argc, char **argv)
 {
     SvModule module;
+    if (argc == 3 && !strcmp(argv[1], "--mod-validate-folder"))
+        return sv_mod_validate_folder(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "--plugin-validate-folder"))
         return sv_plugin_validate_folder(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--plugins-list")) {

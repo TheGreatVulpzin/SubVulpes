@@ -4,6 +4,7 @@
 #include "plugin_config.h"
 
 enum { SV_RUNTIME_NATIVE, SV_RUNTIME_LUA, SV_RUNTIME_WASM };
+enum { SV_KIND_PLUGIN, SV_KIND_MOD };
 
 typedef struct {
     char id[48], version[24], library[48];
@@ -12,6 +13,11 @@ typedef struct {
     /* Store keys. The icon is a file name in the plugin folder. The channel is 0 stable, 1 beta or 2 experimental. */
     char icon[49], license[33], tags[105], server_min[24];
     uint32_t channel;
+    /* The kind of the item. A mod has no library, and min_api is the lowest OverRosa API that it needs. */
+    uint32_t kind, min_api;
+    /* Mods only: the mods that this mod needs, each with the lowest version or an empty text. */
+    char requires[8][48], requires_min[8][24];
+    uint32_t requires_count;
     char dependencies[8][48], dependency_min[8][24], conflicts[8][48];
     uint32_t dependency_count, conflict_count;
     SvSettingSet config;

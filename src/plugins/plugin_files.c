@@ -4,6 +4,7 @@
 #include <bcrypt.h>
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #pragma comment(lib, "bcrypt.lib")
@@ -159,6 +160,10 @@ static int metadata_folder(const char *folder, const char *id, SvModule *module,
         return 0;
     if (id && strcmp(parsed.id, id)) {
         manifest_problem(&report, "id", "The manifest ID differs from its installed folder.");
+        return 0;
+    }
+    if (parsed.kind != SV_KIND_PLUGIN) {
+        manifest_problem(&report, "kind", "This folder holds a mod, not a plugin.");
         return 0;
     }
     strcpy(module->id, parsed.id);
@@ -354,6 +359,238 @@ int sv_plugin_validate_folder(const char *folder)
         return 1;
     sv_log("MANIFEST\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", module.id, module.version, library,
         sv_manifest_runtime_name(module.runtime), caps, module.name, module.description, module.author, module.homepage);
+    return 0;
+}
+
+/* ---- mod folders ----
+ * A mod is client data. The server never loads it. These checks keep a hostile folder or list away from the code that stages
+ * it: no link, no code file, no scripts folder, no unsafe path. The rules for the content of each file belong to OverRosa. */
+enum { MOD_MAX_FILES = 1024, MOD_MAX_PARTS = 5, MOD_PATH = 160, MOD_LIST_MAX = 262144, MOD_LIST_LINES = 4096 };
+
+typedef struct {
+    int files, bad, too_many;
+    uint64_t bytes;
+} ModWalk;
+
+static void mod_problem(ModWalk *walk, const char *key, const char *message)
+{
+    walk->bad = 1;
+    sv_log("INVALID\t%s\t%s", key, message);
+}
+
+static void mod_report(void *context, const char *key, const char *message)
+{
+    mod_problem(context, key, message);
+}
+
+/* One part of a relative path: plain characters, no leading dot or space, no trailing dot or space, no two dots. */
+static int mod_part_ok(const char *part, size_t length)
+{
+    size_t i;
+    if (!length || length > 63 || part[0] == '.' || part[0] == ' ' || part[length - 1] == '.' || part[length - 1] == ' ')
+        return 0;
+    for (i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)part[i];
+        if (!isalnum(c) && c != '_' && c != '-' && c != '.' && c != ' ')
+            return 0;
+        if (c == '.' && i + 1 < length && part[i + 1] == '.')
+            return 0;
+    }
+    return 1;
+}
+
+/* A relative path with forward slashes. It has no drive, no leading slash, no empty part and no "..". */
+static int mod_path_ok(const char *path)
+{
+    size_t length = strlen(path), start = 0, i, parts = 0;
+    if (!length || length >= MOD_PATH)
+        return 0;
+    for (i = 0; i <= length; ++i) {
+        if (i != length && path[i] != '/')
+            continue;
+        if (!mod_part_ok(path + start, i - start) || ++parts > MOD_MAX_PARTS)
+            return 0;
+        start = i + 1;
+    }
+    return 1;
+}
+
+static int mod_is_scripts(const char *path)
+{
+    size_t length = strcspn(path, "/");
+    return length == 7 && !_strnicmp(path, "scripts", 7);
+}
+
+/* A file of code or an archive. A mod holds data only. */
+static int mod_code_name(const char *name)
+{
+    static const char *const types[] = { ".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".lua",
+        ".wasm", ".msi", ".jar", ".zip", ".7z", ".rar", ".svplugin", ".svmod" };
+    const char *dot = strrchr(name, '.');
+    size_t i;
+    if (!dot)
+        return 0;
+    for (i = 0; i < sizeof types / sizeof types[0]; ++i)
+        if (!_stricmp(dot, types[i]))
+            return 1;
+    return 0;
+}
+
+static void mod_walk(ModWalk *walk, const char *folder, const char *relative, unsigned depth)
+{
+    char pattern[MAX_PATH];
+    WIN32_FIND_DATAA found;
+    HANDLE find;
+    int length = snprintf(pattern, sizeof pattern, "%s/*", folder);
+    if (length < 0 || (size_t)length >= sizeof pattern) {
+        mod_problem(walk, "path", "A folder path is too long.");
+        return;
+    }
+    find = FindFirstFileA(pattern, &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return;
+    do {
+        char path[MAX_PATH], child[MOD_PATH];
+        const char *name = found.cFileName;
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            continue;
+        length = snprintf(path, sizeof path, "%s/%s", folder, name);
+        if (length < 0 || (size_t)length >= sizeof path ||
+            snprintf(child, sizeof child, relative[0] ? "%s/%s" : "%s%s", relative, name) >= (int)sizeof child) {
+            mod_problem(walk, "path", "A path is too long.");
+            continue;
+        }
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+            mod_problem(walk, "link", "A mod cannot hold a link.");
+        } else if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !_stricmp(name, "scripts")) {
+            mod_problem(walk, "scripts", "A mod holds data only. The folder scripts is not allowed.");
+        } else if (!mod_part_ok(name, strlen(name))) {
+            mod_problem(walk, "path", "A file or folder name is not safe.");
+        } else if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth + 1 >= MOD_MAX_PARTS)
+                mod_problem(walk, "path", "A folder is nested too deep.");
+            else
+                mod_walk(walk, path, child, depth + 1);
+        } else if (mod_code_name(name)) {
+            mod_problem(walk, "file", "A mod holds data only. This file type is not allowed.");
+        } else if (!depth && (!_stricmp(name, "plugin.ini") || !_stricmp(name, "files.txt") || !_stricmp(name, "urls.txt"))) {
+            /* The manifest and the lists are not content of the mod. */
+        } else {
+            walk->bytes += ((uint64_t)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+            if (++walk->files > MOD_MAX_FILES && !walk->too_many) {
+                walk->too_many = 1;
+                mod_problem(walk, "files", "A mod has too many files.");
+            }
+        }
+    } while (FindNextFileA(find, &found));
+    FindClose(find);
+}
+
+/* The list files.txt: one line for each file, "SHA-256 size path". The hash is checked by the code that stages the mod. This
+ * check reads each path and the size, and finds the files that the list names but the folder lacks. */
+static void mod_list(ModWalk *walk, const char *folder)
+{
+    char path[MAX_PATH], *text, *line, *next;
+    FILE *file;
+    size_t got;
+    int lines = 0;
+    if (snprintf(path, sizeof path, "%s/files.txt", folder) >= (int)sizeof path ||
+        GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES)
+        return;
+    if (!plain_path(path, 0) || !(file = fopen(path, "rb"))) {
+        mod_problem(walk, "files.txt", "The list must be a plain file.");
+        return;
+    }
+    text = malloc(MOD_LIST_MAX + 1);
+    if (!text) {
+        fclose(file);
+        mod_problem(walk, "files.txt", "Cannot allocate memory for the list.");
+        return;
+    }
+    got = fread(text, 1, MOD_LIST_MAX + 1, file);
+    fclose(file);
+    if (got > MOD_LIST_MAX || memchr(text, 0, got)) {
+        mod_problem(walk, "files.txt", "The list is too big or has a NUL byte.");
+        free(text);
+        return;
+    }
+    text[got] = 0;
+    for (line = text; *line; line = next) {
+        char *sep, *size_text, *name;
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        char full[MAX_PATH];
+        unsigned long long size = 0;
+        size_t i, j, length;
+        next = line + strcspn(line, "\n");
+        if (*next)
+            *next++ = 0;
+        length = strlen(line);
+        if (length && line[length - 1] == '\r')
+            line[length - 1] = 0;
+        if (!*line)
+            continue;
+        if (++lines > MOD_LIST_LINES) {
+            mod_problem(walk, "files.txt", "The list has too many lines.");
+            break;
+        }
+        sep = strchr(line, ' ');
+        size_text = sep ? sep + 1 : NULL;
+        name = size_text ? strchr(size_text, ' ') : NULL;
+        if (!sep || sep - line != 64 || !name || name - size_text < 1 || name - size_text > 10) {
+            mod_problem(walk, "files.txt", "A line of the list is malformed.");
+            continue;
+        }
+        for (i = 0; i < 64; ++i)
+            if (!((line[i] >= '0' && line[i] <= '9') || (line[i] >= 'a' && line[i] <= 'f')))
+                break;
+        *name = 0;
+        for (j = 0; size_text[j] >= '0' && size_text[j] <= '9'; ++j)
+            size = size * 10 + (unsigned)(size_text[j] - '0');
+        if (i != 64 || size_text[j]) {
+            mod_problem(walk, "files.txt", "A line of the list is malformed.");
+            continue;
+        }
+        ++name;
+        if (!mod_path_ok(name)) {
+            mod_problem(walk, "path", "A path in the list is not safe.");
+        } else if (mod_is_scripts(name)) {
+            mod_problem(walk, "scripts", "A mod holds data only. The folder scripts is not allowed.");
+        } else if (snprintf(full, sizeof full, "%s/%s", folder, name) >= (int)sizeof full ||
+                   !GetFileAttributesExA(full, GetFileExInfoStandard, &data) ||
+                   (data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                   (((unsigned long long)data.nFileSizeHigh << 32) | data.nFileSizeLow) != size) {
+            mod_problem(walk, "files.txt", "A listed file is missing or has another size.");
+        }
+    }
+    free(text);
+}
+
+int sv_mod_validate_folder(const char *folder)
+{
+    char manifest[MAX_PATH], full[MAX_PATH];
+    SvManifest parsed;
+    ModWalk walk = { 0 };
+    int length = snprintf(manifest, sizeof manifest, "%s/plugin.ini", folder);
+    if (length < 0 || (size_t)length >= sizeof manifest || !plain_path(folder, 1) || !plain_path(manifest, 0) ||
+        !absolute(manifest, full)) {
+        mod_problem(&walk, "ini", "Cannot read a plain mod folder and manifest.");
+        return 1;
+    }
+    if (!sv_manifest_read(full, &parsed, mod_report, &walk))
+        walk.bad = 1;
+    else if (parsed.kind != SV_KIND_MOD)
+        mod_problem(&walk, "kind", "This folder holds a plugin, not a mod.");
+    mod_walk(&walk, folder, "", 0);
+    mod_list(&walk, folder);
+    if (!walk.bad && parsed.icon[0]) {
+        char icon[MAX_PATH];
+        length = snprintf(icon, sizeof icon, "%s/%s", folder, parsed.icon);
+        if (length < 0 || (size_t)length >= sizeof icon || !plain_path(icon, 0) || !icon_file_ok(icon))
+            mod_problem(&walk, "icon", "The icon must be a plain square PNG file, 64 to 512 pixels, up to 128 KiB.");
+    }
+    if (walk.bad)
+        return 1;
+    sv_log("MOD\t%s\t%s\t%s\t%d\t%llu", parsed.id, parsed.version, parsed.name, walk.files, (unsigned long long)walk.bytes);
     return 0;
 }
 
