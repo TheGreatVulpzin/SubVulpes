@@ -63,6 +63,22 @@ set_property(SOURCE src/game/human_body.c src/game/human_arms.c src/game/human_p
 target_link_options(subvulpes-server PRIVATE /LARGEADDRESSAWARE /MAP /DEBUG)
 set_target_properties(subvulpes-server PROPERTIES OUTPUT_NAME subvulpes_server)
 
+# The vendored OverRosa host module (src/overrosa). It builds as an OBJECT library with its own
+# include order so its files.h wins over the SVS one (the SVS game code never sees src/overrosa).
+# SV_OVERROSA_COMPAT compiles the host and the glue; the runtime option overrosa_compat decides
+# whether the host starts.
+option(SV_OVERROSA_COMPAT "Compile the OverRosa host and glue" ON)
+if(SV_OVERROSA_COMPAT)
+    file(GLOB SV_OVERROSA_SOURCES CONFIGURE_DEPENDS src/overrosa/host/*.c src/overrosa/common/*.c)
+    add_library(sv-overrosa-host OBJECT ${SV_OVERROSA_SOURCES})
+    target_include_directories(sv-overrosa-host PRIVATE src/overrosa/host src/overrosa/common)
+    target_compile_definitions(sv-overrosa-host PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-overrosa-host PRIVATE /arch:IA32 /W0 /WX- /Z7)
+    target_sources(subvulpes-server PRIVATE $<TARGET_OBJECTS:sv-overrosa-host>)
+    target_include_directories(subvulpes-server PRIVATE src/overrosa/host src/overrosa/common)
+    target_compile_definitions(subvulpes-server PRIVATE SV_OVERROSA_COMPAT)
+endif()
+
 include(tools/sdk/sv_plugin.cmake)
 sv_add_plugin(sv-status ID sv.status MANIFEST "${CMAKE_SOURCE_DIR}/plugins/status/plugin.ini"
     SOURCES plugins/status/status.c)

@@ -233,15 +233,22 @@ int packet_complete(uint8_t type)
 /* Receive one packet on the current socket. A packet that does not start with the socket id
  * counts as 0 bytes. The first byte compares as a signed char, so an id byte of 0x80 or more
  * never matches. */
+PacketFilter sr_packet_filter;
+
 int recvpacket(void)
 {
     BsdSocket *bs = &sr_bsdsocket;
     const uint8_t *id = (const uint8_t *)&sr_socketid;
     if (bs->enabled[bs->current] == 0)
         return 0;
-    memset(&bs->addr[4], 0, 4); /* sin_addr */
-    bs->recv_size = os_recvfrom((uintptr_t)bs->handle[bs->current], (char *)bs->recv_buf, BUFFER_SIZE, 0, bs->addr,
-                                &bs->addr_len);
+    /* A packet that the filter uses is skipped, and the next one is read: the caller stops at the first empty read. */
+    do {
+        memset(&bs->addr[4], 0, 4); /* sin_addr */
+        bs->recv_size = os_recvfrom((uintptr_t)bs->handle[bs->current], (char *)bs->recv_buf, BUFFER_SIZE, 0, bs->addr,
+                                    &bs->addr_len);
+    } while (bs->recv_size > 0 && sr_packet_filter != NULL &&
+             sr_packet_filter((uintptr_t)bs->handle[bs->current], (const uint8_t *)bs->recv_buf, bs->recv_size, bs->addr,
+                              bs->addr_len) != 0);
     if (bs->recv_size > 0) {
         if (bs->recv_size >= 4 && bs->recv_buf[0] == (int)(signed char)id[0] && bs->recv_buf[1] == id[1] && bs->recv_buf[2] == id[2] &&
             bs->recv_buf[3] == id[3]) {

@@ -14,6 +14,13 @@ int cs_pwrite(const void *data, int size, int count);
 int cs_pread(void *dst, int size, int count);
 int packet_complete(uint8_t type);
 int recvpacket(void);
+
+/* A filter that sees each datagram before the game does. It returns 1 when it used the packet: the game
+ * then never sees it. The OverRosa host sets it. "from" is the address of the sender as the socket gave it.
+ * NULL (the default) gives every packet to the game. */
+typedef int (*PacketFilter)(uintptr_t socket, const uint8_t *packet, int length, const void *from, int from_length);
+extern PacketFilter sr_packet_filter;
+
 void sendpacket(uint32_t ip, uint16_t port);
 void packangle(const float *angle, uint32_t bits);
 void packposition(const vec3 *pos);

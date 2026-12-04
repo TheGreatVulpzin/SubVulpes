@@ -39,6 +39,7 @@
 #include "sv_game_ai.h"
 #include "sv_game_mission.h"
 #include "sv_game_write.h"
+#include "overrosa_glue.h"
 
 #ifndef SR_STANDALONE
 #include "loop_calls.h"
@@ -204,10 +205,14 @@ void __cdecl sr_dedicatedserverloop(void)
     if (SV_SERVER_VERSION[0])
         sv_log("SubVulpes server %s.", SV_SERVER_VERSION);
     sv_log("Server started on port %u.", (unsigned)(uint16_t)sr_bsdsocket.port);
+    if (overrosa_enabled())
+        overrosa_server_start((uint16_t)sr_bsdsocket.port);
     for (;;) {
 #ifdef SR_STANDALONE
-        if (sv_stop_requested() || sv_plugins_failed() || sv_game_control_stopping())
+        if (sv_stop_requested() || sv_plugins_failed() || sv_game_control_stopping()) {
+            overrosa_server_stop();
             return;
+        }
 #endif
         os_sleep(1);
         now = systemtimer();
