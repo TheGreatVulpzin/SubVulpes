@@ -2,7 +2,7 @@
 
 Plan to give SubVulpes Server (SVS) and the Workshop a base for the mods of OverRosa 0.1.
 OverRosa is a client that loads content from the server. Its host library runs inside a server.
-Status: step 1 (plan). Later steps update this page.
+Status on 2026-12-04: steps 1 and 2 are done. Steps 3 to 9 are not started. See the table "Steps".
 
 ## The option
 
@@ -52,17 +52,17 @@ The build option is on for release builds. The runtime option decides whether th
 
 ## Steps
 
-| Step | Result | Commit |
+| Step | Result | State |
 | --- | --- | --- |
-| 1 | This page. | plan |
-| 2 | `kind=mod` valid in `plugin.ini`. Map to `mod.ini`. Tests: good mod, bad id, `..`, `scripts/`. | manifest |
-| 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | pack source |
-| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options. | wiring |
-| 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | map mods |
-| 6 | Design for the holding game. Code only if small and safe. | holding |
-| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | launcher |
-| 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | workshop |
-| 9 | Docs: `plugin-store.md`, Workshop README. | docs |
+| 1 | This page. | Done |
+| 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. The content rules and the hashes wait for step 3. |
+| 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Not started |
+| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Not started |
+| 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Not started |
+| 6 | Design for the holding game. Code only if small and safe. | Not started |
+| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Not started |
+| 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Not started |
+| 9 | Docs: `plugin-store.md`, Workshop README. | Not started |
 
 ## Required mods
 
@@ -74,6 +74,25 @@ The owner decides what a player must have. Three levels, from the strongest:
 
 A player without a required mod cannot join. A player without an optional mod joins with the default file.
 The adapter writes the final mark into `required=` of the staged `mod.ini`. The launcher shows the final mark and why (map, owner, all).
+
+## Fields of the consent screen (step 4, proposed)
+
+The host takes these fields from the server. Each one is checked by the host, and a bad value is left out with a log line. The defaults below are proposals. The owner has not confirmed them.
+
+| Field | Source in SVS | Default |
+| --- | --- | --- |
+| Message of the day (up to 256 characters) | `user/overrosa/motd.txt`, or a box in the launcher | Empty |
+| Server image (PNG, up to 256 KB) | `user/overrosa/icon.png` | None |
+| Detail lines (game mode, map) | Built from the game state and the map name | On |
+| Names of the players | The player table, read at each offer | **Off.** The consent screen shows them to people who have not joined yet. |
+| List of plugins | The active plugins (`hide_plugins`) | **Hidden.** It shows how the server is set up. |
+
+## Bundles (a plugin and a mod in one item, future)
+
+`kind=bundle` stays reserved. The design is a container with two manifests, not one manifest with both sets of keys.
+The package has `bundle.ini` (id, version, the two parts), a folder `plugin/` with a plugin manifest and a folder `mod/` with a `kind=mod` manifest.
+Each part goes through its own validator, so the rules for hostile files do not mix. The plugin part lists the mod part in `requires`, and the Workshop installs and updates both together.
+With the option off, only the plugin part runs and the plugin gets `SV_UNAVAILABLE` from the content calls. Not built. It belongs to step 8 as a reserved field.
 
 ## Mapping of the manifest (step 2, draft)
 
@@ -92,6 +111,17 @@ A mod has no code. The adapter refuses `scripts/`, executables and archives insi
 
 The host drops the join of a vanilla client on a map server. The player sees only "Connecting...".
 `HOST_HOLD` lets the server send such a client to a game of its own. Design comes in step 6.
+
+## Done and open
+
+| Done | Open |
+| --- | --- |
+| The plan, the option and the vendored copy choice. | The vendored copy, its pin and its CI check (step 4). |
+| `kind=mod`, `min_api`, `requires`, `--mod-validate-folder`, 81 tests. | The content rules and the hashes of a mod (step 3). |
+| The design of the plugin API for mod content. | The code of that API. It waits for S2 and S3 of OverRosa. |
+| The design of the required marks, the consent fields and bundles. | The config file `user/overrosa.ini`, the glue, the map loading, the launcher (steps 4 to 7). |
+| | A test with a real OverRosa client. Nothing was run against one yet. |
+| | The Workshop side (step 8): no change was made in `SubVulpes-Workshop`. |
 
 ## Requests for OverRosa
 
