@@ -115,6 +115,10 @@ namespace SubVulpes.Ui
             { "expand", new[] { "p:M15 3h6v6", "p:m21 3-7 7", "p:m3 21 7-7", "p:M9 21H3v-6" } },
             { "collapse", new[] { "p:m14 10 7-7", "p:M20 10h-6V4", "p:m3 21 7-7", "p:M4 14h6v6" } },
             { "sliders", new[] { "p:M10 5H3", "p:M12 19H3", "p:M14 3v4", "p:M16 17v4", "p:M21 12h-9", "p:M21 19h-5", "p:M21 5h-7", "p:M8 10v4", "p:M8 12H3" } },
+            { "folder", new[] { "p:M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" } },
+            { "folder-plus", new[] { "p:M12 10v6", "p:M9 13h6", "p:M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" } },
+            { "chevron-down", new[] { "p:m6 9 6 6 6-6" } },
+            { "chevron-right", new[] { "p:m9 18 6-6-6-6" } },
             { "search", new[] { "p:m21 21-4.34-4.34", "c:11,11,8" } },
             { "info", new[] { "c:12,12,10", "p:M12 16v-4", "p:M12 8h.01" } } };
         static readonly Dictionary<string, string> Alias = new Dictionary<string, string> { { "refresh", "restart" }, { "save", "download" }, { "clear", "trash" }, { "bolt", "bolt" } };
