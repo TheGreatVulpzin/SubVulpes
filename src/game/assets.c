@@ -72,9 +72,12 @@ static void real_list(void *context, const char *folder, void (*visit)(void *use
     if (length < 0 || (size_t)length >= sizeof pattern)
         return;
     handle = os_findfirst64i32(pattern, &found);
-    for (; handle != -1; handle = os_findnext64i32(handle, &found))
+    while (handle != -1) {
         if (!(found.attrib & _A_SUBDIR))
             visit(user, found.name);
+        if (os_findnext64i32(handle, &found) != 0)
+            break;
+    }
     os_findclose(handle);
 }
 

@@ -26,6 +26,7 @@
 #include "server.h"
 #include "sr_os.h"
 #include "sr_runtime.h"
+#include "../overrosa/common/assets.h"
 
 #define OPTION_FILE "user/overrosa.ini"
 #define MODS_FOLDER "overrosa\\mods"
@@ -458,18 +459,6 @@ static void apply_marks(void)
     FindClose(search);
 }
 
-/* 1 when a mod brings map files. The server cannot load them yet (see docs/overrosa-base.md, step 5):
- * the host stays off with such a mod, so the server and the clients never load different worlds. */
-static int catalog_has_sim(const HostCatalog *catalog)
-{
-    int i;
-
-    for (i = 0; i < catalog->mod_count; i++)
-        if (catalog->mods[i].sim)
-            return 1;
-    return 0;
-}
-
 /* Make the game read the map of the mods: the city, the buildings and the blocks of a mod replace the
  * files of the game, in the order of the offer. Call it once, before the game loads its map. It does
  * nothing when there is no overrosa/mods folder. The map of a running server never changes: a reload
@@ -479,7 +468,8 @@ void overrosa_server_prepare_world(void)
     HostConfig config;
     HostScan *scan;
     const HostCatalog *catalog;
-    int i;
+    const char *ids[OFFER_MAX_MODS];
+    int count, i;
     DWORD attributes = GetFileAttributesA(MODS_FOLDER);
 
     g_world_hash[0] = 0;
@@ -496,11 +486,15 @@ void overrosa_server_prepare_world(void)
         return;
     catalog = host_scan_catalog(scan);
     host_catalog_world_hash(catalog, g_world_hash);
+    for (count = 0, i = 0; i < catalog->mod_count && count < OFFER_MAX_MODS; i++)
+        ids[count++] = catalog->mods[i].folder;
+    count = asset_mods_set(ids, count);
     for (i = 0; i < catalog->mod_count; i++)
         if (catalog->mods[i].sim) {
             g_world_mods = 1;
-            sv_log("OverRosa: the mod %s brings map files.", catalog->mods[i].id);
+            sv_log("OverRosa: the mod %s brings map files, and the server loads them.", catalog->mods[i].id);
         }
+    sv_log("OverRosa: %d mods are active in the game of the server.", count);
     host_scan_free(scan);
 }
 
@@ -703,12 +697,6 @@ int overrosa_server_start(uint16_t port)
         return 0;
     }
     catalog = host_catalog(g_host);
-    if (catalog_has_sim(catalog)) {
-        sv_log("OverRosa: a mod brings map files, and the server cannot load them yet. The host is off.");
-        host_destroy(g_host);
-        g_host = NULL;
-        return 0;
-    }
     g_catalog_sig = catalog_signature(catalog);
     sv_log("OverRosa: %d mods in " MODS_FOLDER ".", catalog->mod_count);
     for (i = 0; i < catalog->issue_count; i++)
