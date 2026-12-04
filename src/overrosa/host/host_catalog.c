@@ -1,0 +1,501 @@
+/* The catalog of a host: the mods in a folder, checked, with the hash of each file. */
+#include "host_catalog.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "asset_core.h"
+#include "asset_slots.h"
+#include "files.h"
+#include "map_check.h"
+#include "media_check.h"
+#include "sha256.h"
+
+#define INI_SIZE 4096
+#define MAX_ENTRIES 6000
+
+/* ---- a list of names that a folder gives ---- */
+
+typedef struct Entry {
+    char name[ASSET_NAME_SIZE];
+    int is_folder;
+} Entry;
+
+typedef struct EntryList {
+    Entry *items;
+    int count;
+    int overflow;
+} EntryList;
+
+static void entry_visit(void *user, const char *name, int is_folder)
+{
+    EntryList *list = user;
+
+    if (list->count >= MAX_ENTRIES) {
+        list->overflow = 1;
+        return;
+    }
+    if (strlen(name) >= ASSET_NAME_SIZE) {
+        list->overflow = 1;
+        return;
+    }
+    strcpy(list->items[list->count].name, name);
+    list->items[list->count].is_folder = is_folder;
+    list->count++;
+}
+
+static int entry_compare(const void *a, const void *b)
+{
+    return _stricmp(((const Entry *)a)->name, ((const Entry *)b)->name);
+}
+
+/* Fill a list with the sorted entries of a folder. Return 0 when the memory fails. */
+static int entry_list(EntryList *list, const HostFs *fs, const char *folder)
+{
+    list->count = 0;
+    list->overflow = 0;
+    list->items = malloc(sizeof(Entry) * MAX_ENTRIES);
+    if (list->items == NULL)
+        return 0;
+    fs->list(fs->context, folder, entry_visit, list);
+    qsort(list->items, (size_t)list->count, sizeof(Entry), entry_compare);
+    return 1;
+}
+
+/* ---- issues ---- */
+
+static void issue(HostCatalog *catalog, const char *format, const char *a, const char *b)
+{
+    if (catalog->issue_count >= HOST_MAX_ISSUES)
+        return;
+    snprintf(catalog->issues[catalog->issue_count], HOST_ISSUE_SIZE, format, a, b);
+    catalog->issue_count++;
+}
+
+/* ---- the content of a file ---- */
+
+const char *host_content_problem(const char *path, const unsigned char *data, size_t size)
+{
+    const AssetSlot *slot = asset_slot_of_path(path);
+
+    if (slot == NULL || size == 0)
+        return "the file is empty or not in a slot";
+    if (_stricmp(slot->extension, ".png") == 0)
+        return media_check_png(data, size);
+    if (_stricmp(slot->extension, ".wav") == 0)
+        return media_check_wav(data, size);
+    if (_stricmp(slot->extension, ".csm") == 0)
+        return media_check_csm(data, size, NULL);
+    if (_stricmp(slot->extension, ".sbl") == 0)
+        return map_check_block(data, size);
+    if (_stricmp(slot->extension, ".sbb") == 0)
+        return map_check_building(data, size);
+    if (_stricmp(slot->extension, ".sbc") == 0)
+        return map_check_city(data, size);
+    return NULL;
+}
+
+int host_content_ok(const char *path, const unsigned char *data, size_t size)
+{
+    static const unsigned char png[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    const AssetSlot *slot = asset_slot_of_path(path);
+
+    if (slot == NULL || size == 0)
+        return 0;
+    if (_stricmp(slot->extension, ".png") == 0)
+        return size >= sizeof png && memcmp(data, png, sizeof png) == 0;
+    if (_stricmp(slot->extension, ".wav") == 0)
+        return size >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WAVE", 4) == 0;
+    if (_stricmp(slot->extension, ".csm") == 0)
+        return size >= 4 && memcmp(data, "CSMo", 4) == 0;
+    return 1;
+}
+
+int host_text_ok(const char *text)
+{
+    const unsigned char *s = (const unsigned char *)text;
+
+    while (*s != 0) {
+        if (*s < 0x20 || *s == 0x7f)
+            return 0;
+        if (*s < 0x80) {
+            s++;
+        } else if (*s >= 0xc2 && *s <= 0xdf && (s[1] & 0xc0) == 0x80) {
+            s += 2;
+        } else if (*s >= 0xe0 && *s <= 0xef && (s[1] & 0xc0) == 0x80 && (s[2] & 0xc0) == 0x80 &&
+                   !(*s == 0xe0 && s[1] < 0xa0) && !(*s == 0xed && s[1] >= 0xa0)) {
+            s += 3;
+        } else if (*s >= 0xf0 && *s <= 0xf4 && (s[1] & 0xc0) == 0x80 && (s[2] & 0xc0) == 0x80 &&
+                   (s[3] & 0xc0) == 0x80 && !(*s == 0xf0 && s[1] < 0x90) && !(*s == 0xf4 && s[1] >= 0x90)) {
+            s += 4;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* ---- one mod ---- */
+
+typedef struct Scan {
+    HostCatalog *catalog;
+    const HostFs *fs;
+    const OfferLimits *limits;
+    HostMod *mod;
+    char folder_path[OFFER_PATH_SIZE];
+    int capacity;
+    int world;
+    int broken;
+    /* 1: check the whole content of each file (host_content_problem), not only its first bytes. */
+    int deep;
+} Scan;
+
+static int file_add(Scan *scan, const char *relative, const char *full)
+{
+    HostMod *mod = scan->mod;
+    HostFile *file;
+    unsigned char *data;
+    size_t size;
+    char hash[65];
+
+    if (!asset_path_is_slot(relative)) {
+        issue(scan->catalog, "mod %s: the file %s is not in a slot and is ignored", mod->folder, relative);
+        return 1;
+    }
+    if (strlen(relative) >= OFFER_PATH_SIZE) {
+        issue(scan->catalog, "mod %s: the path %s is too long", mod->folder, relative);
+        return 0;
+    }
+    if (mod->file_count >= OFFER_MAX_FILES) {
+        issue(scan->catalog, "mod %s: more files than the offer allows (at %s)", mod->folder, relative);
+        return 0;
+    }
+    data = scan->fs->read_file(scan->fs->context, full, scan->limits->file, &size);
+    if (data == NULL) {
+        issue(scan->catalog, "mod %s: the file %s is missing or above the file limit", mod->folder, relative);
+        return 0;
+    }
+    if (!host_content_ok(relative, data, size)) {
+        free(data);
+        issue(scan->catalog, "mod %s: the file %s has not the type of its slot", mod->folder, relative);
+        return 0;
+    }
+    if (scan->deep) {
+        const char *problem = host_content_problem(relative, data, size);
+
+        if (problem != NULL) {
+            char text[HOST_ISSUE_SIZE];
+
+            free(data);
+            snprintf(text, sizeof text, "mod %s: the file %s is refused (%s)", mod->folder, relative, problem);
+            issue(scan->catalog, "%s", text, "");
+            return 0;
+        }
+    }
+    sha256_buffer(data, size, hash);
+    free(data);
+    if (mod->bytes + size > scan->limits->mod || scan->catalog->bytes + mod->bytes + size > scan->limits->total) {
+        issue(scan->catalog, "mod %s: the size of %s is above the limit of a mod or of the offer", mod->folder, relative);
+        return 0;
+    }
+    if (mod->file_count >= scan->capacity) {
+        int capacity = scan->capacity == 0 ? 16 : scan->capacity * 2;
+        HostFile *grown = realloc(mod->files, sizeof(HostFile) * (size_t)capacity);
+
+        if (grown == NULL)
+            return 0;
+        mod->files = grown;
+        scan->capacity = capacity;
+    }
+    file = &mod->files[mod->file_count++];
+    /* The memory from realloc is not empty: the address list must start at zero. */
+    memset(file, 0, sizeof *file);
+    strcpy(file->path, relative);
+    strcpy(file->sha256, hash);
+    file->size = (uint32_t)size;
+    mod->bytes += size;
+    if (asset_path_is_world_slot(relative))
+        scan->world = 1;
+    return 1;
+}
+
+/* Walk a folder of the mod. "relative" is the path inside the mod ("" for the mod folder). */
+static int walk(Scan *scan, const char *relative, int depth)
+{
+    EntryList list;
+    int i, ok = 1;
+    char folder[OFFER_PATH_SIZE];
+
+    if (snprintf(folder, sizeof folder, "%s%s%s", scan->folder_path, relative[0] != 0 ? "/" : "", relative) >=
+        (int)sizeof folder)
+        return 0;
+    if (!entry_list(&list, scan->fs, folder))
+        return 0;
+    if (list.overflow) {
+        issue(scan->catalog, "mod %s: a folder has too many entries or a name that is too long", scan->mod->folder, "");
+        ok = 0;
+    }
+    for (i = 0; ok && i < list.count; i++) {
+        char child[OFFER_PATH_SIZE], full[OFFER_PATH_SIZE];
+
+        if (snprintf(child, sizeof child, "%s%s%s", relative, relative[0] != 0 ? "/" : "", list.items[i].name) >=
+                (int)sizeof child ||
+            snprintf(full, sizeof full, "%s/%s", scan->folder_path, child) >= (int)sizeof full) {
+            ok = 0;
+            break;
+        }
+        if (list.items[i].is_folder) {
+            if (depth + 1 >= HOST_MAX_DEPTH) {
+                issue(scan->catalog, "mod %s: the folder %s is too deep and is ignored", scan->mod->folder, child);
+                continue;
+            }
+            ok = walk(scan, child, depth + 1);
+        } else if (relative[0] == 0 &&
+                   (_stricmp(list.items[i].name, "mod.ini") == 0 || _stricmp(list.items[i].name, "files.txt") == 0 ||
+                    _stricmp(list.items[i].name, "urls.txt") == 0)) {
+            continue;
+        } else {
+            ok = file_add(scan, child, full);
+        }
+    }
+    free(list.items);
+    return ok;
+}
+
+#define URLS_FILE_MAX 65536
+
+/* Read urls.txt: each line is the path of a file of the mod, a space and an address. A line that does not fit
+ * a file, or breaks the rules of an address, or is the fifth address of a file, is left out with an issue. */
+static void read_urls(HostCatalog *catalog, const HostFs *fs, HostMod *mod)
+{
+    char path[OFFER_PATH_SIZE];
+    unsigned char *data;
+    size_t size = 0, at = 0;
+
+    snprintf(path, sizeof path, "%s/%s/urls.txt", catalog->root, mod->folder);
+    data = fs->read_file(fs->context, path, URLS_FILE_MAX, &size);
+    if (data == NULL)
+        return;
+    while (at < size) {
+        size_t end = at, length, split;
+        char line[OFFER_PATH_SIZE + OFFER_MAX_URL + 2];
+        HostFile *file = NULL;
+        int i;
+
+        while (end < size && data[end] != '\n')
+            end++;
+        length = end - at;
+        if (length > 0 && data[at + length - 1] == '\r')
+            length--;
+        if (length > 0 && length < sizeof line) {
+            memcpy(line, data + at, length);
+            line[length] = 0;
+            for (split = 0; line[split] != 0 && line[split] != ' '; split++)
+                ;
+            if (line[split] == ' ') {
+                line[split] = 0;
+                for (i = 0; i < mod->file_count; i++)
+                    if (strcmp(mod->files[i].path, line) == 0)
+                        file = &mod->files[i];
+                if (file == NULL) {
+                    issue(catalog, "mod %s: urls.txt names the file %s, which the mod does not have", mod->folder, line);
+                } else if (!offer_url_ok(line + split + 1)) {
+                    issue(catalog, "mod %s: urls.txt has an address that the rules refuse for %s", mod->folder, line);
+                } else if (file->url_count >= OFFER_MAX_URLS) {
+                    issue(catalog, "mod %s: urls.txt has more than 4 addresses for %s", mod->folder, line);
+                } else {
+                    size_t url_length = strlen(line + split + 1);
+
+                    file->urls[file->url_count] = malloc(url_length + 1);
+                    if (file->urls[file->url_count] != NULL) {
+                        memcpy(file->urls[file->url_count], line + split + 1, url_length + 1);
+                        file->url_count++;
+                    }
+                }
+            } else {
+                issue(catalog, "mod %s: a line of urls.txt has no address", mod->folder, "");
+            }
+        }
+        at = end + 1;
+    }
+    free(data);
+}
+
+/* Read the manifest and the files of one folder. Return 1 when the mod joins the catalog. */
+static int mod_add(HostCatalog *catalog, const HostFs *fs, const OfferLimits *limits, const char *folder_name, int deep)
+{
+    Scan scan;
+    HostMod *mod = &catalog->mods[catalog->mod_count];
+    ModManifest manifest;
+    unsigned char *ini;
+    size_t ini_size;
+    char path[OFFER_PATH_SIZE], text[INI_SIZE];
+    EntryList root;
+    int i, has_scripts = 0;
+
+    memset(mod, 0, sizeof *mod);
+    if (!sr_name_ok(folder_name)) {
+        issue(catalog, "the folder %s has a name that is not allowed", folder_name, "");
+        return 0;
+    }
+    snprintf(path, sizeof path, "%s/%s/mod.ini", catalog->root, folder_name);
+    ini = fs->read_file(fs->context, path, INI_SIZE - 1, &ini_size);
+    if (ini == NULL) {
+        issue(catalog, "the folder %s has no mod.ini (or it is too big)", folder_name, "");
+        return 0;
+    }
+    memcpy(text, ini, ini_size);
+    text[ini_size] = 0;
+    free(ini);
+    if (!mod_manifest_parse(text, &manifest) || strcmp(manifest.id, folder_name) != 0 || manifest.min_api < 1) {
+        issue(catalog, "mod %s: the manifest is wrong (id, name, version or min_api)", folder_name, "");
+        return 0;
+    }
+    if (manifest.min_api > ASSET_API) {
+        issue(catalog, "mod %s: needs a newer API than this host", folder_name, "");
+        return 0;
+    }
+    if (!host_text_ok(manifest.name) || !host_text_ok(manifest.version) || manifest.name[0] == 0 || manifest.version[0] == 0) {
+        issue(catalog, "mod %s: the name or the version is empty or not plain UTF-8", folder_name, "");
+        return 0;
+    }
+    snprintf(path, sizeof path, "%s/%s", catalog->root, folder_name);
+    if (!entry_list(&root, fs, path))
+        return 0;
+    for (i = 0; i < root.count; i++)
+        if (root.items[i].is_folder && _stricmp(root.items[i].name, "scripts") == 0)
+            has_scripts = 1;
+    free(root.items);
+    if (has_scripts) {
+        issue(catalog, "mod %s: has a scripts folder, which API 1 does not accept", folder_name, "");
+        return 0;
+    }
+
+    memset(&scan, 0, sizeof scan);
+    scan.catalog = catalog;
+    scan.fs = fs;
+    scan.limits = limits;
+    scan.deep = deep;
+    scan.mod = mod;
+    snprintf(scan.folder_path, sizeof scan.folder_path, "%s/%s", catalog->root, folder_name);
+    snprintf(mod->folder, sizeof mod->folder, "%s", folder_name);
+    snprintf(mod->id, sizeof mod->id, "%s", manifest.id);
+    snprintf(mod->name, sizeof mod->name, "%s", manifest.name);
+    snprintf(mod->version, sizeof mod->version, "%s", manifest.version);
+    mod->required = manifest.has_required ? manifest.required : 0;
+    if (!walk(&scan, "", 0)) {
+        free(mod->files);
+        memset(mod, 0, sizeof *mod);
+        return 0;
+    }
+    for (i = 0; i < mod->file_count; i++) {
+        int k;
+
+        for (k = i + 1; k < mod->file_count; k++)
+            if (_stricmp(mod->files[i].path, mod->files[k].path) == 0) {
+                issue(catalog, "mod %s: the path %s is twice (the names differ only in case)", folder_name,
+                      mod->files[i].path);
+                free(mod->files);
+                memset(mod, 0, sizeof *mod);
+                return 0;
+            }
+    }
+    mod->sim = scan.world;
+    if (mod->file_count == 0) {
+        issue(catalog, "mod %s: has no file in a slot", folder_name, "");
+        free(mod->files);
+        memset(mod, 0, sizeof *mod);
+        return 0;
+    }
+    if (mod->sim && !mod->required) {
+        issue(catalog, "mod %s: has a world file and needs required=1 in mod.ini", folder_name, "");
+        free(mod->files);
+        memset(mod, 0, sizeof *mod);
+        return 0;
+    }
+    read_urls(catalog, fs, mod);
+    catalog->bytes += mod->bytes;
+    catalog->mod_count++;
+    return 1;
+}
+
+int host_catalog_scan(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits)
+{
+    return host_catalog_scan_deep(catalog, fs, root, limits, 0);
+}
+
+int host_catalog_scan_deep(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits, int deep)
+{
+    EntryList list;
+    int i;
+
+    memset(catalog, 0, sizeof *catalog);
+    if (strlen(root) >= sizeof catalog->root)
+        return 0;
+    strcpy(catalog->root, root);
+    if (!entry_list(&list, fs, root))
+        return 0;
+    if (list.overflow)
+        issue(catalog, "the mod folder has too many entries or a name that is too long", "", "");
+    for (i = 0; i < list.count; i++) {
+        if (!list.items[i].is_folder)
+            continue;
+        if (catalog->mod_count >= OFFER_MAX_MODS) {
+            issue(catalog, "mod %s: more mods than the offer allows, left out", list.items[i].name, "");
+            continue;
+        }
+        mod_add(catalog, fs, limits, list.items[i].name, deep);
+    }
+    free(list.items);
+    return catalog->mod_count;
+}
+
+void host_catalog_world_hash(const HostCatalog *catalog, char out[65])
+{
+    Sha256 hash;
+    uint8_t digest[32];
+    int i, j;
+
+    sha256_start(&hash);
+    for (i = 0; i < catalog->mod_count; i++) {
+        const HostMod *mod = &catalog->mods[i];
+
+        for (j = 0; j < mod->file_count; j++)
+            if (asset_path_is_world_slot(mod->files[j].path)) {
+                sha256_add(&hash, mod->files[j].path, strlen(mod->files[j].path) + 1);
+                sha256_add(&hash, mod->files[j].sha256, 65);
+            }
+    }
+    sha256_finish(&hash, digest);
+    sha256_hex(digest, out);
+}
+
+void host_catalog_free(HostCatalog *catalog)
+{
+    int i;
+
+    for (i = 0; i < catalog->mod_count; i++) {
+        int f, u;
+
+        for (f = 0; f < catalog->mods[i].file_count; f++)
+            for (u = 0; u < catalog->mods[i].files[f].url_count; u++)
+                free(catalog->mods[i].files[f].urls[u]);
+        free(catalog->mods[i].files);
+    }
+    memset(catalog, 0, sizeof *catalog);
+}
+
+const HostFile *host_catalog_find(const HostCatalog *catalog, const char *sha256, const HostMod **mod)
+{
+    int m, f;
+
+    for (m = 0; m < catalog->mod_count; m++)
+        for (f = 0; f < catalog->mods[m].file_count; f++)
+            if (strcmp(catalog->mods[m].files[f].sha256, sha256) == 0) {
+                if (mod != NULL)
+                    *mod = &catalog->mods[m];
+                return &catalog->mods[m].files[f];
+            }
+    return NULL;
+}
