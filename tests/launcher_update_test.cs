@@ -248,6 +248,54 @@ namespace SubVulpes
         }
 
         [STAThread]
+        // The folders of the Plugins page: the file format, a damaged file, rename, delete and the name rules.
+        static void CheckPluginFolders()
+        {
+            var folders = LauncherForm.PluginFolders.Parse(
+                "# comment\r\nfolder=Admin\r\nfolder= Bots \r\nfolder=admin\r\nfolder=\r\nclosed=Bots\r\nclosed=Missing\r\n" +
+                "plugin=sv.admcmd,Admin\r\nplugin=user.punch,Bots\r\nplugin=user.ghost,Missing\r\nplugin=Bad Id,Admin\r\ngarbage\nplugin=user.npc,bots");
+            if (string.Join("|", folders.Names.ToArray()) != "Admin|Bots")
+                throw new Exception("The folder file kept a duplicate, an empty or an untrimmed name.");
+            if (folders.FolderOf("sv.admcmd") != "Admin" || folders.FolderOf("user.punch") != "Bots" || folders.FolderOf("user.npc") != "Bots" ||
+                folders.FolderOf("user.ghost") != null || folders.FolderOf("Bad Id") != null)
+                throw new Exception("The folder file placed a plugin wrongly.");
+            if (folders.IsOpen("Bots") || !folders.IsOpen("Admin"))
+                throw new Exception("The folder file lost the closed mark.");
+            var again = LauncherForm.PluginFolders.Parse(folders.Format());
+            if (again.Format() != folders.Format())
+                throw new Exception("The folder file did not survive a save and a read.");
+            folders.Rename("bots", "NPCs");
+            if (folders.FolderOf("user.punch") != "NPCs" || folders.IsOpen("NPCs") || folders.Find("Bots") != null)
+                throw new Exception("A renamed folder lost its plugins or its closed mark.");
+            folders.Assign("user.punch", "Admin");
+            folders.Assign("sv.admcmd", null);
+            if (folders.FolderOf("user.punch") != "Admin" || folders.FolderOf("sv.admcmd") != null)
+                throw new Exception("A plugin did not move between folders.");
+            folders.Delete("Admin");
+            if (folders.Find("Admin") != null || folders.FolderOf("user.punch") != null || folders.FolderOf("user.npc") != "NPCs")
+                throw new Exception("A deleted folder kept its plugins or changed another folder.");
+            if (folders.Problem("  ", null) == null || folders.Problem("npcs", null) == null || folders.Problem("a\tb", null) == null ||
+                folders.Problem(new string('x', 41), null) == null || folders.Problem("npcs", "NPCs") != null || folders.Problem("Tools", null) != null)
+                throw new Exception("A folder name rule failed.");
+            // The order of the user: a drag puts a plugin before or after another one, in a folder or out of it.
+            var order = LauncherForm.PluginFolders.Parse("folder=B\r\nfolder=A\r\nplugin=p.one\r\nplugin=p.two,A\r\nplugin=p.three");
+            order.Place("p.three", "A", "p.two", false);
+            order.Place("p.one", null, "p.three", true);
+            if (order.Rank("p.three") != 0 || order.Rank("p.one") != 1 || order.Rank("p.two") != 2 || order.FolderOf("p.three") != "A" || order.FolderOf("p.one") != null)
+                throw new Exception("A dragged plugin went to the wrong place.");
+            order.SetOrder(new[] { "p.one", "p.new" });
+            if (order.Rank("p.one") != 0 || order.Rank("p.new") != 1 || order.Rank("p.three") != 2)
+                throw new Exception("The order on the screen did not become the order of the user.");
+            order.MoveFolder("A", "B", false);
+            if (string.Join("|", order.Names.ToArray()) != "A|B")
+                throw new Exception("A dragged folder went to the wrong place.");
+            if (LauncherForm.PluginFolders.Parse(order.Format()).Format() != order.Format())
+                throw new Exception("The order did not survive a save and a read.");
+            for (int i = 0; i < LauncherForm.PluginFolders.MaxFolders - 1; i++) folders.Add("F" + i);
+            if (folders.Problem("One more", null) == null)
+                throw new Exception("The folder limit was not kept.");
+        }
+
         static int Main(string[] arguments)
         {
             serverBuild = arguments.Length == 1 ? Path.GetFullPath(arguments[0]) :
@@ -293,10 +341,11 @@ namespace SubVulpes
             CheckStoreVersions();
             CheckChangeWindow();
             CheckUninstall();
+            CheckPluginFolders();
             CheckCommunityCard();
             CheckVersionNames();
             CheckLook();
-            Console.WriteLine("Launcher update, backup, admin password, plugin metadata, Workshop and uninstall checks passed.");
+            Console.WriteLine("Launcher update, backup, admin password, plugin metadata, Workshop, uninstall and plugin folder checks passed.");
         }
 
         static void Fail(string text) { throw new Exception(text); }
