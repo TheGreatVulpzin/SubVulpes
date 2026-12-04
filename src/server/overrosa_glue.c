@@ -60,6 +60,8 @@ static Policy g_policy;
 static HostDetail g_details[2];
 static char g_mode_value[32];
 static int g_detail_count;
+/* The signature of the mods that the host offers. The mods do not change while the server runs. */
+static uint64_t g_catalog_sig;
 
 /* Every call into the module goes through this lock: the game thread gives the packets, and the HTTP
  * threads give the requests. */
@@ -449,21 +451,74 @@ static void apply_marks(void)
     FindClose(search);
 }
 
-/* The watcher reads the folder again when the mods, the message, the image, the policy or the marks
- * change. A change counts when two looks in a row see the same state, so a mod that the owner is still
- * copying is not read half done. */
+/* 1 when a mod brings map files. Until the asset layer (step 5) loads them on the server, the host
+ * stays off with such a mod: a client that takes the map mod and a server that plays the default map
+ * would have different worlds. */
+static int catalog_has_sim(const HostCatalog *catalog)
+{
+    int i;
+
+    for (i = 0; i < catalog->mod_count; i++)
+        if (catalog->mods[i].sim)
+            return 1;
+    return 0;
+}
+
+/* A number over the mods that the host offers: the ids, the versions and the hash of each file. The
+ * same number means the same catalog, so a settings change can apply without a mod change. */
+static uint64_t catalog_signature(const HostCatalog *catalog)
+{
+    uint64_t hash = 1469598103934665603ull;
+    int i, j;
+
+    for (i = 0; i < catalog->mod_count; i++) {
+        const HostMod *mod = &catalog->mods[i];
+        const char *s;
+
+        for (s = mod->id; *s; s++) {
+            hash ^= (unsigned char)*s;
+            hash *= 1099511628211ull;
+        }
+        hash ^= 0xffu;
+        hash *= 1099511628211ull;
+        for (s = mod->version; *s; s++) {
+            hash ^= (unsigned char)*s;
+            hash *= 1099511628211ull;
+        }
+        hash ^= 0xffu;
+        hash *= 1099511628211ull;
+        for (j = 0; j < mod->file_count; j++) {
+            for (s = mod->files[j].path; *s; s++) {
+                hash ^= (unsigned char)*s;
+                hash *= 1099511628211ull;
+            }
+            hash ^= 0xffu;
+            hash *= 1099511628211ull;
+            for (s = mod->files[j].sha256; *s; s++) {
+                hash ^= (unsigned char)*s;
+                hash *= 1099511628211ull;
+            }
+            hash ^= 0xffu;
+            hash *= 1099511628211ull;
+        }
+    }
+    hash ^= (uint64_t)(unsigned)catalog->mod_count;
+    hash *= 1099511628211ull;
+    return hash;
+}
+
+/* The watcher reads the settings again when the message, the image or the policy change. The mods do
+ * not change while the server runs: a new, removed or changed mod needs a restart, like a plugin. A
+ * change counts when two looks in a row see the same state. */
 #define WATCH_STEP_MS 250
 #define WATCH_STEPS 4
 
 static uint64_t folder_signature(void)
 {
-    uint64_t signature = host_net_signature(MODS_FOLDER, 0);
+    uint64_t signature = host_net_signature(MOTD_FILE, 0);
 
-    signature = host_net_signature(MOTD_FILE, signature);
     signature = host_net_signature(ICON_FILE, signature);
-    signature = host_net_signature(POLICY_FILE, signature);
-    signature = host_net_signature(MODS_INI, signature);
-    return signature;
+    return host_net_signature(POLICY_FILE, signature);
 }
 
 static void reload(void)
@@ -473,14 +528,18 @@ static void reload(void)
     Policy new_policy;
     HostScan *scan;
     const HostCatalog *catalog;
-    int i;
 
     policy_read(&new_policy);
-    apply_marks();
     scan_config(&config, motd);
     scan = host_scan(&config);
     if (scan == NULL) {
-        sv_log("OverRosa: the reload ran out of memory, the host keeps the old mods.");
+        sv_log("OverRosa: the reload ran out of memory, the host keeps its settings.");
+        return;
+    }
+    /* The mods do not change while the server runs: a mod that changed needs a restart. */
+    if (catalog_signature(host_scan_catalog(scan)) != g_catalog_sig) {
+        host_scan_free(scan);
+        sv_log("OverRosa: a mod changed; the host keeps its mods until a restart.");
         return;
     }
     lock_module(NULL);
@@ -488,9 +547,7 @@ static void reload(void)
     host_net_pool_limits(g_pool, g_policy.connections, g_policy.per_ip);
     host_apply(g_host, scan);
     catalog = host_catalog(g_host);
-    sv_log("OverRosa: the folder changed, %d mods now in " MODS_FOLDER ".", catalog->mod_count);
-    for (i = 0; i < catalog->issue_count; i++)
-        sv_log("OverRosa: left out: %s", catalog->issues[i]);
+    sv_log("OverRosa: the settings changed, %d mods stay in " MODS_FOLDER ".", catalog->mod_count);
     unlock_module(NULL);
 }
 
@@ -606,6 +663,13 @@ int overrosa_server_start(uint16_t port)
         return 0;
     }
     catalog = host_catalog(g_host);
+    if (catalog_has_sim(catalog)) {
+        sv_log("OverRosa: a mod brings map files, and the asset layer is not built yet (step 5). The host is off.");
+        host_destroy(g_host);
+        g_host = NULL;
+        return 0;
+    }
+    g_catalog_sig = catalog_signature(catalog);
     sv_log("OverRosa: %d mods in " MODS_FOLDER ".", catalog->mod_count);
     for (i = 0; i < catalog->issue_count; i++)
         sv_log("OverRosa: left out: %s", catalog->issues[i]);
