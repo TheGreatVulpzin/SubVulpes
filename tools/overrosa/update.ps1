@@ -23,6 +23,7 @@ $Files = @(
     'common/wire.c', 'common/offer.c', 'common/json_read.c', 'common/sha256.c',
     'common/asset_registry.c', 'common/asset_slots.c', 'common/name_rules.c',
     'common/mod_manifest.c', 'common/media_check.c', 'common/map_check.c',
+    'common/asset_core.c', 'common/assets.h',
     'common/wire.h', 'common/offer.h', 'common/json_read.h', 'common/sha256.h',
     'common/asset_registry.h', 'common/asset_slots.h', 'common/asset_core.h',
     'common/mod_manifest.h', 'common/media_check.h', 'common/map_check.h', 'common/files.h'
