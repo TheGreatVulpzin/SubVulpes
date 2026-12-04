@@ -23,6 +23,7 @@
 #include "host.h"
 #include "host_net.h"
 #include "packet.h"
+#include "server.h"
 #include "sr_os.h"
 #include "sr_runtime.h"
 
@@ -54,6 +55,10 @@ static HANDLE g_thread;
 static volatile LONG g_stop;
 static HostConfig g_config;
 static Policy g_policy;
+/* The lines of information on the consent screen. They stay valid for the life of the host. */
+static HostDetail g_details[2];
+static char g_mode_value[32];
+static int g_detail_count;
 
 /* Every call into the module goes through this lock: the game thread gives the packets, and the HTTP
  * threads give the requests. */
@@ -230,6 +235,22 @@ static void scan_config(HostConfig *config, char *motd_text)
     config->icon_path = GetFileAttributesA(ICON_FILE) != INVALID_FILE_ATTRIBUTES ? ICON_FILE : NULL;
 }
 
+/* The lines of information on the consent screen: the server name and the game mode. The players and
+ * the plugin list stay off (the defaults of the plan). */
+static void details_build(void)
+{
+    g_detail_count = 0;
+    if (sr_serverinfo.name[0] != 0) {
+        g_details[g_detail_count].name = "server";
+        g_details[g_detail_count].value = sr_serverinfo.name;
+        g_detail_count++;
+    }
+    snprintf(g_mode_value, sizeof g_mode_value, "mode %d", (int)sr_option.gametype);
+    g_details[g_detail_count].name = "mode";
+    g_details[g_detail_count].value = g_mode_value;
+    g_detail_count++;
+}
+
 /* 1 when user/overrosa.ini sets overrosa_compat=1. A missing file means off. */
 int overrosa_enabled(void)
 {
@@ -298,6 +319,10 @@ int overrosa_server_start(uint16_t port)
     g_config.policy = policy;
     g_config.random = host_net_random;
     policy_read(&g_policy);
+    details_build();
+    g_config.details = g_details;
+    g_config.detail_count = g_detail_count;
+    g_config.hide_plugins = 1;
     scan_config(&g_config, motd);
     /* The module copies the message, so the buffer can go. */
     {
