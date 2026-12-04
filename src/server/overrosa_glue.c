@@ -62,6 +62,9 @@ static char g_mode_value[32];
 static int g_detail_count;
 /* The signature of the mods that the host offers. The mods do not change while the server runs. */
 static uint64_t g_catalog_sig;
+/* The hash of the map files that the game loaded at start, and 1 when a mod brings map files. */
+static char g_world_hash[65];
+static int g_world_mods;
 
 /* Every call into the module goes through this lock: the game thread gives the packets, and the HTTP
  * threads give the requests. */
@@ -172,13 +175,17 @@ static void policy_read(Policy *policy)
 static HostDecision policy(void *user, const HostClient *client, char reason[HOST_REASON_SIZE])
 {
     HostDecision decision = client->overrosa ? g_policy.overrosa : g_policy.vanilla;
+    int needs_maps = g_world_mods && (!client->overrosa || !client->can_load_maps);
 
     (void)user;
+    if (needs_maps)
+        decision = HOST_REFUSE;
     sv_log("OverRosa: %s client %u.%u.%u.%u:%u -> %s", client->overrosa ? "OverRosa" : "vanilla",
            client->address.ip[0], client->address.ip[1], client->address.ip[2], client->address.ip[3],
            (unsigned)client->address.port,
            decision == HOST_ACCEPT ? "accept" : decision == HOST_IGNORE ? "ignore" : "refuse");
-    snprintf(reason, HOST_REASON_SIZE, "%s", g_policy.refusal);
+    snprintf(reason, HOST_REASON_SIZE, "%s",
+             needs_maps ? "This server has its own map. Join with the OverRosa client." : g_policy.refusal);
     return decision;
 }
 
@@ -451,9 +458,8 @@ static void apply_marks(void)
     FindClose(search);
 }
 
-/* 1 when a mod brings map files. Until the asset layer (step 5) loads them on the server, the host
- * stays off with such a mod: a client that takes the map mod and a server that plays the default map
- * would have different worlds. */
+/* 1 when a mod brings map files. The server cannot load them yet (see docs/overrosa-base.md, step 5):
+ * the host stays off with such a mod, so the server and the clients never load different worlds. */
 static int catalog_has_sim(const HostCatalog *catalog)
 {
     int i;
@@ -462,6 +468,40 @@ static int catalog_has_sim(const HostCatalog *catalog)
         if (catalog->mods[i].sim)
             return 1;
     return 0;
+}
+
+/* Make the game read the map of the mods: the city, the buildings and the blocks of a mod replace the
+ * files of the game, in the order of the offer. Call it once, before the game loads its map. It does
+ * nothing when there is no overrosa/mods folder. The map of a running server never changes: a reload
+ * that finds other map files keeps the old offer, and the log asks for a restart. */
+void overrosa_server_prepare_world(void)
+{
+    HostConfig config;
+    HostScan *scan;
+    const HostCatalog *catalog;
+    int i;
+    DWORD attributes = GetFileAttributesA(MODS_FOLDER);
+
+    g_world_hash[0] = 0;
+    g_world_mods = 0;
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return;
+    memset(&config, 0, sizeof config);
+    config.fs = &host_net_fs;
+    config.root = MODS_FOLDER;
+    config.limits = offer_default_limits();
+    config.deep_check = 1;
+    scan = host_scan(&config);
+    if (scan == NULL)
+        return;
+    catalog = host_scan_catalog(scan);
+    host_catalog_world_hash(catalog, g_world_hash);
+    for (i = 0; i < catalog->mod_count; i++)
+        if (catalog->mods[i].sim) {
+            g_world_mods = 1;
+            sv_log("OverRosa: the mod %s brings map files.", catalog->mods[i].id);
+        }
+    host_scan_free(scan);
 }
 
 /* A number over the mods that the host offers: the ids, the versions and the hash of each file. The
@@ -664,7 +704,7 @@ int overrosa_server_start(uint16_t port)
     }
     catalog = host_catalog(g_host);
     if (catalog_has_sim(catalog)) {
-        sv_log("OverRosa: a mod brings map files, and the asset layer is not built yet (step 5). The host is off.");
+        sv_log("OverRosa: a mod brings map files, and the server cannot load them yet. The host is off.");
         host_destroy(g_host);
         g_host = NULL;
         return 0;
@@ -762,6 +802,10 @@ void overrosa_server_stop(void)
 int overrosa_enabled(void)
 {
     return 0;
+}
+
+void overrosa_server_prepare_world(void)
+{
 }
 
 int overrosa_server_start(uint16_t port)

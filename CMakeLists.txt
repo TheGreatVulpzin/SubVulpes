@@ -68,6 +68,9 @@ set_target_properties(subvulpes-server PROPERTIES OUTPUT_NAME subvulpes_server)
 # SV_OVERROSA_COMPAT compiles the host and the glue; the runtime option overrosa_compat decides
 # whether the host starts.
 option(SV_OVERROSA_COMPAT "Compile the OverRosa host and glue" ON)
+# src/game/assets.c includes assets.h always, so the vendored common headers are always in the path
+# (src/common comes first, so the SVS files.h wins).
+target_include_directories(subvulpes-server PRIVATE src/overrosa/common)
 if(SV_OVERROSA_COMPAT)
     file(GLOB SV_OVERROSA_SOURCES CONFIGURE_DEPENDS src/overrosa/host/*.c src/overrosa/common/*.c)
     add_library(sv-overrosa-host OBJECT ${SV_OVERROSA_SOURCES})

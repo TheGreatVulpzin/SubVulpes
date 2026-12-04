@@ -9,6 +9,7 @@
 #include "vectors.h"
 #include "sr_os.h"
 #include "sr_runtime.h"
+#include "assets.h"
 
 #define g_blocktemp sr_data_blocktemp
 #define g_area_block sr_data_area_block
@@ -44,7 +45,7 @@ void loadblock(const char *name)
     length = snprintf(path, sizeof path, "data/block/%s.sbl", name);
     if (length < 0 || length >= sizeof path)
         return;
-    g_parser.file = os_fopen(path, "rb");
+    g_parser.file = asset_open(path);
     if (!g_parser.file)
         return;
     if (game_fread(&version, 4, 1, g_parser.file) != 1 || (uint32_t)version - 1u >= 2) {
@@ -152,7 +153,7 @@ void leveleditor_load(void)
     int version, i, num_intersections, num_streets, num_buildings;
     size_t size, position = 0, bytes, intersections, streets, tiles, buildings;
     const size_t building_stride = offsetof(LevelBuilding, unsaved);
-    g_parser.file = os_fopen("data/city.sbc", "rb");
+    g_parser.file = asset_open("data/city.sbc");
     if (!g_parser.file)
         return;
     if (game_fread(&version, 4, 1, g_parser.file) == 1 && version == 6) {
@@ -644,16 +645,9 @@ static void surface_emit(uint32_t flags)
 void area_createinteriorblocks(void)
 {
     uint32_t tex[6] = {0, 1, 2, 3, 4, 5};
-    int i, j, k, face, block, result;
+    int i, j, k, face, block;
     float y, z, t;
-    os_chdir("data");
-    result = os_chdir("block");
-    listfiles("*.sbl", 0, 0);
-    removeflieextentions(0);
-    if (result == 0) {
-        os_chdir("..");
-        os_chdir("..");
-    }
+    asset_list("data/block", 0);
     for (i = 0; i < g_filelist.list[0].count; i++) {
         char name[64];
         int garage, count;
@@ -962,7 +956,7 @@ void area_createsblocks(void)
         g_blocklist.fence, g_blocklist.fence_end
     };
     uint32_t tex[6] = {1, 1, 1, 1, 1, 1};
-    int i, j, row, block, result;
+    int i, j, row, block;
     float h;
     vec3 *s = g_surface;
     vec3 *t = ((vec3 *)&sr_data_surface2.points);
@@ -986,13 +980,7 @@ void area_createsblocks(void)
         for (j = 0; j < 4; j++)
             turns[i][j] = g_blocklist.turn_first + i * 4 + j;
     g_blocklist.num_blocks = g_blocklist.turn_first + 0x48;
-    os_chdir("data");
-    result = os_chdir("block");
-    listfiles("*.sbl", 0, 0);
-    if (result == 0) {
-        os_chdir("..");
-        os_chdir("..");
-    }
+    asset_list("data/block", 0);
     for (i = 0; i < g_filelist.list[0].count; i++)
         block_ids(&g_blocklist.file_blocks[4 * i], 4);
     for (i = 0; i < 4; i++)

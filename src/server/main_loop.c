@@ -183,6 +183,7 @@ void __cdecl sr_dedicatedserverloop(void)
     init_genrand(game_seed);
     sv_plugins_seed(game_seed);
     sr_loadaccountsserver();
+    overrosa_server_prepare_world();
     leveleditor_load();
     setupgame();
     for (i = 0; i < 4; i++)

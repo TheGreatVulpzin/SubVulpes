@@ -10,6 +10,7 @@
 #include "sr_math.h"
 #include "sr_os.h"
 #include "vectors.h"
+#include "assets.h"
 
 #define g_building sr_data_building
 #define g_floorplan sr_data_floorplan
@@ -44,7 +45,7 @@ void building_load(const char *name, int header_only)
     length = snprintf(path, sizeof path, "data/building/%s.sbb", name);
     if (length < 0 || length >= sizeof path)
         goto missing;
-    g_parser.file = os_fopen(path, "rb");
+    g_parser.file = asset_open(path);
     if (g_parser.file != NULL) {
         if (game_fread(&version, 4, 1, g_parser.file) != 1)
             goto reject;

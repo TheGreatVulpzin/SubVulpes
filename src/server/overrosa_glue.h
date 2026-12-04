@@ -15,6 +15,9 @@
 /* 1 when user/overrosa.ini sets overrosa_compat=1. */
 int overrosa_enabled(void);
 
+/* Make the game read the map of the mods. Call it once, before the game loads its map. */
+void overrosa_server_prepare_world(void);
+
 /* Start the host on the game port. Return 1 when the host runs, and 0 when there is no
  * overrosa/mods folder or the host cannot start (the server then runs as before). */
 int overrosa_server_start(uint16_t port);
