@@ -6,9 +6,11 @@ Status: step 1 (plan). Later steps update this page.
 
 ## The option
 
-One option covers everything: **`overrosa_compat`** in `subvulpes.ini` (`0` or `1`, default `0`).
-The launcher shows it as "OverRosa compatibility". The key style is the one of `own_main`.
-Step 4 must confirm how the server reads `subvulpes.ini`: `main_loop.c` calls `sv_config_int`, and no source defines it yet.
+One option covers everything: **`overrosa_compat`** (`0` or `1`, default `0`).
+The launcher shows it as "OverRosa compatibility".
+It lives in `user/overrosa.ini`, next to `user/plugins/`. The server reads that file at start, and the launcher writes it.
+There is no `subvulpes.ini` in SVS: `sv_main_loop_install` in `main_loop.c` is dead code that nothing calls.
+`config.txt` stays the game file. The server takes no key for this from it.
 
 | State | What happens |
 | --- | --- |
@@ -43,7 +45,10 @@ The build option is on for release builds. The runtime option decides whether th
 
 1. A packet filter hook in `recvpacket` (`src/net/packet.c`). A NULL filter is today's code.
 2. Calls to prepare the world, start and stop the host in `main_loop.c`, behind the option.
-3. A way to load the city, buildings and blocks of the mods before the level load (step 5). OverRosa does it with its asset layer (`assets.c`). SVS has none. This is the largest risk.
+3. The asset layer for map mods (step 5). The rules are `asset_core.c`, vendored with the pin. SVS adds a small `src/game/assets.c` with the real disk (it matches `assets.c` of OverRosa, and SVS has the same `sr_data_filelist`).
+   The loaders `block_mesh.c` (2 opens, 2 lists) and `buildings.c` (2 opens) call `asset_open` and `asset_list`. With no mod set, these return the game file: same result as today.
+   The SVS loaders are less strict than the ones of OverRosa. This is safe, because the host runs `map_check.c` on each mod file before the server sets the mods.
+   `asset_core.c` reads mods from `overrosa/mods/<id>/`, a fixed root. The pack source (step 3) stages checked mods there.
 
 ## Steps
 
@@ -58,6 +63,17 @@ The build option is on for release builds. The runtime option decides whether th
 | 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | launcher |
 | 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | workshop |
 | 9 | Docs: `plugin-store.md`, Workshop README. | docs |
+
+## Required mods
+
+The owner decides what a player must have. Three levels, from the strongest:
+
+1. **Always required.** A mod with a map file. The host forces it, and the owner cannot lower it.
+2. **Required by the owner.** Each mod in the list has the mark `required` or `optional`. The owner can mark any mods, one or all.
+3. **All required.** The key `require_all=1` makes every mod required. It overrides the marks `optional` of single mods.
+
+A player without a required mod cannot join. A player without an optional mod joins with the default file.
+The adapter writes the final mark into `required=` of the staged `mod.ini`. The launcher shows the final mark and why (map, owner, all).
 
 ## Mapping of the manifest (step 2, draft)
 
