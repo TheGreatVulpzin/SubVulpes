@@ -5,7 +5,7 @@ OverRosa is a client that loads content from the server. Its host library runs i
 Status on 2026-12-04: steps 1, 2, 3 and 5 are done. Step 4 is done for the core: the vendored host, the
 option, the glue, the packet filter, the policy, the mod list marks and the consent motd, icon and
 detail lines work. The address override (request 1), the player list (off by default) and the launcher
-are open. Steps 6 to 9 are not started. See the table "Steps".
+are open. Step 6 has a design; steps 7 to 9 are not started. See the table "Steps".
 
 ## The option
 
@@ -63,7 +63,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Done for `.svmod`: the format ([svmod.md](svmod.md)), the reader with the hostile rules and the hashes, `--mod-unpack`, and a Python test. |
 | 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1), the player list and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The world hash in the saved world is open. |
-| 6 | Design for the holding game. Code only if small and safe. | Not started |
+| 6 | Design for the holding game. Code only if small and safe. | Design done: accept and hold, a frozen view, a chat message and a kick after 10 s. The code is open. |
 | 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Not started |
 | 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Not started |
 | 9 | Docs: `plugin-store.md`, Workshop README. | Not started |
@@ -132,10 +132,32 @@ With the option off, only the plugin part runs and the plugin gets `SV_UNAVAILAB
 
 A mod has no code. The adapter refuses `scripts/`, executables and archives inside the mod.
 
-## Clients without OverRosa (step 6, notes)
+## Step 6: holding game (design)
 
-The host drops the join of a vanilla client on a map server. The player sees only "Connecting...".
-`HOST_HOLD` lets the server send such a client to a game of its own. Design comes in step 6.
+A client that cannot play the map (vanilla, or no map support) should see a game and a message, not
+"Connecting..." forever.
+
+The owner's idea: the server tricks the client into showing a map (a frozen world, nothing happens),
+sends a chat message, and kicks the client after a few seconds.
+
+1. The host accepts the client and marks it as held (the `HOST_HOLD` decision). The client joins the
+   game, so it receives a world, but the server does not simulate it.
+2. The client shows the world it can load. A vanilla client shows its own default map, from its files.
+   The server's objects come from the mod map, so they may sit at odd places. The view is frozen.
+3. The server writes a chat message on the client every second ("This server has its own map. Join with
+   the OverRosa client.").
+4. After 10 seconds, the server kicks the client.
+
+Risks:
+- The client's default map and the server's mod map differ. The objects are misplaced. The view is
+  frozen, so it only has to look plausible for a few seconds.
+- A client that cannot load the map must not crash on the world. Test with the original client.
+- The held client must not affect the simulation: no input, no collision, no economy.
+
+The plan allows code only if it is small and safe. The smallest version: a held flag on the player, the
+simulation skips it, the chat timer and the kick. It needs a test with the original client.
+
+If the frozen view is not safe, the fallback is the current `REFUSE`: the player sees "Connecting...".
 
 ## Done and open
 
