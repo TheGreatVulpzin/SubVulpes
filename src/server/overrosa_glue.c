@@ -348,15 +348,21 @@ static void marks_read(void)
             *--end = 0;
         if (word_is(key, "github")) {
             char *space = strchr(value, ' ');
-            if (space != NULL && g_github_count < GITHUB_MAX && space - value < (int)sizeof g_github_id[0] &&
-                strlen(space + 1) < sizeof g_github_base[0]) {
-                *space = 0;
-                strcpy(g_github_id[g_github_count], value);
-                strcpy(g_github_base[g_github_count], space + 1);
-                g_github_count++;
-            } else {
+
+            if (space == NULL || g_github_count >= GITHUB_MAX || space - value >= (int)sizeof g_github_id[0] ||
+                strlen(space + 1) >= sizeof g_github_base[0]) {
                 sv_log("OverRosa: " MODS_INI ": a github line needs <id> <base>, left out");
+                continue;
             }
+            if (strncmp(space + 1, "https://raw.githubusercontent.com/", 34) != 0 &&
+                strncmp(space + 1, "https://github.com/", 19) != 0) {
+                sv_log("OverRosa: " MODS_INI ": the github base must be a GitHub address, left out");
+                continue;
+            }
+            *space = 0;
+            strcpy(g_github_id[g_github_count], value);
+            strcpy(g_github_base[g_github_count], space + 1);
+            g_github_count++;
             continue;
         }
         if (word_is(key, "require_all")) {
