@@ -299,6 +299,10 @@ typedef struct {
 static ModMark g_marks[MARKS_MAX];
 static int g_mark_count;
 static int g_require_all;
+#define GITHUB_MAX 64
+static char g_github_id[GITHUB_MAX][64];
+static char g_github_base[GITHUB_MAX][256];
+static int g_github_count;
 
 static void marks_read(void)
 {
@@ -309,6 +313,7 @@ static void marks_read(void)
 
     g_mark_count = 0;
     g_require_all = 0;
+    g_github_count = 0;
     if (file == NULL)
         return;
     got = fread(text, 1, MODS_INI_MAX, file);
@@ -341,6 +346,19 @@ static void marks_read(void)
         end = key + strlen(key);
         while (end > key && (end[-1] == ' ' || end[-1] == '\t'))
             *--end = 0;
+        if (word_is(key, "github")) {
+            char *space = strchr(value, ' ');
+            if (space != NULL && g_github_count < GITHUB_MAX && space - value < (int)sizeof g_github_id[0] &&
+                strlen(space + 1) < sizeof g_github_base[0]) {
+                *space = 0;
+                strcpy(g_github_id[g_github_count], value);
+                strcpy(g_github_base[g_github_count], space + 1);
+                g_github_count++;
+            } else {
+                sv_log("OverRosa: " MODS_INI ": a github line needs <id> <base>, left out");
+            }
+            continue;
+        }
         if (word_is(key, "require_all")) {
             g_require_all = atoi(value) != 0;
             continue;
@@ -480,6 +498,32 @@ static void apply_marks(void)
     FindClose(search);
 }
 
+/* Write overrosa/mods/<id>/urls.txt from the catalog file paths: the client tries the GitHub raw
+ * address of each file first (offload), then the server. */
+static void apply_addresses(const HostCatalog *catalog)
+{
+    int m, g, i;
+
+    for (g = 0; g < g_github_count; g++) {
+        for (m = 0; m < catalog->mod_count; m++) {
+            char path[MAX_PATH];
+            FILE *file;
+
+            if (strcmp(catalog->mods[m].folder, g_github_id[g]) != 0)
+                continue;
+            snprintf(path, sizeof path, MODS_FOLDER "\\%s\\urls.txt", catalog->mods[m].folder);
+            file = fopen(path, "wb");
+            if (file == NULL)
+                break;
+            for (i = 0; i < catalog->mods[m].file_count; i++)
+                fprintf(file, "%s %s/%s\n", catalog->mods[m].files[i].path, g_github_base[g],
+                        catalog->mods[m].files[i].path);
+            fclose(file);
+            break;
+        }
+    }
+}
+
 /* Make the game read the map of the mods: the city, the buildings and the blocks of a mod replace the
  * files of the game, in the order of the offer. Call it once, before the game loads its map. It does
  * nothing when there is no overrosa/mods folder. The map of a running server never changes: a reload
@@ -497,6 +541,7 @@ void overrosa_server_prepare_world(void)
     g_world_mods = 0;
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
         return;
+    marks_read();
     memset(&config, 0, sizeof config);
     config.fs = &host_net_fs;
     config.root = MODS_FOLDER;
@@ -506,6 +551,7 @@ void overrosa_server_prepare_world(void)
     if (scan == NULL)
         return;
     catalog = host_scan_catalog(scan);
+    apply_addresses(catalog);
     host_catalog_world_hash(catalog, g_world_hash);
     for (count = 0, i = 0; i < catalog->mod_count && count < OFFER_MAX_MODS; i++)
         ids[count++] = catalog->mods[i].folder;
