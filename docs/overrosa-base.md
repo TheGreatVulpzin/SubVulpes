@@ -80,8 +80,10 @@ scans it.
 | `optional=<id>` | Mark one mod optional. |
 | `require_all=1` | Mark every mod required. It wins over `optional`. |
 
-A mod that no line names keeps the `required=` of its `mod.ini`. The address override for download
-sources waits for request 1 to OverRosa.
+A mod that no line names keeps the `required=` of its `mod.ini`. The address override is per file: the
+client tries the GitHub raw address of the file first (offload), then the server. The server writes
+those addresses; request 1 to OverRosa moves that to a host API field. There is no zip and the client
+does not read `.svmod`.
 
 A mod change (add, remove or edit) needs a restart, like a plugin. The files `motd.txt`, `icon.png` and
 `host.ini` reload while the server runs, and so do the consent detail lines. A map mod keeps the host
