@@ -106,12 +106,14 @@ A connection (`Connection`, 0xf170 bytes, array `sr_connections`, count `sr_numo
 
 | Type | Meaning | What the server does |
 | --- | --- | --- |
-| 0 | Query | Reply with the version, the game type, the player counts, the name and (for version 7 or newer) the account key. |
+| 0 | Query | Reply with the version, the game type, the player counts, the name and (for version 7 or newer) the key of the saved world. |
 | 2 | Join | Check the version and the free places. Make a player, read the name and the account id, find or make the account. A player of the same account that is still connected is replaced. A banned account is refused. The humans of the account go back to the player. |
 | 4 | Input | Find the connection of the sender. Ignore the packet when `game_id` is not the round number. Read the axes, buttons, mode, camera, the actions and the 6 voice frames. |
 | 7 | Leave | Set `idle_ticks` to 3000, so the connection drops on the next tick. |
 
 A join sends no reply. The client waits for the new game packet (type 6) that `serversend` sends to a connection with another `game_id`.
+
+The key of the query reply is the account key of `user/server.srk`. The OverRosa glue replaces it with a key mixed with the world hash, so a different map gives a new world. A build without the host keeps `sr_world_key_hook` NULL and sends the account key. See [the key of the saved world](../overrosa-base.md#the-key-of-the-saved-world).
 
 ### Input packet
 

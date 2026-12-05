@@ -26,6 +26,12 @@
 #define sr_currentversion sr_data_currentversion
 #define sr_debugit        sr_data_debugit
 
+/* The key of the saved world that the query reply sends to a client of version 7 or newer. A hook
+ * replaces the account key, so a different map gives a different world. NULL (the default) sends
+ * the account key of the save. */
+typedef uint32_t (*WorldKeyHook)(uint32_t account_key);
+extern WorldKeyHook sr_world_key_hook;
+
 void serverrecv(void);
 void servercycle(void);
 void disablesocket(int index);

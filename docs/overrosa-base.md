@@ -2,10 +2,10 @@
 
 Plan to give SubVulpes Server (SVS) and the Workshop a base for the mods of OverRosa 0.1.
 OverRosa is a client that loads content from the server. Its host library runs inside a server.
-Status on 2026-12-04: steps 1, 2, 3 and 5 are done. Step 4 is done for the core: the vendored host, the
-option, the glue, the packet filter, the policy, the mod list marks and the consent motd, icon and
-detail lines work. The address override (request 1), the player list (off by default) and the launcher
-are open. Step 6 has a design; steps 7 to 9 are not started. See the table "Steps".
+Status on 2026-12-05: steps 1, 2, 3 and 5 are done, and the world hash is in the key of the saved world.
+Step 4 is done for the core: the vendored host, the option, the glue, the packet filter, the policy, the mod list
+marks and the consent motd, icon and detail lines work. The address override (request 1), the player list (off by
+default) and the launcher are open. Step 6 has a design; steps 7 to 9 are not started. See the table "Steps".
 
 ## The option
 
@@ -17,7 +17,7 @@ There is no `subvulpes.ini` in SVS: `sv_main_loop_install` in `main_loop.c` is d
 
 | State | What happens |
 | --- | --- |
-| Off (default) | No host, no thread, no TCP socket, no packet filter, no new log line, no new launcher text. Same as today. |
+| Off (default) | No host, no thread, no TCP socket, no packet filter, no new log line, no new launcher text and no map mod: the folder `overrosa/mods` stays unread. Same as today. |
 | On | The server runs the OverRosa host (UDP filter on the game port, HTTP on the same TCP port). It reads the mod list, `host.ini` and the map mods. The launcher shows the mod list, the host policy and the map notice. |
 
 The host also stays off when the option is on and the mod list is empty.
@@ -62,7 +62,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. |
 | 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Done for `.svmod`: the format ([svmod.md](svmod.md)), the reader with the hostile rules and the hashes, `--mod-unpack`, and a Python test. |
 | 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1), the player list and the launcher are open. |
-| 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The world hash in the saved world is open. |
+| 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The key of the query reply mixes the world hash, so a map change gives a new world. |
 | 6 | Design for the holding game. Code only if small and safe. | Design done: accept and hold, a frozen view, a chat message and a kick after 10 s. The code is open. |
 | 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Not started |
 | 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Not started |
@@ -88,6 +88,28 @@ does not read `.svmod`.
 A mod change (add, remove or edit) needs a restart, like a plugin. The files `motd.txt`, `icon.png` and
 `host.ini` reload while the server runs, and so do the consent detail lines. A map mod keeps the host
 off until the asset layer of step 5 loads it on the server.
+
+## The key of the saved world
+
+SVS keeps no world file. The game builds the level from the seed and from `data/city.sbc`, and the
+server saves only the accounts (`user/server.srk`). The key in the header of that save is the identity
+of the world for a client: `createclientaccount` makes the account ids of a player from the key, so a
+client that sees another key makes another account.
+
+With a map mod, the query reply sends a key that mixes the key of the save with
+`host_catalog_world_hash`:
+
+- The same map gives the same key on each start, so the players keep their accounts.
+- Another map gives another key, so each client makes new account ids. The accounts of the old map
+  stay in the file, unused. That is the new world that the plan asks for.
+- Removing the map mods returns the key of the save, so the server returns to its own accounts.
+- A mod with no map file (a texture or a sound) does not change the key.
+- The save keeps its random key. Only the query reply changes, so the file and the rest of the
+  server stay as they are.
+
+The hook is `sr_world_key_hook` in `src/net/server.h`. The glue sets it when a mod brings a map file,
+and a build without the host keeps it NULL. The list of the item mods with their versions is not in
+the key yet; it comes with the item ids of the plugin API.
 
 ## Required mods
 
@@ -163,12 +185,11 @@ If the frozen view is not safe, the fallback is the current `REFUSE`: the player
 
 | Done | Open |
 | --- | --- |
-| The plan, the option and the vendored copy choice. | The vendored copy, its pin and its CI check (step 4). |
-| `kind=mod`, `min_api`, `requires`, `--mod-validate-folder`, 81 tests. | The content rules and the hashes of a mod (step 3). |
-| The design of the plugin API for mod content. | The code of that API. It waits for S2 and S3 of OverRosa. |
-| The design of the required marks, the consent fields and bundles. | The config file `user/overrosa.ini`, the glue, the map loading, the launcher (steps 4 to 7). |
+| The plan, the option and the vendored host with its pin and CI check (steps 1 and 4). | The address override (request 1), the player list and the launcher (steps 4 and 7). |
+| `kind=mod`, `min_api`, `requires` and `--mod-validate-folder` (step 2). | The code of the plugin API for mod content. It waits for S2 and S3 of OverRosa. |
+| The `.svmod` reader, `--mod-unpack` and its test (step 3). | The holding game (step 6). |
+| The glue, the mod list marks, the consent fields, the map loading and the world key (steps 4 and 5). | The Workshop side (step 8) and its docs (step 9). |
 | | A test with a real OverRosa client. Nothing was run against one yet. |
-| | The Workshop side (step 8): no change was made in `SubVulpes-Workshop`. |
 
 ## Requests for OverRosa
 
@@ -223,7 +244,7 @@ The mod `demo-gun` has `items/rifle.ini`, a model, a texture and a sound. What S
 
 1. **The shop call.** A plugin calls `shop_add(shop, "demo-gun:rifle", price)`. SVS has `SvGameShop`. The new call takes the item number from the registry and writes the same record of the shop. The price in the file of the mod is the default.
 2. **The item id.** The first free number after the base items, in the order of the offer (27 are used, so ids 27 to 63). The host gives the number to the game before the server builds its item table, so the table is the same as on the client. The server reads the file `items/rifle.ini` with the same reader as the client (request 4). SVS must change nothing in the simulation: it reads the record from the table.
-3. **The saved world.** An item id is saved in the world, and the id depends on the mods. So the key of the saved world has the world hash (step 5) and the list of the item mods with their versions. A change gives a new world, and the log asks for a restart. A world that has an item of a mod that is gone loads the item as nothing, and the log says so.
+3. **The saved world.** An item id is saved in the world, and the id depends on the mods. So the key of the saved world has the world hash (step 5) and the list of the item mods with their versions. The hash part is done; the list of the item mods comes with the item ids. A change gives a new world, and the log asks for a restart. A world that has an item of a mod that is gone loads the item as nothing, and the log says so.
 4. **A client without OverRosa.** The item changes the wire (a type number above the base range), so the host refuses or holds that client, as for a map mod. With the holding game (step 6) it sees the holding game. With an optional mod and a stand-in, it sees the base gun.
 5. **The shop price and the budget.** The shop price comes from the plugin. The fire delay and the bullets come from the file, and the server and client both read them.
 

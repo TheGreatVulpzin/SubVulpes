@@ -27,6 +27,9 @@
 #define VOICE_SLOTS 8
 #define IDLE_LIMIT 0x4b0 /* ticks without a packet before a connection drops */
 
+/* The hook that replaces the key of the saved world in the query reply. The OverRosa glue sets it. */
+WorldKeyHook sr_world_key_hook;
+
 /* Add the voice slot for a speaker at distance dist, or find the slot to replace. Returns the
  * index of a free slot. When all 8 are busy, only the first slot can be replaced, and only
  * when the speaker is closer than its speaker. The test also reads the slot before slot 0
@@ -312,10 +315,11 @@ static void announce(const Player *p, const char *suffix)
 }
 
 /* Type 0: a server query. The reply has the version, the game type, the player counts and the
- * name. Clients of version 7 or newer also get the account key. */
+ * name. Clients of version 7 or newer also get the key of the saved world. */
 static void reply_query(uint32_t ver, uint32_t nonce, uint8_t *type)
 {
     BsdSocket *bs = &sr_bsdsocket;
+    uint32_t key = sr_account_key;
     bs->send_bit = 0;
     memcpy(bs->send_buf, &sr_socketid, 4);
     bs->send_size = 4;
@@ -327,8 +331,10 @@ static void reply_query(uint32_t ver, uint32_t nonce, uint8_t *type)
     pbitwrite((const uint32_t *)&sr_serverinfo.num_players, 8);
     pbitwrite((const uint32_t *)&sr_serverinfo.max_players, 8);
     cs_pwrite(sr_serverinfo.name, 32, 1);
+    if (sr_world_key_hook != NULL)
+        key = sr_world_key_hook(key);
     if (6 < (int)ver)
-        cs_pwrite(&sr_account_key, 4, 1);
+        cs_pwrite(&key, 4, 1);
     sendpacket(sender_ip(), sender_port());
 }
 

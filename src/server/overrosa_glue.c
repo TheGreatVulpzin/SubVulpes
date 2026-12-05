@@ -22,6 +22,7 @@
 
 #include "host.h"
 #include "host_net.h"
+#include "overrosa_glue.h"
 #include "packet.h"
 #include "server.h"
 #include "sr_os.h"
@@ -530,10 +531,24 @@ static void apply_addresses(const HostCatalog *catalog)
     }
 }
 
+/* The key of the world that the query reply sends to a client: the account key of the save mixed
+ * with the world hash. The client makes its account ids from this key, so a different map gives new
+ * accounts. The old accounts stay in the save, and the same map gives the same key again. A mod with
+ * no map file does not change it. */
+static uint32_t world_key(uint32_t account_key)
+{
+    uint32_t key = account_key ^ 2166136261u;
+    int i;
+
+    for (i = 0; g_world_hash[i] != 0 && i < 64; i++)
+        key = (key ^ (unsigned char)g_world_hash[i]) * 16777619u;
+    return key != 0 ? key : 1u;
+}
+
 /* Make the game read the map of the mods: the city, the buildings and the blocks of a mod replace the
  * files of the game, in the order of the offer. Call it once, before the game loads its map. It does
- * nothing when there is no overrosa/mods folder. The map of a running server never changes: a reload
- * that finds other map files keeps the old offer, and the log asks for a restart. */
+ * nothing when the option is off or there is no overrosa/mods folder. The map of a running server never
+ * changes: a reload that finds other map files keeps the old offer, and the log asks for a restart. */
 void overrosa_server_prepare_world(void)
 {
     HostConfig config;
@@ -545,6 +560,8 @@ void overrosa_server_prepare_world(void)
 
     g_world_hash[0] = 0;
     g_world_mods = 0;
+    if (!overrosa_enabled())
+        return;
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
         return;
     marks_read();
@@ -567,6 +584,10 @@ void overrosa_server_prepare_world(void)
             g_world_mods = 1;
             sv_log("OverRosa: the mod %s brings map files, and the server loads them.", catalog->mods[i].id);
         }
+    if (g_world_mods) {
+        sr_world_key_hook = world_key;
+        sv_log("OverRosa: the map has its own world key, so a map change gives a new world.");
+    }
     sv_log("OverRosa: %d mods are active in the game of the server.", count);
     host_scan_free(scan);
 }

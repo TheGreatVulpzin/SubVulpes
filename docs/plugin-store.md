@@ -60,7 +60,7 @@ What the server code shows (2026-11-03, from `docs/game/level.md`, `docs/game/ne
 This means that a map mod is possible. It replaces the data files (`city.sbc` and the building files) on the client, for the session, with the same files that the server uses. The SHA-256 in the mod list of the server proves that both sides have the same files. A map mod is always `required`.
 
 Not verified: the client side. This list comes from the server code. We must confirm that the client reads `city.sbc` the same way and builds the level in the same order. OverRosa work will confirm it.
-Open: how the saved world of the server reacts to a different map. A different map needs a different saved world, so a server treats it as a new world.
+Open: how the saved world of the server reacts to a different map. A different map needs a different saved world, so a server treats it as a new world. The answer is in [the key of the saved world](overrosa-base.md#the-key-of-the-saved-world): with a map mod, the query reply sends a key mixed with the world hash, so a new map gives new client account ids. The accounts of the old map stay in `user/server.srk`.
 
 ## Kinds
 
