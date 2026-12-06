@@ -128,6 +128,11 @@ reloads while the server runs. A missing file means accept every client.
 
 The launcher writes these keys in Server Settings, in the OverRosa section.
 
+`overrosa=` is an advanced key. The launcher does not write it and keeps the value that the owner sets.
+`accept` is the normal value: the host still refuses a client that cannot load a required mod or the map.
+`ignore` lets an OverRosa client join without the mods (for debugging). `refuse` closes the server to every
+OverRosa client.
+
 ## Required mods
 
 The owner decides what a player must have. Three levels, from the strongest:
