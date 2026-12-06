@@ -4,9 +4,9 @@ Plan to give SubVulpes Server (SVS) and the Workshop a base for the mods of Over
 OverRosa is a client that loads content from the server. Its host library runs inside a server.
 Status on 2026-12-05: steps 1, 2, 3 and 5 are done, and the world hash is in the key of the saved world.
 Step 4 is done for the core: the vendored host, the option, the glue, the packet filter, the policy, the mod list
-marks and the consent motd, icon and detail lines work. The address override (request 1), the player list (off by
-default) and the launcher are open. Step 6 is done for vanilla clients; steps 7 to 9 are not started. See the
-table "Steps".
+marks and the consent motd, icon and detail lines work. The address override (request 1) and the player list (off by
+default) are open. Step 6 is done for vanilla clients. Step 7 is done. Steps 8 and 9 are not started. See the table
+"Steps".
 
 ## The option
 
@@ -65,7 +65,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1), the player list and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The key of the query reply mixes the world hash, so a map change gives a new world. |
 | 6 | Design for the holding game. Code only if small and safe. | Done for vanilla clients: the join goes through, the glue removes the human link, sends a chat message each second and drops the connection after 10 s. An OverRosa client without map support keeps the refusal. |
-| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Not started |
+| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Done: the main tab is Mods, with the sub-tab OverRosa. The switch writes `user/overrosa.ini`, the list reads `overrosa/mods` and `mods.ini`, the policy writes `overrosa/host.ini`, and the map notice names the map mods. The plugin table has a Category column. |
 | 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Not started |
 | 9 | Docs: `plugin-store.md`, Workshop README. | Not started |
 
@@ -186,11 +186,12 @@ Limits:
 
 | Done | Open |
 | --- | --- |
-| The plan, the option and the vendored host with its pin and CI check (steps 1 and 4). | The address override (request 1), the player list and the launcher (steps 4 and 7). |
+| The plan, the option and the vendored host with its pin and CI check (steps 1 and 4). | The address override (request 1) and the player list (step 4). |
 | `kind=mod`, `min_api`, `requires` and `--mod-validate-folder` (step 2). | The code of the plugin API for mod content. It waits for S2 and S3 of OverRosa. |
 | The `.svmod` reader, `--mod-unpack` and its test (step 3). | The Workshop side (step 8) and its docs (step 9). |
 | The glue, the mod list marks, the consent fields, the map loading and the world key (steps 4 and 5). | A test with the original client and with a real OverRosa client. Nothing ran against them yet. |
 | The holding game for vanilla clients (step 6). | |
+| The launcher page with the switch, the mod list, the policy and the map notice (step 7). | |
 
 ## Requests for OverRosa
 

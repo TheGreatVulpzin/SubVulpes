@@ -34,15 +34,15 @@ Each run of the server in Debug Mode saves its own log. This page lists them. Se
 ## Advanced Settings
 This page shows when **Debug Mode** is on. Use it to record more data about a run.
 
-# Plugins
-Plugins add features to the server.
+# Mods and Plugins
+Plugins add features to the server. Mods change what the client shows. This page holds the plugins of the server, the Workshop and the OverRosa mods.
 ## Risk
 - **low**: reads data or keeps its own files.
 - **high**: changes the game.
 - **highest**: runs inside the server with full access to it.
 Turn on only plugins that you trust.
 ## The table
-Select a column title to sort. Right-click a title to choose the columns. Risk and Source are hidden at first.
+Select a column title to sort. Right-click a title to choose the columns. Risk, Source and Author are hidden at first.
 ## Right-click a plugin
 The menu turns the plugin on or off, opens the approval review, copies the id and uninstalls the plugin.
 ## Workshop
@@ -55,6 +55,17 @@ Use `Install from File…` for a `.svplugin` file. The launcher shows what the p
 A plugin needs your approval before it runs. **Review approval…** shows the review again. Stop the server first.
 ## Settings of a plugin
 Select a plugin, open the **Settings** tab and select **Save**. A setting that says restart needed applies at the next start.
+
+# OverRosa
+The OverRosa tab sets the compatibility mode and shows the mods of the server.
+## The switch
+**OverRosa compatibility** lets OverRosa clients load the mods of this server. The server reads it at the next start. With it off, the server runs as before and reads no mod.
+## The mods
+The list reads the folder `overrosa/mods`. The marks come from `overrosa/mods.ini`: `required=`, `optional=` and `require_all=1`. A mod with a map file is always required and its mark says so. A mod change needs a restart.
+## The map
+When a mod brings map files, a client without map support joins a short holding game: it sees the world, gets a chat message each second and the connection ends after ten seconds. The notice above the list names the map mods.
+## The policy
+**OverRosa clients** and **Other clients** choose what the server does with each kind: accept, ignore (no mods) or refuse. **Refusal text** is the sentence that a refused client reads. The policy reloads while the server runs.
 
 # Logs
 ## The console log

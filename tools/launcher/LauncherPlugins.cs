@@ -182,7 +182,7 @@ namespace SubVulpes
                 shown.Sort((a, b) => (sortAscending ? 1 : -1) * string.Compare(SortKey(a, sortColumn), SortKey(b, sortColumn), StringComparison.OrdinalIgnoreCase));
             pluginGrid.Rows.Clear();
             foreach (var p in shown) {
-                int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "");
+                int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "", "Plugin");
                 pluginGrid.Rows[r].Tag = p;
                 if (p.Id == selectedPluginId) pluginGrid.CurrentCell = pluginGrid.Rows[r].Cells[0];
             }
@@ -208,8 +208,8 @@ namespace SubVulpes
             // The band runs edge to edge under the tab bar and has a line below it, so that it reads as a part of the bar.
             var strip = new RuledPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 0), Tag = "subbar", Margin = new Padding(0) };
             var area = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 8, 16, 10) };
-            string[] names = { "My Plugins", "Workshop" };
-            Control[] subs = { PluginsPage(), CatalogPage() };
+            string[] names = { "My Plugins", "Workshop", "OverRosa" };
+            Control[] subs = { PluginsPage(), CatalogPage(), OverRosaPage() };
             for (int i = names.Length - 1; i >= 0; i--) {
                 var tab = new TabLabel(names[i]) { Selected = i == 0, Sub = true };
                 int index = i;
@@ -238,6 +238,7 @@ namespace SubVulpes
                 RenderCatalog();
                 if (!storeAsked) { var read = RefreshStore(); }
             }
+            if (k == 2) LoadOverRosa();
             for (int n = 0; n < pluginSubPages.Count; n++) {
                 pluginSubPages[n].Visible = n == k;
                 pluginSubTabs[n].Selected = n == k;
@@ -679,6 +680,10 @@ namespace SubVulpes
             pluginGrid.Columns[6].Width = 60;
             // The switch stands at the left of the row. The column keeps its index, so the code that reads it does not change.
             pluginGrid.Columns[6].DisplayIndex = 0;
+            // The category tells a plugin from a mod. The OverRosa page lists the mods.
+            pluginGrid.Columns.Add("k", "Category");
+            pluginGrid.Columns[7].FillWeight = 80;
+            pluginGrid.Columns[7].DisplayIndex = 1;
             foreach (DataGridViewColumn col in pluginGrid.Columns) col.SortMode = DataGridViewColumnSortMode.Programmatic;
             // The columns the user hid stay hidden. The setting holds the names of the hidden columns.
             string hidden = "," + settings.Get("plugin_hidden", "3,4,5") + ",";
