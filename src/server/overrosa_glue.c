@@ -204,7 +204,7 @@ static void policy_read(Policy *policy)
  * whether the client may join at all; the map rule only replaces the refusal of the map. The host
  * drops a join for HOLD, so the glue accepts the client and holds it in the game instead. */
 #define HOLD_MAX 16
-#define HOLD_MESSAGE_MS 1000u
+#define HOLD_MESSAGE_MS 700u
 #define HOLD_KICK_MS 10000u
 #define HOLD_JOIN_WAIT_MS 15000u
 
@@ -346,9 +346,10 @@ void overrosa_server_tick(void)
     for (i = g_hold_count - 1; i >= 0; i--) {
         Hold *hold = &g_hold[i];
         int player = hold->player;
+        int connection = -1;
 
         if (player < 0) {
-            int connection = hold_connection(hold, -1);
+            connection = hold_connection(hold, -1);
 
             if (connection < 0) {
                 if (now - hold->added_ms >= HOLD_JOIN_WAIT_MS)
@@ -366,10 +367,18 @@ void overrosa_server_tick(void)
             sv_log("OverRosa: the vanilla client %u.%u.%u.%u:%u joins a holding game.",
                    hold->ip >> 24, (hold->ip >> 16) & 0xff, (hold->ip >> 8) & 0xff, hold->ip & 0xff,
                    (unsigned)hold->port);
-        } else if (!sr_players[player].active || hold_connection(hold, player) < 0) {
-            hold_remove(i);
-            continue;
+        } else {
+            connection = hold_connection(hold, player);
+            if (!sr_players[player].active || connection < 0) {
+                hold_remove(i);
+                continue;
+            }
         }
+        /* A held client may stop sending input once its human link is gone, and then its event_ack
+         * stays behind. Move the ack to the newest event, so the chat message and the world keep
+         * arriving while the client waits. */
+        if (connection >= 0)
+            sr_connections[connection].event_ack = sr_numofevents;
         if (hold->messages == 0 ||
             now - hold->joined_ms >= (uint64_t)(unsigned)hold->messages * HOLD_MESSAGE_MS) {
             send_hold_text(player, hold->text);
