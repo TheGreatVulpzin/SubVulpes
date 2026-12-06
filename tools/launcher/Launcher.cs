@@ -1201,6 +1201,8 @@ namespace SubVulpes
                 if (File.Exists(logFile)) File.Delete(logFile);
                 server.Start();
                 runValues = CurrentRestartValues();
+                runOverRosa = ReadOverRosaOption("overrosa_compat");
+                runShowPlayers = ReadOverRosaOption("show_players");
                 UpdateRestartBadges();
                 server.BeginOutputReadLine();
                 server.BeginErrorReadLine();

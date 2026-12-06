@@ -24,15 +24,17 @@ The filter shows only Info, Warnings or Errors. The search box shows only the li
 
 # Settings
 ## Server Settings
-Select **Save** to write the changes to `config.txt`. **Revert changes** brings back the saved values. **Reset to defaults** sets the numbers back to their default values.
+Select **Save** to write the changes to `config.txt`, `user/overrosa.ini` and `overrosa/host.ini`. **Revert changes** brings back the saved values. **Reset to defaults** sets the numbers back to their default values.
 ## OverRosa
-**OverRosa compatibility** lets OverRosa clients load the mods of this server. The server reads it at the next start, and the Plugins tab becomes **Plugins & Mods**.
+**OverRosa compatibility** lets OverRosa clients load the mods of this server. It needs a restart, and the Plugins tab becomes **Plugins & Mods**.
 With it on, the page shows these settings:
-- **Show the Player List Publicly** shows the players to people who have not joined yet.
+- **Show the Player List Publicly** shows the players to people who have not joined yet. It needs a restart.
 - **Allow Vanilla Clients** lets a client without OverRosa join, when no mod changes the map. When it is off, **If Not Allowed** chooses between **Refuse** and **Holding Game**.
 - **Holding Game Text** is the chat message of the holding game. The game shows 63 characters in one line, so a longer text goes out as more lines. The default points to the OverRosa repository.
-- **Refusal Text** is the sentence that a refused client reads. The policy reloads while the server runs.
+- **Refusal Text** is the sentence that a refused client reads.
 - The line under the policy names the mods that change the map.
+
+Save writes the policy and the texts. They apply while the server runs.
 ## Requires restart
 The launcher saves the setting. The server uses it after the next start.
 ## Launcher Settings

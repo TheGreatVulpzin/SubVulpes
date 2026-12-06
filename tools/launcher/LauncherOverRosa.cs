@@ -38,14 +38,6 @@ namespace SubVulpes
             return new KeyFile(OverRosaOptionFile).Get(key, "0") == "1";
         }
 
-        void WriteOverRosaOption(string key, bool on)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(OverRosaOptionFile));
-            var option = new KeyFile(OverRosaOptionFile);
-            option.Set(key, on ? "1" : "0");
-            option.Save();
-        }
-
         // ------------------------------------------------------------ the mods
 
         // Reads the marks of overrosa/mods.ini and the folders of overrosa/mods. A folder that no line names keeps
