@@ -273,9 +273,9 @@ namespace SubVulpes
                 AddRow(t, "Round Time", "Minutes in Round mode.", roundBox, null);
                 AddRow(t, "Voice Chat", null, voiceBox, "Restart required");
                 Section(t, "OverRosa");
-                overRosaBox = new Switch { AccessibleName = "OverRosa compatibility" };
+                overRosaBox = new Switch { AccessibleName = "OverRosa Compatibility" };
                 overRosaBox.Changed += delegate { OverRosaChanged(); };
-                AddRow(t, "OverRosa compatibility", null, overRosaBox, null);
+                AddRow(t, "OverRosa Compatibility", null, overRosaBox, null);
                 // The rest of the section shows only when the mode is on.
                 overRosaExtra = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 4, Visible = false, Margin = new Padding(0) };
                 overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
@@ -288,7 +288,8 @@ namespace SubVulpes
                 holdingBox = new Switch { AccessibleName = "Holding Game" };
                 holdingBox.Changed += delegate { SaveOverRosaPolicy(); };
                 AddRow(overRosaExtra, "Holding Game", null, holdingBox, null);
-                holdingTextBox = Field(380);
+                holdingTextBox = new TextField(560, true);
+                holdingTextBox.Height = 76;
                 holdingTextBox.Box.MaxLength = 256;
                 holdingTextBox.Box.Leave += delegate { SaveOverRosaPolicy(); };
                 AddRow(overRosaExtra, "Holding Game Text", null, holdingTextBox, null);
@@ -296,12 +297,13 @@ namespace SubVulpes
                 plainClientBox = Combo(180, "Accept", "Refuse");
                 overRosaClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
                 plainClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
-                refusalBox = Field(380);
+                refusalBox = new TextField(560, true);
+                refusalBox.Height = 60;
                 refusalBox.Box.MaxLength = 128;
                 refusalBox.Box.Leave += delegate { SaveOverRosaPolicy(); };
                 AddRow(overRosaExtra, "OverRosa clients", null, overRosaClientBox, null);
                 AddRow(overRosaExtra, "Other clients", null, plainClientBox, null);
-                AddRow(overRosaExtra, "Refusal text", null, refusalBox, null);
+                AddRow(overRosaExtra, "Refusal Text", null, refusalBox, null);
                 overRosaMapNotice = L("", false, true);
                 overRosaMapNotice.Tag = "hint";
                 overRosaMapNotice.MaximumSize = new Size(600, 0);

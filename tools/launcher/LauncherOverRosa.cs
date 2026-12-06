@@ -216,9 +216,10 @@ namespace SubVulpes
         {
             ReadOverRosaMods();
             var maps = overRosaMods.Where(m => m.Enabled && m.Map).Select(m => m.Name).ToList();
-            return maps.Count == 0
-                ? "No mod brings map files."
-                : "A mod brings map files: " + string.Join(", ", maps.ToArray()) + ". A client without map support joins a holding game for 10 seconds.";
+            if (maps.Count == 0) return "No mod changes the map.";
+            if (maps.Count == 1) return "The map comes from the mod " + maps[0] + ".";
+            return "The map comes from the mods " + string.Join(", ", maps.Take(maps.Count - 1).ToArray()) +
+                   " and " + maps[maps.Count - 1] + ".";
         }
     }
 }
