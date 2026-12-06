@@ -64,11 +64,11 @@ Open: how the saved world of the server reacts to a different map. A different m
 
 ## Kinds
 
-| Kind | What it is |
-| --- | --- |
-| Plugin | Everything that changes the server. |
-| Mod | Everything that changes the client: models, maps, sounds, textures and the like. |
-| Bundle | A plugin and a mod together, as one item. |
+| Kind | What it is | In the Workshop |
+| --- | --- | --- |
+| Plugin | Everything that changes the server. | A folder with `plugin.ini`, a library and a `build.ps1`. Packed as `.svplugin`. |
+| Mod | Everything that changes the client: models, maps, sounds, textures and the like. | A folder with `mod.ini` and the data files in the slots. `tools/build_mod.ps1` packs it as `.svmod`. |
+| Bundle | A plugin and a mod together, as one item. | Reserved. The Action refuses a bundle folder with content. |
 
 ## Repository layout
 
@@ -76,7 +76,9 @@ Open: how the saved world of the server reacts to a different map. A different m
 SubVulpes-Workshop/
   official/plugins/<id>/     official/mods/<id>/     official/bundles/<id>/
   community/plugins/<id>/    community/mods/<id>/    community/bundles/<id>/
-  tools/                     the build script and the index generator
+  tools/                     the build scripts and the index generator
+  templates/mod/             a start for a mod
+  tests/                     tests of the build scripts
   .github/workflows/         the Action that builds and publishes
   .github/CODEOWNERS         only the owner and Murilo approve changes in official/
   CONTRIBUTING.md            how to add content by a pull request
@@ -90,9 +92,10 @@ The Action publishes the result to the branch `dist`. It replaces that branch at
 ```
 dist/
   index.json               the catalog
-  packages/<id>-<version>.svplugin
+  packages/<id>-<version>-native.svplugin   a plugin
+  packages/<id>-<version>.svmod             a mod
   thumbs/<id>-<n>.jpg      small pictures for the list
-  images/<id>-<n>.png      full pictures for the plugin page
+  images/<id>-<n>.png      full pictures for the item page
   icons/<id>.png
 ```
 
@@ -130,16 +133,18 @@ The Action reads `plugins/<id>/plugin.ini`, builds the package, computes the SHA
 | Field | Meaning |
 | --- | --- |
 | `format` | The number of this format. The launcher refuses a number that it does not know. |
-| `id`, `name`, `description`, `author`, `version` | As in `plugin.ini`. `author` may be empty. |
-| `kind` | `plugin`, `mod` or `bundle`. The launcher filters the Workshop tab by it. |
+| `id`, `name`, `description`, `author`, `version` | As in `plugin.ini` or `mod.ini`. `author` may be empty. |
+| `kind` | `plugin`, `mod` or `bundle`. The launcher filters the Workshop tab by it. The Workshop accepts plugins and mods; a bundle stays reserved. |
 | `source` | `Official` or `Community`. The Action sets it from the top folder. |
 | `license` | The license of the content. The CI refuses content without one. |
 | `runtime` | For a plugin only: `native`, `lua` or `wasm`. |
 | `capabilities` | For a plugin: the capabilities that it asks for. The launcher shows them as chips. |
-| `min_api` | The lowest API version that the content needs. The launcher hides content that the server or the client cannot use. |
-| `needs` | Ids of content that must be installed first. |
-| `package` | The file, its SHA-256 and its size. The launcher checks both after the download. |
-| `icon`, `thumbs`, `images` | Paths in `dist`. A thumbnail is small and light. An image loads only when the user opens the plugin page. |
+| `min_api` | The lowest API version that the content needs: the plugin API for a plugin, the OverRosa API for a mod. The launcher hides content that the server or the client cannot use. |
+| `needs` | For a plugin: ids of content that must be installed first. |
+| `requires` | For a mod: `id@version` of the mods that it needs, in the order of the offer. |
+| `map` | For a mod: `true` when it brings a map file (`data/city.sbc`, `data/building/*.sbb` or `data/block/*.sbl`). The server forces such a mod as required. |
+| `package` | The file, its SHA-256 and its size. A plugin is a `.svplugin`; a mod is a `.svmod` ([svmod.md](svmod.md)). The launcher checks both after the download. |
+| `icon`, `thumbs`, `images` | Paths in `dist`. A thumbnail is small and light. An image loads only when the user opens the item page. |
 
 ### The list of versions
 
@@ -184,6 +189,8 @@ The local `catalog.json` of today is the same list without the new fields. The l
 4. Install downloads the package and checks the size and the SHA-256. With the server stopped, it runs the installer script and writes the approval, because the hash matches the index. With the server running, it keeps the package as a pending install and tells the user that the plugin applies at the next start. The launcher runs the pending installs just before the next start. It never restarts the server.
 5. The Workshop tab marks a plugin that has a newer version than the installed one, and offers Update.
 6. The launcher reuses the update code that exists (`ReleaseUpdate`: the request, the download and the checksum).
+
+A mod from the Workshop shows in the list with the category Mod. The launcher does not install a mod yet: the owner unpacks the `.svmod` into `overrosa/mods` on the server. With OverRosa compatibility on, the installed mods join the Plugins & Mods table of the launcher, with the category, the reason that a mod is required and a switch that moves the folder between `overrosa/mods` and `overrosa/disabled`.
 
 ## Install tiers
 
