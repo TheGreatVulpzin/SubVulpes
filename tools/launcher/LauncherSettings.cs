@@ -33,11 +33,13 @@ namespace SubVulpes
         Switch previewsBox, debugModeBox, autoOfficialBox, voiceBox;
 
         // OverRosa settings, on the Server Settings page
-        Switch overRosaBox, publicPlayersBox, holdingBox;
-        Dropdown overRosaClientBox, plainClientBox;
+        Switch overRosaBox, publicPlayersBox, allowVanillaBox;
+        Dropdown overRosaClientBox, turnAwayBox;
         TextField refusalBox, holdingTextBox;
         TableLayoutPanel overRosaExtra;
         Label overRosaMapNotice;
+        int turnAwayRow = -1, holdingTextRow = -1;
+        float turnAwayHeight, holdingTextHeight;
         Dropdown themeBox, accentBox;
 
         // Advanced settings
@@ -285,24 +287,29 @@ namespace SubVulpes
                 publicPlayersBox = new Switch { AccessibleName = "Show the Player List Publicly" };
                 publicPlayersBox.Changed += delegate { if (!loading) WriteOverRosa("show_players", publicPlayersBox.On); };
                 AddRow(overRosaExtra, "Show the Player List Publicly", null, publicPlayersBox, null);
-                holdingBox = new Switch { AccessibleName = "Holding Game" };
-                holdingBox.Changed += delegate { SaveOverRosaPolicy(); };
-                AddRow(overRosaExtra, "Holding Game", null, holdingBox, null);
+                overRosaClientBox = Combo(180, "Accept", "Accept without mods", "Refuse");
+                overRosaClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
+                allowVanillaBox = new Switch { AccessibleName = "Allow Vanilla Clients" };
+                allowVanillaBox.Changed += delegate { UpdatePolicyRows(); SaveOverRosaPolicy(); };
+                turnAwayBox = Combo(180, "Refuse", "Holding Game");
+                turnAwayBox.SelectedIndex = 1;
+                turnAwayBox.SelectedIndexChanged += delegate { UpdatePolicyRows(); SaveOverRosaPolicy(); };
+                AddRow(overRosaExtra, "OverRosa Clients", null, overRosaClientBox, null);
+                AddRow(overRosaExtra, "Allow Vanilla Clients", null, allowVanillaBox, null);
+                turnAwayRow = overRosaExtra.RowCount;
+                AddRow(overRosaExtra, "Turn Away With", null, turnAwayBox, null);
+                turnAwayHeight = overRosaExtra.RowStyles[turnAwayRow].Height;
                 holdingTextBox = new TextField(560, true);
                 holdingTextBox.Height = 76;
                 holdingTextBox.Box.MaxLength = 256;
                 holdingTextBox.Box.Leave += delegate { SaveOverRosaPolicy(); };
+                holdingTextRow = overRosaExtra.RowCount;
                 AddRow(overRosaExtra, "Holding Game Text", null, holdingTextBox, null);
-                overRosaClientBox = Combo(180, "Accept", "Ignore (no mods)", "Refuse");
-                plainClientBox = Combo(180, "Accept", "Refuse");
-                overRosaClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
-                plainClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
+                holdingTextHeight = overRosaExtra.RowStyles[holdingTextRow].Height;
                 refusalBox = new TextField(560, true);
                 refusalBox.Height = 60;
                 refusalBox.Box.MaxLength = 128;
                 refusalBox.Box.Leave += delegate { SaveOverRosaPolicy(); };
-                AddRow(overRosaExtra, "OverRosa clients", null, overRosaClientBox, null);
-                AddRow(overRosaExtra, "Other clients", null, plainClientBox, null);
                 AddRow(overRosaExtra, "Refusal Text", null, refusalBox, null);
                 overRosaMapNotice = L("", false, true);
                 overRosaMapNotice.Tag = "hint";
@@ -366,8 +373,8 @@ namespace SubVulpes
                 Directory.CreateDirectory(Path.GetDirectoryName(OverRosaPolicyFile));
                 var policy = new KeyFile(OverRosaPolicyFile);
                 policy.Set("overrosa", overRosaClientBox.SelectedIndex == 1 ? "ignore" : overRosaClientBox.SelectedIndex == 2 ? "refuse" : "accept");
-                policy.Set("vanilla", plainClientBox.SelectedIndex == 1 ? "refuse" : "accept");
-                policy.Set("holding", holdingBox.On ? "1" : "0");
+                policy.Set("vanilla", allowVanillaBox.On ? "accept" : "refuse");
+                policy.Set("holding", turnAwayBox.SelectedIndex == 1 ? "1" : "0");
                 string holdingText = holdingTextBox.Text.Trim();
                 policy.Set("holding_text", holdingText.Length == 0 ? OverRosaDefaultHoldingText : holdingText);
                 string refusal = refusalBox.Text.Trim();
@@ -377,6 +384,21 @@ namespace SubVulpes
             } catch (Exception ex) {
                 message.Text = "Cannot write overrosa/host.ini: " + ex.Message;
             }
+        }
+
+        // The turn-away choice shows only when vanilla clients are not allowed. The holding text shows only
+        // with the holding game.
+        void UpdatePolicyRows()
+        {
+            if (overRosaExtra == null || turnAwayRow < 0 || holdingTextRow < 0) return;
+            bool allow = allowVanillaBox.On;
+            bool hold = turnAwayBox.SelectedIndex == 1;
+            bool showTurnAway = !allow, showText = !allow && hold;
+            overRosaExtra.RowStyles[turnAwayRow].Height = showTurnAway ? turnAwayHeight : 0;
+            overRosaExtra.RowStyles[holdingTextRow].Height = showText ? holdingTextHeight : 0;
+            turnAwayBox.Visible = showTurnAway;
+            holdingTextBox.Visible = showText;
+            overRosaExtra.PerformLayout();
         }
 
         readonly Dictionary<string, Badge> restartBadges = new Dictionary<string, Badge>();
@@ -490,12 +512,13 @@ namespace SubVulpes
             publicPlayersBox.On = ReadOverRosaOption("show_players");
             var policy = new KeyFile(OverRosaPolicyFile);
             overRosaClientBox.SelectedIndex = policy.Get("overrosa", "accept") == "ignore" ? 1 : policy.Get("overrosa", "accept") == "refuse" ? 2 : 0;
-            plainClientBox.SelectedIndex = policy.Get("vanilla", "accept") == "refuse" ? 1 : 0;
-            holdingBox.On = policy.Get("holding", "1") != "0";
+            allowVanillaBox.On = policy.Get("vanilla", "accept") != "refuse";
+            turnAwayBox.SelectedIndex = policy.Get("holding", "1") == "0" ? 0 : 1;
             holdingTextBox.Text = policy.Get("holding_text", OverRosaDefaultHoldingText);
             string refusal = policy.Get("refusal", "This server does not take this client.");
             refusalBox.Text = refusal.Length == 0 ? "This server does not take this client." : refusal;
             loading = false;
+            UpdatePolicyRows();
             ApplyOverRosaMode();
             SetDirty(false);
             UpdateRestartBadges();

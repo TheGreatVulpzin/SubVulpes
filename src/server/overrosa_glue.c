@@ -382,24 +382,30 @@ void overrosa_server_tick(void)
     }
 }
 
-/* The module asks this once for each client, with the lock held. */
+/* The module asks this once for each client, with the lock held. A vanilla client is allowed when the
+ * owner allows vanilla clients and no mod keeps it out with a map. A vanilla client that is not allowed
+ * goes to the holding game or is refused, as host.ini says. An OverRosa client without map support is
+ * refused, because the offer would name the map mod that it cannot load. */
 static HostDecision policy(void *user, const HostClient *client, char reason[HOST_REASON_SIZE])
 {
-    HostDecision decision = client->overrosa ? g_policy.overrosa : g_policy.vanilla;
-    int needs_maps = g_world_mods && (!client->overrosa || !client->can_load_maps);
+    int vanilla = !client->overrosa;
+    int cannot_load = g_world_mods && (!client->overrosa || !client->can_load_maps);
+    int allowed = vanilla && !cannot_load && g_policy.vanilla != HOST_REFUSE;
+    HostDecision decision;
     int held = 0;
 
     (void)user;
-    if (needs_maps) {
-        if (client->overrosa || g_policy.vanilla == HOST_REFUSE || !g_policy.holding) {
-            decision = HOST_REFUSE;
-        } else {
-            /* A vanilla client with no map support joins a short holding game instead of waiting
-             * on "Connecting..." forever. The host drops a HOLD join, so the policy accepts it. */
-            decision = HOST_ACCEPT;
-            held = 1;
-            hold_add(&client->address, GetTickCount64(), g_policy.holding_text);
-        }
+    if (allowed) {
+        decision = HOST_ACCEPT;
+    } else if (!vanilla) {
+        decision = cannot_load ? HOST_REFUSE : g_policy.overrosa;
+    } else if (g_policy.holding) {
+        /* The host drops a HOLD join, so the policy accepts the client and the game holds it. */
+        decision = HOST_ACCEPT;
+        held = 1;
+        hold_add(&client->address, GetTickCount64(), g_policy.holding_text);
+    } else {
+        decision = HOST_REFUSE;
     }
     sv_log("OverRosa: %s client %u.%u.%u.%u:%u -> %s", client->overrosa ? "OverRosa" : "vanilla",
            client->address.ip[0], client->address.ip[1], client->address.ip[2], client->address.ip[3],
@@ -407,7 +413,7 @@ static HostDecision policy(void *user, const HostClient *client, char reason[HOS
            held ? "hold"
                 : decision == HOST_ACCEPT ? "accept" : decision == HOST_IGNORE ? "ignore" : "refuse");
     snprintf(reason, HOST_REASON_SIZE, "%s",
-             needs_maps ? g_policy.holding_text : g_policy.refusal);
+             cannot_load || held ? g_policy.holding_text : g_policy.refusal);
     return decision;
 }
 
