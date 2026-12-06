@@ -27,6 +27,7 @@ namespace SubVulpes
         bool sortAscending = true;
         string selectedPluginId;
         OverRosaMod selectedMod;
+        FlatButton installModButton;
         readonly List<Control> pluginSubPages = new List<Control>();
         readonly Dictionary<string, Image> pluginIcons = new Dictionary<string, Image>();
         readonly List<TabLabel> pluginSubTabs = new List<TabLabel>();
@@ -677,10 +678,13 @@ namespace SubVulpes
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 6, 0, 0) };
             var refresh = new FlatButton("Refresh") { Margin = new Padding(0), Glyph = "refresh" };
             var install = new FlatButton("Install from File…") { Glyph = "download" };
+            installModButton = new FlatButton("Install Mod…") { Glyph = "download", Visible = overRosaMode };
             refresh.Click += async delegate { await RefreshPlugins(); };
             install.Click += async delegate { await InstallPlugin(); };
+            installModButton.Click += async delegate { await InstallMod(); };
             buttons.Controls.Add(refresh);
             buttons.Controls.Add(install);
+            buttons.Controls.Add(installModButton);
             pluginSearch = new SearchBox(260) { Location = new Point(0, 6), Height = 34 };
             pluginSearch.TextChanged += delegate { RebuildPlugins(); };
             bar.Controls.Add(buttons);

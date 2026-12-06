@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace SubVulpes
 {
@@ -125,6 +127,34 @@ namespace SubVulpes
             message.Text = mod.Name + " is " + (mod.Enabled ? "off" : "on") + " at the next start of the server.";
             ReadOverRosaMods();
             RebuildPlugins();
+        }
+
+        // Installs a .svmod into overrosa/mods with the server tool. The server must be stopped.
+        async Task InstallMod()
+        {
+            if (pluginBusy || updating) return;
+            if (server != null) { message.Text = "Stop the server before you install a mod."; return; }
+            string file;
+            using (var dialog = new OpenFileDialog { Filter = "OverRosa mod (*.svmod)|*.svmod", Title = "Install a mod" }) {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                file = dialog.FileName;
+            }
+            pluginBusy = true;
+            SetState(serverState);
+            try {
+                message.Text = "Unpacking the mod...";
+                string selectedFolder = folder;
+                await Task.Run(() => RunPluginTool(selectedFolder, "--mod-unpack " + QuoteProcessArgument(file), 60000));
+                if (selectedFolder != folder) return;
+                ReadOverRosaMods();
+                RebuildPlugins();
+                message.Text = "The mod is installed. Its switch in the list turns it on or off.";
+            } catch (Exception ex) {
+                message.Text = "Cannot install the mod: " + ex.Message;
+            } finally {
+                pluginBusy = false;
+                SetState(serverState);
+            }
         }
 
         // The key=value lines of overrosa/mods.ini. A missing file gives no line.

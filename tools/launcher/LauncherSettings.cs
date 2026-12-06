@@ -345,6 +345,7 @@ namespace SubVulpes
             if (tabLabels.ContainsKey("Plugins")) tabLabels["Plugins"].SetText(on ? "Plugins & Mods" : "Plugins");
             if (pluginSubTabs.Count > 0) pluginSubTabs[0].SetText(on ? "My Plugins & Mods" : "My Plugins");
             if (overRosaExtra != null) overRosaExtra.Visible = on;
+            if (installModButton != null) installModButton.Visible = on;
             if (overRosaMapNotice != null) overRosaMapNotice.Text = MapNotice();
             if (pluginGrid != null) RebuildPlugins();
         }

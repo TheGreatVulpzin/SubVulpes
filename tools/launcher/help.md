@@ -51,6 +51,7 @@ Turn on only plugins that you trust.
 Select a column title to sort. Right-click a title to choose the columns. Risk, Source and Author are hidden at first. The **Category** column says Plugin, Mod or Bundle. A plugin shows On, Off, Error or Approval Needed. A mod shows On, because the folder is loaded.
 ## Mods
 With OverRosa compatibility on, the table lists the mods of `overrosa/mods`. The **Required** column says why a player must have the mod: **Map** (the mod brings map files), **Owner** (a required= line of `overrosa/mods.ini`), **All** (require_all=1), **Manifest** (required=1 in its mod.ini) or **No**. A mod change needs a restart.
+**Install Mod…** unpacks a `.svmod` into `overrosa/mods`. The switch of a mod moves its folder to `overrosa/disabled` and back, so the owner can keep a mod and turn it off. Stop the server first.
 ## Right-click a plugin
 The menu turns the plugin on or off, opens the approval review, copies the id and uninstalls the plugin.
 ## Workshop
