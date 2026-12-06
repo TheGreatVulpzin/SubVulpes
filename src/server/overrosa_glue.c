@@ -107,7 +107,7 @@ static void policy_default(Policy *policy)
     policy->holding = 1;
     policy->connections = 0;
     policy->per_ip = 0;
-    snprintf(policy->refusal, sizeof policy->refusal, "This server does not take this client.");
+    snprintf(policy->refusal, sizeof policy->refusal, "This server is incompatible with your client.");
     snprintf(policy->holding_text, sizeof policy->holding_text, "%s", HOLD_TEXT_DEFAULT);
 }
 
@@ -374,11 +374,6 @@ void overrosa_server_tick(void)
                 continue;
             }
         }
-        /* A held client may stop sending input once its human link is gone, and then its event_ack
-         * stays behind. Move the ack to the newest event, so the chat message and the world keep
-         * arriving while the client waits. */
-        if (connection >= 0)
-            sr_connections[connection].event_ack = sr_numofevents;
         if (hold->messages == 0 ||
             now - hold->joined_ms >= (uint64_t)(unsigned)hold->messages * HOLD_MESSAGE_MS) {
             send_hold_text(player, hold->text);
@@ -817,7 +812,7 @@ void overrosa_server_prepare_world(void)
         }
     if (g_world_mods) {
         sr_world_key_hook = world_key;
-        sv_log("OverRosa: the map has its own world key, so a map change gives a new world.");
+        sv_log("[OverRosa] The map has its own world key, so a map change gives a new world.");
     }
     sv_log("OverRosa: %d mods are active in the game of the server.", count);
     host_scan_free(scan);
@@ -892,13 +887,13 @@ static void reload(void)
     scan_config(&config, motd);
     scan = host_scan(&config);
     if (scan == NULL) {
-        sv_log("OverRosa: the reload ran out of memory, the host keeps its settings.");
+        sv_log("[OverRosa] The reload has ran out of memory, settings kept.");
         return;
     }
     /* The mods do not change while the server runs: a mod that changed needs a restart. */
     if (catalog_signature(host_scan_catalog(scan)) != g_catalog_sig) {
         host_scan_free(scan);
-        sv_log("OverRosa: a mod changed; the host keeps its mods until a restart.");
+        sv_log("[OverRosa] A mod has been changed. Waiting restart to reapply it.");
         return;
     }
     lock_module(NULL);
@@ -1001,7 +996,7 @@ int overrosa_server_start(uint16_t port)
     if (g_host != NULL)
         return 1;
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        sv_log("OverRosa: no folder " MODS_FOLDER ", the host is off.");
+        sv_log("[OverRosa] No folder " MODS_FOLDER ", the host is off.");
         return 0;
     }
     memset(&g_config, 0, sizeof g_config);
@@ -1033,7 +1028,7 @@ int overrosa_server_start(uint16_t port)
     g_config.motd = NULL;
     g_config.icon_path = NULL;
     if (g_host == NULL) {
-        sv_log("OverRosa: cannot start the host module.");
+        sv_log("[OverRosa] Cannot start the host module.");
         return 0;
     }
     catalog = host_catalog(g_host);
@@ -1070,7 +1065,7 @@ int overrosa_server_start(uint16_t port)
         host_net_pool_limits(g_pool, g_policy.connections, g_policy.per_ip);
     g_thread = g_pool != NULL ? CreateThread(NULL, 0, http_thread, NULL, 0, NULL) : NULL;
     if (g_thread == NULL) {
-        sv_log("OverRosa: cannot start the HTTP thread, the host is off.");
+        sv_log("[OverRosa] Cannot start the HTTP thread.");
         if (g_pool != NULL)
             host_net_pool_close(g_pool, 0);
         g_pool = NULL;
@@ -1083,7 +1078,7 @@ int overrosa_server_start(uint16_t port)
     sr_packet_filter = filter;
     g_watcher = CreateThread(NULL, 0, watch_thread, NULL, 0, NULL);
     if (g_watcher == NULL)
-        sv_log("OverRosa: cannot start the folder watcher, the mods are read at start only.");
+        sv_log("[OverRosa] Cannot start the folder watcher.");
     sv_log("OverRosa: the host runs on port %u (UDP and TCP).", (unsigned)port);
     return 1;
 }

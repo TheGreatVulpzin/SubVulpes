@@ -134,9 +134,10 @@ def entries():
 
 
 def fingerprint():
+    """A hash of the id, the file and the text of each entry. A code change does not break it."""
     digest = hashlib.sha256()
-    for name in list(AUTO_FILES) + list(CURATED):
-        digest.update((ROOT / name).read_bytes())
+    for entry_id, name, value in entries():
+        digest.update((entry_id + '\t' + name + '\t' + value + '\n').encode('utf-8'))
     return digest.hexdigest()
 
 
@@ -161,12 +162,12 @@ def collect(target):
     print(f'{target} written')
 
 
-def apply(path):
+def apply(path, force=False):
     content = Path(path).read_text(encoding='utf-8')
     match = re.search(r'^# fingerprint: ([0-9a-f]{64})$', content, re.MULTILINE)
     if match is None:
         raise SystemExit('the file has no fingerprint; collect it again')
-    if match.group(1) != fingerprint():
+    if match.group(1) != fingerprint() and not force:
         raise SystemExit('the sources changed since the collect; collect the texts again')
     current = {entry_id: (name, value) for entry_id, name, value in entries()}
     changed = {}
@@ -204,14 +205,16 @@ def apply(path):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ('collect', 'apply'):
+    force = '--force' in sys.argv
+    args = [item for item in sys.argv[1:] if item != '--force']
+    if not args or args[0] not in ('collect', 'apply'):
         raise SystemExit(__doc__)
-    if sys.argv[1] == 'collect':
-        collect(Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_OUT)
+    if args[0] == 'collect':
+        collect(Path(args[1]) if len(args) > 1 else DEFAULT_OUT)
     else:
-        if len(sys.argv) < 3:
+        if len(args) < 2:
             raise SystemExit('give the edited file: apply <file>')
-        apply(sys.argv[2])
+        apply(args[1], force)
 
 
 if __name__ == '__main__':

@@ -193,12 +193,11 @@ game (`overrosa_server_tick` in `src/server/overrosa_glue.c`, one call each tick
    the held player, so it does not move, hit anything or trade. It sends normal input, which the game
    needs to start the state packets after the new game packet.
 3. The glue writes the holding text on the client about every 0.7 seconds, as chat lines of at most 63
-   characters. The text repeats until the kick, so it stays in the chat. The glue also moves the event
-   ack of the held connection to the newest event each tick: a held client may stop sending input after
-   its human link is gone, and then the chat and the world would stop. The default text points to the
+   characters. The text repeats until the kick, so it stays in the chat. The default text points to the
    OverRosa repository: "Your client is incompatible with this server. Please download the OverRosa
    client at https://github.com/TheGreatVulpzin/OverRosa". The owner changes it with `holding_text` in
-   `host.ini` or in the launcher.
+   `host.ini` or in the launcher. The glue does not move the event ack of the client: the client needs
+   the events of the join to end its "Synchronizing..." screen.
 4. After 30 seconds the glue drops the connection (the old `idle_ticks` path). It does not block the
    address, so the player can install OverRosa and join again.
 
