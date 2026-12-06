@@ -205,7 +205,7 @@ static void policy_read(Policy *policy)
  * drops a join for HOLD, so the glue accepts the client and holds it in the game instead. */
 #define HOLD_MAX 16
 #define HOLD_MESSAGE_MS 700u
-#define HOLD_KICK_MS 10000u
+#define HOLD_KICK_MS 30000u
 #define HOLD_JOIN_WAIT_MS 15000u
 
 typedef struct Hold {

@@ -64,7 +64,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Done for `.svmod`: the format ([svmod.md](svmod.md)), the reader with the hostile rules and the hashes, `--mod-unpack`, and a Python test. |
 | 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1), the player list and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The key of the query reply mixes the world hash, so a map change gives a new world. |
-| 6 | Design for the holding game. Code only if small and safe. | Done for vanilla clients: the join goes through, the glue removes the human link, sends a chat message each second and drops the connection after 10 s. An OverRosa client without map support keeps the refusal. |
+| 6 | Design for the holding game. Code only if small and safe. | Done for vanilla clients: the join goes through, the glue removes the human link, sends a chat message every 0.7 s and drops the connection after 30 s. An OverRosa client without map support keeps the refusal. |
 | 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Done: the switch "OverRosa Compatibility" (with the Restart required badge), "Allow Vanilla Clients" with the choice "If Not Allowed" (Refuse or Holding Game), the text fields and the **Map** choice in the Game section live in Server Settings, and the page Save writes `user/overrosa.ini` and `overrosa/host.ini`. The Map choice enables the chosen map mod and moves the other map mods to `overrosa/disabled`. With the mode on, the Plugins tab becomes Plugins & Mods and the table lists the mods of `overrosa/mods` with a Category column and a Required column (Map, Owner, All, Manifest or No). "Install Mod…" unpacks a `.svmod`, and the switch of a mod moves its folder between `overrosa/mods` and `overrosa/disabled`. |
 | 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Done: the builder reads the `mods/` folders, checks `mod.ini` (id, name, version, min_api, license) and the data-only rule, packs `packages/<id>-<version>.svmod` with `tools/build_mod.ps1`, and writes `kind=mod`, `min_api`, `requires`, `map` and the package. `templates/mod/` starts a mod. |
 | 9 | Docs: `plugin-store.md`, Workshop README. | Done: the index fields of a mod, the kinds, the layout, the mods section and the template. |
@@ -199,12 +199,12 @@ game (`overrosa_server_tick` in `src/server/overrosa_glue.c`, one call each tick
    OverRosa repository: "Your client is incompatible with this server. Please download the OverRosa
    client at https://github.com/TheGreatVulpzin/OverRosa". The owner changes it with `holding_text` in
    `host.ini` or in the launcher.
-4. After 10 seconds the glue drops the connection (the old `idle_ticks` path). It does not block the
+4. After 30 seconds the glue drops the connection (the old `idle_ticks` path). It does not block the
    address, so the player can install OverRosa and join again.
 
 Limits:
 - The client's default map and the server's mod map differ. The objects sit at odd places.
-- The held player stays in the player table for 10 seconds, with an account.
+- The held player stays in the player table for 30 seconds, with an account.
 - A client that cannot load the map must not crash on the world. The original game client was not
   tested yet. A synthetic vanilla client (46-byte joins, zero inputs, real event acks) proved the
   policy hold, the join, the state packets, the message text and the kick.
