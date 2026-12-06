@@ -18,6 +18,10 @@ int overrosa_enabled(void);
 /* Make the game read the map of the mods. Call it once, before the game loads its map. */
 void overrosa_server_prepare_world(void);
 
+/* One call each game tick: run the holding game of a client that cannot load the map. It does
+ * nothing when the host is off or no client is held. */
+void overrosa_server_tick(void);
+
 /* Start the host on the game port. Return 1 when the host runs, and 0 when there is no
  * overrosa/mods folder or the host cannot start (the server then runs as before). */
 int overrosa_server_start(uint16_t port);

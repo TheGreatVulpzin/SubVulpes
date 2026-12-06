@@ -100,6 +100,7 @@ static void tick(void)
     }
     servercycle();
     serverrecv();
+    overrosa_server_tick();
     /* The overrides of the plugins, then the input locks, over what the clients and the default AI gave. */
     sv_input_apply();
     sv_voice_tick();

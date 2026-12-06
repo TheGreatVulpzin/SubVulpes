@@ -20,6 +20,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 
+#include "events.h"
 #include "host.h"
 #include "host_net.h"
 #include "overrosa_glue.h"
@@ -177,21 +178,186 @@ static void policy_read(Policy *policy)
     }
 }
 
+/* The holding game: a client that cannot load the map joins the game for a few seconds, sees a
+ * world, gets a chat message each second and leaves. The owner policy of host.ini still decides
+ * whether the client may join at all; the map rule only replaces the refusal of the map. The host
+ * drops a join for HOLD, so the glue accepts the client and holds it in the game instead. */
+#define HOLD_MAX 16
+#define HOLD_MESSAGE_MS 1000u
+#define HOLD_KICK_MS 10000u
+#define HOLD_JOIN_WAIT_MS 15000u
+#define HOLD_TEXT "This server has its own map. Join with the OverRosa client."
+
+typedef struct Hold {
+    uint32_t ip;
+    uint16_t port;
+    uint64_t added_ms;
+    uint64_t joined_ms;
+    int player;
+    int messages;
+} Hold;
+
+static Hold g_hold[HOLD_MAX];
+static int g_hold_count;
+
+/* The address as the game stores it: the bytes of the packet in host order. */
+static uint32_t address_ip(const HostAddress *address)
+{
+    uint32_t ip = 0;
+
+    memcpy(&ip, address->ip, 4);
+    return _byteswap_ulong(ip);
+}
+
+static Hold *hold_find(uint32_t ip, uint16_t port)
+{
+    int i;
+
+    for (i = 0; i < g_hold_count; i++)
+        if (g_hold[i].ip == ip && g_hold[i].port == port)
+            return &g_hold[i];
+    return NULL;
+}
+
+static void hold_add(const HostAddress *address, uint64_t now)
+{
+    Hold *hold = hold_find(address_ip(address), address->port);
+    int i;
+
+    if (hold == NULL) {
+        if (g_hold_count < HOLD_MAX) {
+            hold = &g_hold[g_hold_count++];
+        } else {
+            /* The table is full: reuse the oldest entry, which is the closest to its end. */
+            hold = &g_hold[0];
+            for (i = 1; i < g_hold_count; i++)
+                if (g_hold[i].added_ms < hold->added_ms)
+                    hold = &g_hold[i];
+        }
+    }
+    memset(hold, 0, sizeof *hold);
+    hold->ip = address_ip(address);
+    hold->port = address->port;
+    hold->added_ms = now;
+    hold->player = -1;
+}
+
+static void hold_remove(int index)
+{
+    g_hold[index] = g_hold[--g_hold_count];
+}
+
+/* The connection of a held address, or -1. */
+static int hold_connection(const Hold *hold, int player)
+{
+    int i;
+
+    for (i = 0; i < sr_numofconnections; i++) {
+        const Connection *c = &sr_connections[i];
+
+        if (c->ip == hold->ip && (uint16_t)c->port == hold->port && c->player_id >= 0 &&
+            (player < 0 || c->player_id == player))
+            return i;
+    }
+    return -1;
+}
+
+/* A held player keeps no human: it cannot move, hit anything or trade. */
+static void hold_unlink_human(int player)
+{
+    Player *p = &sr_players[player];
+
+    if (p->human_id >= 0 && p->human_id < SR_MAX_HUMAN && sr_humans[p->human_id].player_id == player) {
+        sr_humans[p->human_id].player_id = -1;
+        p->human_id = -1;
+        createevent_updateplayer(player);
+    }
+}
+
+/* The held client leaves. Only this connection drops; the address stays free for a new join. */
+static void hold_kick(const Hold *hold, int player)
+{
+    int i = hold_connection(hold, player);
+
+    if (i >= 0)
+        sr_connections[i].idle_ticks = 0x4b0;
+    sv_log("OverRosa: the holding game kicks %s.", sr_players[player].name);
+}
+
+/* One call each tick: find the player of a held address, send the message and kick at the end. */
+void overrosa_server_tick(void)
+{
+    uint64_t now;
+    int i;
+
+    if (g_host == NULL || g_hold_count == 0)
+        return;
+    now = GetTickCount64();
+    for (i = g_hold_count - 1; i >= 0; i--) {
+        Hold *hold = &g_hold[i];
+        int player = hold->player;
+
+        if (player < 0) {
+            int connection = hold_connection(hold, -1);
+
+            if (connection < 0) {
+                if (now - hold->added_ms >= HOLD_JOIN_WAIT_MS)
+                    hold_remove(i);
+                continue;
+            }
+            player = sr_connections[connection].player_id;
+            if (!sr_players[player].active) {
+                hold_remove(i);
+                continue;
+            }
+            hold->player = player;
+            hold->joined_ms = now;
+            hold_unlink_human(player);
+            sv_log("OverRosa: the vanilla client %u.%u.%u.%u:%u joins a holding game.",
+                   hold->ip >> 24, (hold->ip >> 16) & 0xff, (hold->ip >> 8) & 0xff, hold->ip & 0xff,
+                   (unsigned)hold->port);
+        } else if (!sr_players[player].active || hold_connection(hold, player) < 0) {
+            hold_remove(i);
+            continue;
+        }
+        if (hold->messages == 0 ||
+            now - hold->joined_ms >= (uint64_t)(unsigned)hold->messages * HOLD_MESSAGE_MS) {
+            createevent_message_to(0, HOLD_TEXT, player);
+            hold->messages++;
+        }
+        if (now - hold->joined_ms >= HOLD_KICK_MS) {
+            hold_kick(hold, player);
+            hold_remove(i);
+        }
+    }
+}
+
 /* The module asks this once for each client, with the lock held. */
 static HostDecision policy(void *user, const HostClient *client, char reason[HOST_REASON_SIZE])
 {
     HostDecision decision = client->overrosa ? g_policy.overrosa : g_policy.vanilla;
     int needs_maps = g_world_mods && (!client->overrosa || !client->can_load_maps);
+    int held = 0;
 
     (void)user;
-    if (needs_maps)
-        decision = HOST_REFUSE;
+    if (needs_maps) {
+        if (client->overrosa || g_policy.vanilla == HOST_REFUSE) {
+            decision = HOST_REFUSE;
+        } else {
+            /* A vanilla client with no map support joins a short holding game instead of waiting
+             * on "Connecting..." forever. The host drops a HOLD join, so the policy accepts it. */
+            decision = HOST_ACCEPT;
+            held = 1;
+            hold_add(&client->address, GetTickCount64());
+        }
+    }
     sv_log("OverRosa: %s client %u.%u.%u.%u:%u -> %s", client->overrosa ? "OverRosa" : "vanilla",
            client->address.ip[0], client->address.ip[1], client->address.ip[2], client->address.ip[3],
            (unsigned)client->address.port,
-           decision == HOST_ACCEPT ? "accept" : decision == HOST_IGNORE ? "ignore" : "refuse");
+           held ? "hold"
+                : decision == HOST_ACCEPT ? "accept" : decision == HOST_IGNORE ? "ignore" : "refuse");
     snprintf(reason, HOST_REASON_SIZE, "%s",
-             needs_maps ? "This server has its own map. Join with the OverRosa client." : g_policy.refusal);
+             needs_maps ? HOLD_TEXT : g_policy.refusal);
     return decision;
 }
 
@@ -864,6 +1030,7 @@ void overrosa_server_stop(void)
     if (g_host == NULL)
         return;
     sr_packet_filter = NULL;
+    g_hold_count = 0;
     InterlockedExchange(&g_stop, 1);
     if (g_watcher != NULL) {
         WaitForSingleObject(g_watcher, 10000);
@@ -902,6 +1069,10 @@ int overrosa_enabled(void)
 }
 
 void overrosa_server_prepare_world(void)
+{
+}
+
+void overrosa_server_tick(void)
 {
 }
 

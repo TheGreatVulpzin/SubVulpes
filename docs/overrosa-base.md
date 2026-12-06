@@ -5,7 +5,8 @@ OverRosa is a client that loads content from the server. Its host library runs i
 Status on 2026-12-05: steps 1, 2, 3 and 5 are done, and the world hash is in the key of the saved world.
 Step 4 is done for the core: the vendored host, the option, the glue, the packet filter, the policy, the mod list
 marks and the consent motd, icon and detail lines work. The address override (request 1), the player list (off by
-default) and the launcher are open. Step 6 has a design; steps 7 to 9 are not started. See the table "Steps".
+default) and the launcher are open. Step 6 is done for vanilla clients; steps 7 to 9 are not started. See the
+table "Steps".
 
 ## The option
 
@@ -63,7 +64,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Done for `.svmod`: the format ([svmod.md](svmod.md)), the reader with the hostile rules and the hashes, `--mod-unpack`, and a Python test. |
 | 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1), the player list and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The key of the query reply mixes the world hash, so a map change gives a new world. |
-| 6 | Design for the holding game. Code only if small and safe. | Design done: accept and hold, a frozen view, a chat message and a kick after 10 s. The code is open. |
+| 6 | Design for the holding game. Code only if small and safe. | Done for vanilla clients: the join goes through, the glue removes the human link, sends a chat message each second and drops the connection after 10 s. An OverRosa client without map support keeps the refusal. |
 | 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Not started |
 | 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Not started |
 | 9 | Docs: `plugin-store.md`, Workshop README. | Not started |
@@ -154,32 +155,32 @@ With the option off, only the plugin part runs and the plugin gets `SV_UNAVAILAB
 
 A mod has no code. The adapter refuses `scripts/`, executables and archives inside the mod.
 
-## Step 6: holding game (design)
+## Step 6: holding game
 
-A client that cannot play the map (vanilla, or no map support) should see a game and a message, not
-"Connecting..." forever.
+A client that cannot play the map (vanilla, or no map support) sees a game and a message, not
+"Connecting..." forever. The owner's idea: the server tricks the client into showing a map, sends a
+chat message, and kicks the client after a few seconds.
 
-The owner's idea: the server tricks the client into showing a map (a frozen world, nothing happens),
-sends a chat message, and kicks the client after a few seconds.
+The host drops the join of a `HOST_HOLD` decision, so the glue accepts the client and holds it in the
+game (`overrosa_server_tick` in `src/server/overrosa_glue.c`, one call each tick):
 
-1. The host accepts the client and marks it as held (the `HOST_HOLD` decision). The client joins the
-   game, so it receives a world, but the server does not simulate it.
-2. The client shows the world it can load. A vanilla client shows its own default map, from its files.
-   The server's objects come from the mod map, so they may sit at odd places. The view is frozen.
-3. The server writes a chat message on the client every second ("This server has its own map. Join with
-   the OverRosa client.").
-4. After 10 seconds, the server kicks the client.
+1. A vanilla client that the owner does not refuse joins the game (`HOST_ACCEPT` in the policy) and
+   the glue marks its address as held. An OverRosa client without map support keeps the refusal,
+   because the offer would name the map mod that it cannot load.
+2. The client joins, so it receives the world from its own files. The glue removes the human link of
+   the held player, so it does not move, hit anything or trade. It sends normal input, which the game
+   needs to start the state packets after the new game packet.
+3. The glue writes a private chat message on the client each second: "This server has its own map.
+   Join with the OverRosa client."
+4. After 10 seconds the glue drops the connection (the old `idle_ticks` path). It does not block the
+   address, so the player can install OverRosa and join again.
 
-Risks:
-- The client's default map and the server's mod map differ. The objects are misplaced. The view is
-  frozen, so it only has to look plausible for a few seconds.
-- A client that cannot load the map must not crash on the world. Test with the original client.
-- The held client must not affect the simulation: no input, no collision, no economy.
-
-The plan allows code only if it is small and safe. The smallest version: a held flag on the player, the
-simulation skips it, the chat timer and the kick. It needs a test with the original client.
-
-If the frozen view is not safe, the fallback is the current `REFUSE`: the player sees "Connecting...".
+Limits:
+- The client's default map and the server's mod map differ. The objects sit at odd places.
+- The held player stays in the player table for 10 seconds, with an account.
+- A client that cannot load the map must not crash on the world. The original game client was not
+  tested yet. A synthetic vanilla client (46-byte joins, zero inputs, real event acks) proved the
+  policy hold, the join, the state packets, the message text and the kick.
 
 ## Done and open
 
@@ -187,9 +188,9 @@ If the frozen view is not safe, the fallback is the current `REFUSE`: the player
 | --- | --- |
 | The plan, the option and the vendored host with its pin and CI check (steps 1 and 4). | The address override (request 1), the player list and the launcher (steps 4 and 7). |
 | `kind=mod`, `min_api`, `requires` and `--mod-validate-folder` (step 2). | The code of the plugin API for mod content. It waits for S2 and S3 of OverRosa. |
-| The `.svmod` reader, `--mod-unpack` and its test (step 3). | The holding game (step 6). |
-| The glue, the mod list marks, the consent fields, the map loading and the world key (steps 4 and 5). | The Workshop side (step 8) and its docs (step 9). |
-| | A test with a real OverRosa client. Nothing was run against one yet. |
+| The `.svmod` reader, `--mod-unpack` and its test (step 3). | The Workshop side (step 8) and its docs (step 9). |
+| The glue, the mod list marks, the consent fields, the map loading and the world key (steps 4 and 5). | A test with the original client and with a real OverRosa client. Nothing ran against them yet. |
+| The holding game for vanilla clients (step 6). | |
 
 ## Requests for OverRosa
 
