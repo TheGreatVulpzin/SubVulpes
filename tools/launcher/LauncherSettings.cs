@@ -36,10 +36,10 @@ namespace SubVulpes
         Switch overRosaBox, publicPlayersBox, allowVanillaBox;
         Dropdown turnAwayBox;
         TextField refusalBox, holdingTextBox;
-        TableLayoutPanel overRosaExtra;
-        Label overRosaMapNotice;
-        int turnAwayRow = -1;
-        float turnAwayHeight;
+        TableLayoutPanel overRosaExtra, mapTable;
+        Dropdown mapBox;
+        int turnAwayRow = -1, mapRow = -1;
+        float turnAwayHeight, mapHeight;
         bool runOverRosa, runShowPlayers;
         Dropdown themeBox, accentBox;
 
@@ -272,6 +272,12 @@ namespace SubVulpes
                 AddRow(t, "Upload Limit", "Shared by all players, in bytes per second.", bytesBox, null);
                 Section(t, "Game");
                 AddRow(t, "Game Mode", null, modeBox, "Restart required");
+                mapBox = Combo(240);
+                mapBox.SelectedIndexChanged += delegate { if (!loading) SetDirty(true); };
+                mapTable = t;
+                mapRow = t.RowCount;
+                AddRow(t, "Map", null, mapBox, null);
+                mapHeight = t.RowStyles[mapRow].Height;
                 AddRow(t, "Max Players", null, playersBox, "Restart required");
                 AddRow(t, "Round Time", "Minutes in Round mode.", roundBox, null);
                 AddRow(t, "Voice Chat", null, voiceBox, "Restart required");
@@ -307,14 +313,6 @@ namespace SubVulpes
                 refusalBox.Box.MaxLength = 128;
                 refusalBox.TextChanged += delegate { if (!loading) SetDirty(true); };
                 AddRow(overRosaExtra, "Refusal Text", null, refusalBox, null);
-                overRosaMapNotice = L("", false, true);
-                overRosaMapNotice.Tag = "hint";
-                overRosaMapNotice.MaximumSize = new Size(600, 0);
-                overRosaMapNotice.Margin = new Padding(0, 4, 0, 8);
-                int noticeRow = overRosaExtra.RowCount++;
-                overRosaExtra.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                overRosaExtra.Controls.Add(overRosaMapNotice, 0, noticeRow);
-                overRosaExtra.SetColumnSpan(overRosaMapNotice, 4);
                 int extraRow = t.RowCount++;
                 t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 t.Controls.Add(overRosaExtra, 0, extraRow);
@@ -327,6 +325,7 @@ namespace SubVulpes
         void OverRosaChanged()
         {
             if (loading) return;
+            if (overRosaBox.On) LoadMapChoices();
             UpdateOverRosaRows();
             SetDirty(true);
             UpdateRestartBadges();
@@ -335,6 +334,11 @@ namespace SubVulpes
         void UpdateOverRosaRows()
         {
             if (overRosaExtra != null) overRosaExtra.Visible = overRosaBox.On;
+            if (mapTable != null && mapRow >= 0) {
+                mapTable.RowStyles[mapRow].Height = overRosaBox.On ? mapHeight : 0;
+                if (mapBox != null) mapBox.Visible = overRosaBox.On;
+                mapTable.PerformLayout();
+            }
             UpdatePolicyRows();
         }
 
@@ -345,8 +349,12 @@ namespace SubVulpes
             if (tabLabels.ContainsKey("Plugins")) tabLabels["Plugins"].SetText(on ? "Plugins & Mods" : "Plugins");
             if (pluginSubTabs.Count > 0) pluginSubTabs[0].SetText(on ? "My Plugins & Mods" : "My Plugins");
             if (overRosaExtra != null) overRosaExtra.Visible = on;
+            if (mapTable != null && mapRow >= 0) {
+                mapTable.RowStyles[mapRow].Height = on ? mapHeight : 0;
+                if (mapBox != null) mapBox.Visible = on;
+                mapTable.PerformLayout();
+            }
             if (installModButton != null) installModButton.Visible = on;
-            if (overRosaMapNotice != null) overRosaMapNotice.Text = MapNotice();
             if (pluginGrid != null) RebuildPlugins();
         }
 
@@ -457,6 +465,48 @@ namespace SubVulpes
             return Math.Max(box.Minimum, Math.Min(box.Maximum, Math.Round(v)));
         }
 
+        // The map choices: the map of the game, or one mod that brings map files.
+        internal sealed class MapChoice
+        {
+            public string Name = "";
+            public OverRosaMod Mod;
+            public override string ToString() { return Name; }
+        }
+
+        // The map list comes from the mods folder. The enabled map mod is the chosen one.
+        void LoadMapChoices()
+        {
+            if (mapBox == null) return;
+            bool wasLoading = loading;
+            loading = true;
+            ReadOverRosaMods();
+            mapBox.Items.Clear();
+            mapBox.Items.Add(new MapChoice { Name = "Default" });
+            foreach (var m in overRosaMods.Where(m => m.Map).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
+                mapBox.Items.Add(new MapChoice { Name = m.Name + (m.Enabled ? "" : " (off)"), Mod = m });
+            var active = overRosaMods.FirstOrDefault(m => m.Enabled && m.Map);
+            int index = 0;
+            if (active != null)
+                for (int i = 1; i < mapBox.Items.Count; i++)
+                    if (((MapChoice)mapBox.Items[i]).Mod.Folder == active.Folder) index = i;
+            mapBox.SelectedIndex = index;
+            loading = wasLoading;
+        }
+
+        // The chosen map is the enabled map mod; the other map mods move to overrosa/disabled.
+        void ApplyMapChoice()
+        {
+            if (mapBox == null || !overRosaBox.On) return;
+            var choice = mapBox.SelectedItem as MapChoice;
+            ReadOverRosaMods();
+            foreach (var m in overRosaMods.Where(m => m.Map).ToList()) {
+                bool want = choice != null && choice.Mod != null &&
+                            string.Equals(choice.Mod.Folder, m.Folder, StringComparison.OrdinalIgnoreCase);
+                if (want != m.Enabled) MoveModFolder(m, !want);
+            }
+            ReadOverRosaMods();
+        }
+
         void LoadSettings()
         {
             loading = true;
@@ -500,6 +550,7 @@ namespace SubVulpes
             holdingTextBox.Text = policy.Get("holding_text", OverRosaDefaultHoldingText);
             string refusal = policy.Get("refusal", "This server does not take this client.");
             refusalBox.Text = refusal.Length == 0 ? "This server does not take this client." : refusal;
+            LoadMapChoices();
             loading = false;
             UpdateOverRosaRows();
             ApplyOverRosaMode();
@@ -522,6 +573,7 @@ namespace SubVulpes
             File.WriteAllText(Path.Combine(folder, "readme.txt"), welcomeBox.Text, Encoding.Default);
             try {
                 SaveOverRosaFiles();
+                ApplyMapChoice();
                 overRosaMode = overRosaBox.On;
                 ApplyOverRosaMode();
             } catch (Exception ex) {

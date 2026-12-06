@@ -98,6 +98,23 @@ namespace SubVulpes
             }
         }
 
+        // Moves a mod folder between overrosa/mods and overrosa/disabled. A move is atomic.
+        bool MoveModFolder(OverRosaMod mod, bool toDisabled)
+        {
+            string source = Path.Combine(mod.Enabled ? OverRosaModsFolder : OverRosaOffFolder, mod.Folder);
+            string targetFolder = toDisabled ? OverRosaOffFolder : OverRosaModsFolder;
+            string target = Path.Combine(targetFolder, mod.Folder);
+            if (!Directory.Exists(source) || Directory.Exists(target)) return false;
+            try {
+                Directory.CreateDirectory(targetFolder);
+                Directory.Move(source, target);
+                return true;
+            } catch (Exception ex) {
+                message.Text = "Cannot move the mod: " + ex.Message;
+                return false;
+            }
+        }
+
         // Turns a mod on or off by moving its folder between overrosa/mods and overrosa/disabled. A move is
         // atomic, and the server reads the folder at the next start.
         void ToggleOverRosaMod(OverRosaMod mod)
@@ -201,17 +218,6 @@ namespace SubVulpes
             if (mod.Mark.Contains("(owner)")) return "Owner";
             if (mod.Mark.Contains("(mod)")) return "Manifest";
             return "No";
-        }
-
-        // One line for the Server Settings page: the map mods that the server loads, or none.
-        string MapNotice()
-        {
-            ReadOverRosaMods();
-            var maps = overRosaMods.Where(m => m.Enabled && m.Map).Select(m => m.Name).ToList();
-            if (maps.Count == 0) return "No mod changes the map.";
-            if (maps.Count == 1) return "The map comes from the mod " + maps[0] + ".";
-            return "The map comes from the mods " + string.Join(", ", maps.Take(maps.Count - 1).ToArray()) +
-                   " and " + maps[maps.Count - 1] + ".";
         }
     }
 }

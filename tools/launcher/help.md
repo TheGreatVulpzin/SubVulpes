@@ -25,6 +25,8 @@ The filter shows only Info, Warnings or Errors. The search box shows only the li
 # Settings
 ## Server Settings
 Select **Save** to write the changes to `config.txt`, `user/overrosa.ini` and `overrosa/host.ini`. **Revert changes** brings back the saved values. **Reset to defaults** sets the numbers back to their default values.
+## Map
+**Map** chooses the map of the mods or the map of the game. It lists the mods that bring map files. Save enables the chosen mod and moves the other map mods to `overrosa/disabled`; the map changes at the next start.
 ## OverRosa
 **OverRosa compatibility** lets OverRosa clients load the mods of this server. It needs a restart, and the Plugins tab becomes **Plugins & Mods**.
 With it on, the page shows these settings:
@@ -32,7 +34,6 @@ With it on, the page shows these settings:
 - **Allow Vanilla Clients** lets a client without OverRosa join, when no mod changes the map. When it is off, **If Not Allowed** chooses between **Refuse** and **Holding Game**.
 - **Holding Game Text** is the chat message of the holding game. The game shows 63 characters in one line, so a longer text goes out as more lines. The default points to the OverRosa repository.
 - **Refusal Text** is the sentence that a refused client reads.
-- The line under the policy names the mods that change the map.
 
 Save writes the policy and the texts. They apply while the server runs.
 ## Requires restart
