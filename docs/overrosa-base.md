@@ -152,7 +152,7 @@ The host takes these fields from the server. Each one is checked by the host, an
 | --- | --- | --- |
 | Message of the day (up to 256 characters) | `user/overrosa/motd.txt`, or a box in the launcher | Empty |
 | Server image (PNG, up to 256 KB) | `user/overrosa/icon.png` | None |
-| Detail lines (game mode, map) | Built from the game state and the map name | On |
+| Detail lines (server name) | Built from the game state | On |
 | Names of the players | The player table, read at each offer | **Off.** The consent screen shows them to people who have not joined yet. |
 | List of plugins | The active plugins (`hide_plugins`) | **Hidden.** It shows how the server is set up. |
 

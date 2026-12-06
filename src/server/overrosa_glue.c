@@ -69,7 +69,6 @@ static HostConfig g_config;
 static Policy g_policy;
 /* The lines of information on the consent screen. They stay valid for the life of the host. */
 static HostDetail g_details[2];
-static char g_mode_value[32];
 static int g_detail_count;
 /* The signature of the mods that the host offers. The mods do not change while the server runs. */
 static uint64_t g_catalog_sig;
@@ -491,14 +490,10 @@ static void details_build(void)
 {
     g_detail_count = 0;
     if (sr_serverinfo.name[0] != 0) {
-        g_details[g_detail_count].name = "server";
+        g_details[g_detail_count].name = "Server";
         g_details[g_detail_count].value = sr_serverinfo.name;
         g_detail_count++;
     }
-    snprintf(g_mode_value, sizeof g_mode_value, "mode %d", (int)sr_option.gametype);
-    g_details[g_detail_count].name = "mode";
-    g_details[g_detail_count].value = g_mode_value;
-    g_detail_count++;
 }
 
 /* Fill the names that the consent screen shows: the players in the game, not the bots. Off by default. */
