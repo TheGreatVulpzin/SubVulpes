@@ -35,7 +35,7 @@ namespace SubVulpes
         // OverRosa settings, on the Server Settings page
         Switch overRosaBox, publicPlayersBox, holdingBox;
         Dropdown overRosaClientBox, plainClientBox;
-        TextField refusalBox;
+        TextField refusalBox, holdingTextBox;
         TableLayoutPanel overRosaExtra;
         Label overRosaMapNotice;
         Dropdown themeBox, accentBox;
@@ -288,6 +288,10 @@ namespace SubVulpes
                 holdingBox = new Switch { AccessibleName = "Holding Game" };
                 holdingBox.Changed += delegate { SaveOverRosaPolicy(); };
                 AddRow(overRosaExtra, "Holding Game", null, holdingBox, null);
+                holdingTextBox = Field(380);
+                holdingTextBox.Box.MaxLength = 256;
+                holdingTextBox.Box.Leave += delegate { SaveOverRosaPolicy(); };
+                AddRow(overRosaExtra, "Holding Game Text", null, holdingTextBox, null);
                 overRosaClientBox = Combo(180, "Accept", "Ignore (no mods)", "Refuse");
                 plainClientBox = Combo(180, "Accept", "Refuse");
                 overRosaClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
@@ -362,6 +366,8 @@ namespace SubVulpes
                 policy.Set("overrosa", overRosaClientBox.SelectedIndex == 1 ? "ignore" : overRosaClientBox.SelectedIndex == 2 ? "refuse" : "accept");
                 policy.Set("vanilla", plainClientBox.SelectedIndex == 1 ? "refuse" : "accept");
                 policy.Set("holding", holdingBox.On ? "1" : "0");
+                string holdingText = holdingTextBox.Text.Trim();
+                policy.Set("holding_text", holdingText.Length == 0 ? OverRosaDefaultHoldingText : holdingText);
                 string refusal = refusalBox.Text.Trim();
                 policy.Set("refusal", refusal.Length == 0 ? "This server does not take this client." : refusal);
                 policy.Save();
@@ -484,6 +490,7 @@ namespace SubVulpes
             overRosaClientBox.SelectedIndex = policy.Get("overrosa", "accept") == "ignore" ? 1 : policy.Get("overrosa", "accept") == "refuse" ? 2 : 0;
             plainClientBox.SelectedIndex = policy.Get("vanilla", "accept") == "refuse" ? 1 : 0;
             holdingBox.On = policy.Get("holding", "1") != "0";
+            holdingTextBox.Text = policy.Get("holding_text", OverRosaDefaultHoldingText);
             string refusal = policy.Get("refusal", "This server does not take this client.");
             refusalBox.Text = refusal.Length == 0 ? "This server does not take this client." : refusal;
             loading = false;

@@ -122,6 +122,7 @@ reloads while the server runs. A missing file means accept every client.
 | `overrosa` | `accept`, `ignore` (no mods) or `refuse`: what a client with OverRosa gets. | `accept` |
 | `vanilla` | `accept` or `refuse`: what a client without OverRosa gets. | `accept` |
 | `holding` | `1`: a vanilla client that cannot load the map joins the holding game. `0`: the server refuses it silently. | `1` |
+| `holding_text` | The chat text of the holding game, at most 256 characters. The game shows 63 characters in one line, so the glue wraps the text at a space. | Your client is incompatible with this server. Please download the OverRosa client at https://github.com/TheGreatVulpzin/OverRosa |
 | `refusal` | The text of a refused client, at most 128 characters. | This server does not take this client. |
 | `connections`, `connections_per_ip` | The limits of the HTTP service. | The defaults of the host. |
 
@@ -186,8 +187,10 @@ game (`overrosa_server_tick` in `src/server/overrosa_glue.c`, one call each tick
 2. The client joins, so it receives the world from its own files. The glue removes the human link of
    the held player, so it does not move, hit anything or trade. It sends normal input, which the game
    needs to start the state packets after the new game packet.
-3. The glue writes a private chat message on the client each second: "This server has its own map.
-   Join with the OverRosa client."
+3. The glue writes the holding text on the client each second, as chat lines of at most 63 characters.
+   The default text points to the OverRosa repository: "Your client is incompatible with this server.
+   Please download the OverRosa client at https://github.com/TheGreatVulpzin/OverRosa". The owner
+   changes it with `holding_text` in `host.ini` or in the launcher.
 4. After 10 seconds the glue drops the connection (the old `idle_ticks` path). It does not block the
    address, so the player can install OverRosa and join again.
 

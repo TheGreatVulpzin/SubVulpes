@@ -30,6 +30,7 @@ Select **Save** to write the changes to `config.txt`. **Revert changes** brings 
 With it on, the page shows these settings:
 - **Show the Player List Publicly** shows the players to people who have not joined yet.
 - **Holding Game** shows a short game to a client that cannot load the map, with a chat message, and ends its connection after ten seconds. Turn it off to refuse that client instead.
+- **Holding Game Text** is that chat message. The game shows 63 characters in one line, so a longer text goes out as more lines. The default points to the OverRosa repository.
 - **OverRosa clients** and **Other clients** choose what the server does with each kind: accept, ignore (no mods) or refuse. **Refusal text** is the sentence that a refused client reads. The policy reloads while the server runs.
 - The line under the refusal text names the mods that bring map files.
 ## Requires restart

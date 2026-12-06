@@ -12,6 +12,10 @@ namespace SubVulpes
 {
     partial class LauncherForm
     {
+        // The default chat text of the holding game. It must match HOLD_TEXT_DEFAULT in src/server/overrosa_glue.c.
+        const string OverRosaDefaultHoldingText =
+            "Your client is incompatible with this server. Please download the OverRosa client at https://github.com/TheGreatVulpzin/OverRosa";
+
         internal sealed class OverRosaMod
         {
             public string Folder = "", Id = "", Name = "", Version = "", Mark = "", Address = "";

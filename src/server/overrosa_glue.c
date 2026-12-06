@@ -38,6 +38,10 @@
 #define MOTD_MAX 256
 #define POLICY_MAX 2048
 #define STOP_WAIT_MS 5000
+/* The holding game: the text and its limit. The game shows at most 63 characters in one chat line. */
+#define HOLD_TEXT_MAX 256
+#define HOLD_LINE_MAX 63
+#define HOLD_TEXT_DEFAULT "Your client is incompatible with this server. Please download the OverRosa client at https://github.com/TheGreatVulpzin/OverRosa"
 
 /* What the server does with a client. The file overrosa/host.ini sets it. */
 typedef struct Policy {
@@ -46,6 +50,8 @@ typedef struct Policy {
     char refusal[HOST_REASON_SIZE];
     /* 1: a vanilla client that cannot load the map joins the holding game. 0: the server refuses it. */
     int holding;
+    /* The chat text of the holding game. The glue wraps it into lines of at most 63 characters. */
+    char holding_text[HOLD_TEXT_MAX + 1];
     /* The limits of the HTTP connections (0 is the default of host_net.h). */
     int connections;
     int per_ip;
@@ -102,6 +108,7 @@ static void policy_default(Policy *policy)
     policy->connections = 0;
     policy->per_ip = 0;
     snprintf(policy->refusal, sizeof policy->refusal, "This server does not take this client.");
+    snprintf(policy->holding_text, sizeof policy->holding_text, "%s", HOLD_TEXT_DEFAULT);
 }
 
 /* Read host.ini. A line is key=value. The keys are "overrosa" (accept, ignore or refuse: what a client
@@ -168,6 +175,11 @@ static void policy_read(Policy *policy)
                 policy->holding = atoi(value);
             else
                 sv_log("OverRosa: " POLICY_FILE ": holding must be 0 or 1, kept the default");
+        } else if (word_is(key, "holding_text")) {
+            if (value[0] != 0 && strlen(value) < sizeof policy->holding_text && host_text_ok(value))
+                strcpy(policy->holding_text, value);
+            else
+                sv_log("OverRosa: " POLICY_FILE ": holding_text is empty, too long or not plain text, kept the default");
         } else if (word_is(key, "connections") || word_is(key, "connections_per_ip")) {
             int number = atoi(value);
             int *field = word_is(key, "connections") ? &policy->connections : &policy->per_ip;
@@ -195,7 +207,6 @@ static void policy_read(Policy *policy)
 #define HOLD_MESSAGE_MS 1000u
 #define HOLD_KICK_MS 10000u
 #define HOLD_JOIN_WAIT_MS 15000u
-#define HOLD_TEXT "This server has its own map. Join with the OverRosa client."
 
 typedef struct Hold {
     uint32_t ip;
@@ -204,6 +215,7 @@ typedef struct Hold {
     uint64_t joined_ms;
     int player;
     int messages;
+    char text[HOLD_TEXT_MAX + 1];
 } Hold;
 
 static Hold g_hold[HOLD_MAX];
@@ -228,7 +240,7 @@ static Hold *hold_find(uint32_t ip, uint16_t port)
     return NULL;
 }
 
-static void hold_add(const HostAddress *address, uint64_t now)
+static void hold_add(const HostAddress *address, uint64_t now, const char *text)
 {
     Hold *hold = hold_find(address_ip(address), address->port);
     int i;
@@ -249,6 +261,7 @@ static void hold_add(const HostAddress *address, uint64_t now)
     hold->port = address->port;
     hold->added_ms = now;
     hold->player = -1;
+    snprintf(hold->text, sizeof hold->text, "%s", text);
 }
 
 static void hold_remove(int index)
@@ -293,6 +306,34 @@ static void hold_kick(const Hold *hold, int player)
     sv_log("OverRosa: the holding game kicks %s.", sr_players[player].name);
 }
 
+/* Send a text as chat lines of at most 63 characters. The game cuts a longer text, so the glue wraps
+ * it at a space and keeps a link whole when it fits. */
+static void send_hold_text(int player, const char *text)
+{
+    while (*text != 0) {
+        char line[HOLD_LINE_MAX + 1];
+        size_t take, i;
+
+        while (*text == ' ')
+            text++;
+        if (*text == 0)
+            break;
+        take = strlen(text);
+        if (take > HOLD_LINE_MAX) {
+            take = HOLD_LINE_MAX;
+            for (i = HOLD_LINE_MAX; i > 0; i--)
+                if (text[i] == ' ') {
+                    take = i;
+                    break;
+                }
+        }
+        memcpy(line, text, take);
+        line[take] = 0;
+        createevent_message_to(0, line, player);
+        text += take;
+    }
+}
+
 /* One call each tick: find the player of a held address, send the message and kick at the end. */
 void overrosa_server_tick(void)
 {
@@ -331,7 +372,7 @@ void overrosa_server_tick(void)
         }
         if (hold->messages == 0 ||
             now - hold->joined_ms >= (uint64_t)(unsigned)hold->messages * HOLD_MESSAGE_MS) {
-            createevent_message_to(0, HOLD_TEXT, player);
+            send_hold_text(player, hold->text);
             hold->messages++;
         }
         if (now - hold->joined_ms >= HOLD_KICK_MS) {
@@ -357,7 +398,7 @@ static HostDecision policy(void *user, const HostClient *client, char reason[HOS
              * on "Connecting..." forever. The host drops a HOLD join, so the policy accepts it. */
             decision = HOST_ACCEPT;
             held = 1;
-            hold_add(&client->address, GetTickCount64());
+            hold_add(&client->address, GetTickCount64(), g_policy.holding_text);
         }
     }
     sv_log("OverRosa: %s client %u.%u.%u.%u:%u -> %s", client->overrosa ? "OverRosa" : "vanilla",
@@ -366,7 +407,7 @@ static HostDecision policy(void *user, const HostClient *client, char reason[HOS
            held ? "hold"
                 : decision == HOST_ACCEPT ? "accept" : decision == HOST_IGNORE ? "ignore" : "refuse");
     snprintf(reason, HOST_REASON_SIZE, "%s",
-             needs_maps ? HOLD_TEXT : g_policy.refusal);
+             needs_maps ? g_policy.holding_text : g_policy.refusal);
     return decision;
 }
 
