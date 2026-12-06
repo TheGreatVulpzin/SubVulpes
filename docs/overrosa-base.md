@@ -190,8 +190,10 @@ game (`overrosa_server_tick` in `src/server/overrosa_glue.c`, one call each tick
    refusal. `holding=0` turns the holding game off. An OverRosa client without map support keeps the
    refusal, because the offer would name the map mod that it cannot load.
 2. The client joins, so it receives the world from its own files. The glue removes the human link of
-   the held player, so it does not move, hit anything or trade. It sends normal input, which the game
-   needs to start the state packets after the new game packet.
+   the held player, so it does not move, hit anything or trade. The client sends normal input, which the
+   game needs to start the state packets after the new game packet. A vanilla client may wait for a
+   state packet before it sends input, so after the new game packet the glue moves the game id of the
+   held connection to the round: the state packets then start.
 3. The glue writes the holding text on the client about every 0.7 seconds, as chat lines of at most 63
    characters. The text repeats until the kick, so it stays in the chat. The default text points to the
    OverRosa repository: "Your client is incompatible with this server. Please download the OverRosa

@@ -340,7 +340,9 @@ void overrosa_server_tick(void)
     uint64_t now;
     int i;
 
-    if (g_host == NULL || g_hold_count == 0)
+    if (g_host == NULL)
+        return;
+    if (g_hold_count == 0)
         return;
     now = GetTickCount64();
     for (i = g_hold_count - 1; i >= 0; i--) {
@@ -374,6 +376,12 @@ void overrosa_server_tick(void)
                 continue;
             }
         }
+        /* The vanilla client may wait for a state packet before it sends its first input, while the
+         * server waits for that input to start the state packets. After the new game packet of the join
+         * tick, move the game id of the held connection to the round, so the state packets start. */
+        if (connection >= 0 && hold->joined_ms != 0 && hold->joined_ms != now &&
+            sr_connections[connection].game_id != sr_game.round_number)
+            sr_connections[connection].game_id = sr_game.round_number;
         if (hold->messages == 0 ||
             now - hold->joined_ms >= (uint64_t)(unsigned)hold->messages * HOLD_MESSAGE_MS) {
             send_hold_text(player, hold->text);
