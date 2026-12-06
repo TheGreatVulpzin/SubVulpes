@@ -29,8 +29,9 @@ Select **Save** to write the changes to `config.txt`. **Revert changes** brings 
 **OverRosa compatibility** lets OverRosa clients load the mods of this server. The server reads it at the next start, and the Plugins tab becomes **Plugins & Mods**.
 With it on, the page shows these settings:
 - **Show the Player List Publicly** shows the players to people who have not joined yet.
+- **Holding Game** shows a short game to a client that cannot load the map, with a chat message, and ends its connection after ten seconds. Turn it off to refuse that client instead.
 - **OverRosa clients** and **Other clients** choose what the server does with each kind: accept, ignore (no mods) or refuse. **Refusal text** is the sentence that a refused client reads. The policy reloads while the server runs.
-- The line under the refusal text names the mods that bring map files. A client without map support joins a holding game for ten seconds.
+- The line under the refusal text names the mods that bring map files.
 ## Requires restart
 The launcher saves the setting. The server uses it after the next start.
 ## Launcher Settings

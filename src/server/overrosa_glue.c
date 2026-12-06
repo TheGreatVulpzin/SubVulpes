@@ -44,6 +44,8 @@ typedef struct Policy {
     HostDecision overrosa;
     HostDecision vanilla;
     char refusal[HOST_REASON_SIZE];
+    /* 1: a vanilla client that cannot load the map joins the holding game. 0: the server refuses it. */
+    int holding;
     /* The limits of the HTTP connections (0 is the default of host_net.h). */
     int connections;
     int per_ip;
@@ -96,6 +98,7 @@ static void policy_default(Policy *policy)
 {
     policy->overrosa = HOST_ACCEPT;
     policy->vanilla = HOST_ACCEPT;
+    policy->holding = 1;
     policy->connections = 0;
     policy->per_ip = 0;
     snprintf(policy->refusal, sizeof policy->refusal, "This server does not take this client.");
@@ -103,8 +106,9 @@ static void policy_default(Policy *policy)
 
 /* Read host.ini. A line is key=value. The keys are "overrosa" (accept, ignore or refuse: what a client
  * with OverRosa gets), "vanilla" (accept or refuse: what a client without OverRosa gets), "refusal" (the
- * text that a refused client sees), "connections" and "connections_per_ip". A line that the reader does
- * not know is left out with a line in the log. A missing file means the default: accept every client. */
+ * text that a refused client sees), "holding" (1: the holding game of a client without map support, 0:
+ * refuse it), "connections" and "connections_per_ip". A line that the reader does not know is left out
+ * with a line in the log. A missing file means the default: accept every client and hold it. */
 static void policy_read(Policy *policy)
 {
     char text[POLICY_MAX + 1], *line, *next;
@@ -159,6 +163,11 @@ static void policy_read(Policy *policy)
                 policy->vanilla = HOST_REFUSE;
             else
                 sv_log("OverRosa: " POLICY_FILE ": vanilla must be accept or refuse, kept the default");
+        } else if (word_is(key, "holding")) {
+            if (word_is(value, "0") || word_is(value, "1"))
+                policy->holding = atoi(value);
+            else
+                sv_log("OverRosa: " POLICY_FILE ": holding must be 0 or 1, kept the default");
         } else if (word_is(key, "connections") || word_is(key, "connections_per_ip")) {
             int number = atoi(value);
             int *field = word_is(key, "connections") ? &policy->connections : &policy->per_ip;
@@ -341,7 +350,7 @@ static HostDecision policy(void *user, const HostClient *client, char reason[HOS
 
     (void)user;
     if (needs_maps) {
-        if (client->overrosa || g_policy.vanilla == HOST_REFUSE) {
+        if (client->overrosa || g_policy.vanilla == HOST_REFUSE || !g_policy.holding) {
             decision = HOST_REFUSE;
         } else {
             /* A vanilla client with no map support joins a short holding game instead of waiting

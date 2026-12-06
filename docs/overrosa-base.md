@@ -65,7 +65,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1), the player list and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The key of the query reply mixes the world hash, so a map change gives a new world. |
 | 6 | Design for the holding game. Code only if small and safe. | Done for vanilla clients: the join goes through, the glue removes the human link, sends a chat message each second and drops the connection after 10 s. An OverRosa client without map support keeps the refusal. |
-| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Done: the switch "OverRosa compatibility" and the policy live in Server Settings. With it on, the Plugins tab becomes Plugins & Mods and the table lists the mods of `overrosa/mods` with a Category column and a Required column (Map, Owner, All, Manifest or No). "Install Mod…" unpacks a `.svmod`, and the switch of a mod moves its folder between `overrosa/mods` and `overrosa/disabled`. |
+| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Done: the switch "OverRosa compatibility" and the policy (with the Holding Game switch) live in Server Settings. With the mode on, the Plugins tab becomes Plugins & Mods and the table lists the mods of `overrosa/mods` with a Category column and a Required column (Map, Owner, All, Manifest or No). "Install Mod…" unpacks a `.svmod`, and the switch of a mod moves its folder between `overrosa/mods` and `overrosa/disabled`. |
 | 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Done: the builder reads the `mods/` folders, checks `mod.ini` (id, name, version, min_api, license) and the data-only rule, packs `packages/<id>-<version>.svmod` with `tools/build_mod.ps1`, and writes `kind=mod`, `min_api`, `requires`, `map` and the package. `templates/mod/` starts a mod. |
 | 9 | Docs: `plugin-store.md`, Workshop README. | Done: the index fields of a mod, the kinds, the layout, the mods section and the template. |
 
@@ -111,6 +111,21 @@ With a map mod, the query reply sends a key that mixes the key of the save with
 The hook is `sr_world_key_hook` in `src/net/server.h`. The glue sets it when a mod brings a map file,
 and a build without the host keeps it NULL. The list of the item mods with their versions is not in
 the key yet; it comes with the item ids of the plugin API.
+
+## The policy (host.ini)
+
+`overrosa/host.ini`, next to the mods folder, sets what the server does with each client. The file
+reloads while the server runs. A missing file means accept every client.
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `overrosa` | `accept`, `ignore` (no mods) or `refuse`: what a client with OverRosa gets. | `accept` |
+| `vanilla` | `accept` or `refuse`: what a client without OverRosa gets. | `accept` |
+| `holding` | `1`: a vanilla client that cannot load the map joins the holding game. `0`: the server refuses it silently. | `1` |
+| `refusal` | The text of a refused client, at most 128 characters. | This server does not take this client. |
+| `connections`, `connections_per_ip` | The limits of the HTTP service. | The defaults of the host. |
+
+The launcher writes these keys in Server Settings, in the OverRosa section.
 
 ## Required mods
 
@@ -165,7 +180,8 @@ The host drops the join of a `HOST_HOLD` decision, so the glue accepts the clien
 game (`overrosa_server_tick` in `src/server/overrosa_glue.c`, one call each tick):
 
 1. A vanilla client that the owner does not refuse joins the game (`HOST_ACCEPT` in the policy) and
-   the glue marks its address as held. An OverRosa client without map support keeps the refusal,
+   the glue marks its address as held. `holding=0` in `host.ini` turns the holding game off: the client
+   is then refused. An OverRosa client without map support keeps the refusal,
    because the offer would name the map mod that it cannot load.
 2. The client joins, so it receives the world from its own files. The glue removes the human link of
    the held player, so it does not move, hit anything or trade. It sends normal input, which the game
