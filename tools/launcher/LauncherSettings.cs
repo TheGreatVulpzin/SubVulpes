@@ -34,7 +34,7 @@ namespace SubVulpes
 
         // OverRosa settings, on the Server Settings page
         Switch overRosaBox, publicPlayersBox, allowVanillaBox;
-        Dropdown overRosaClientBox, turnAwayBox;
+        Dropdown turnAwayBox;
         TextField refusalBox, holdingTextBox;
         TableLayoutPanel overRosaExtra;
         Label overRosaMapNotice;
@@ -287,17 +287,14 @@ namespace SubVulpes
                 publicPlayersBox = new Switch { AccessibleName = "Show the Player List Publicly" };
                 publicPlayersBox.Changed += delegate { if (!loading) WriteOverRosa("show_players", publicPlayersBox.On); };
                 AddRow(overRosaExtra, "Show the Player List Publicly", null, publicPlayersBox, null);
-                overRosaClientBox = Combo(180, "Accept", "Accept without mods", "Refuse");
-                overRosaClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
                 allowVanillaBox = new Switch { AccessibleName = "Allow Vanilla Clients" };
                 allowVanillaBox.Changed += delegate { UpdatePolicyRows(); SaveOverRosaPolicy(); };
                 turnAwayBox = Combo(180, "Refuse", "Holding Game");
                 turnAwayBox.SelectedIndex = 1;
                 turnAwayBox.SelectedIndexChanged += delegate { UpdatePolicyRows(); SaveOverRosaPolicy(); };
-                AddRow(overRosaExtra, "OverRosa Clients", null, overRosaClientBox, null);
                 AddRow(overRosaExtra, "Allow Vanilla Clients", null, allowVanillaBox, null);
                 turnAwayRow = overRosaExtra.RowCount;
-                AddRow(overRosaExtra, "Turn Away With", null, turnAwayBox, null);
+                AddRow(overRosaExtra, "If Not Allowed", null, turnAwayBox, null);
                 turnAwayHeight = overRosaExtra.RowStyles[turnAwayRow].Height;
                 holdingTextBox = new TextField(560, true);
                 holdingTextBox.Height = 76;
@@ -372,7 +369,6 @@ namespace SubVulpes
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(OverRosaPolicyFile));
                 var policy = new KeyFile(OverRosaPolicyFile);
-                policy.Set("overrosa", overRosaClientBox.SelectedIndex == 1 ? "ignore" : overRosaClientBox.SelectedIndex == 2 ? "refuse" : "accept");
                 policy.Set("vanilla", allowVanillaBox.On ? "accept" : "refuse");
                 policy.Set("holding", turnAwayBox.SelectedIndex == 1 ? "1" : "0");
                 string holdingText = holdingTextBox.Text.Trim();
@@ -511,7 +507,6 @@ namespace SubVulpes
             overRosaBox.On = overRosaMode;
             publicPlayersBox.On = ReadOverRosaOption("show_players");
             var policy = new KeyFile(OverRosaPolicyFile);
-            overRosaClientBox.SelectedIndex = policy.Get("overrosa", "accept") == "ignore" ? 1 : policy.Get("overrosa", "accept") == "refuse" ? 2 : 0;
             allowVanillaBox.On = policy.Get("vanilla", "accept") != "refuse";
             turnAwayBox.SelectedIndex = policy.Get("holding", "1") == "0" ? 0 : 1;
             holdingTextBox.Text = policy.Get("holding_text", OverRosaDefaultHoldingText);
