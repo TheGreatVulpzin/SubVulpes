@@ -387,7 +387,7 @@ namespace SubVulpes
             tabHolder.Resize += delegate { mainTabs.SetBounds(-4, -8, tabHolder.Width + 8, tabHolder.Height + 12); };
             layout.Controls.Add(tabHolder, 0, 0);
             AddPage("Server", ServerPage());
-            AddPage("Mods", PluginsHost());
+            AddPage("Plugins", PluginsHost());
             AddPage(SettingsPageName, SettingsHost());
             AddPage("Help", HelpPage());
             Controls.Add(layout);
@@ -395,7 +395,7 @@ namespace SubVulpes
             tabBar = new Panel { Dock = DockStyle.Top, Height = 39, Padding = new Padding(8, 0, 8, 0), BackColor = UI.T.Bar, Tag = "bar" };
             serverName = new ServerName("SubVulpes");
             tabBar.Controls.Add(serverName);
-            string[] tabOrder = { "Server", "Mods", SettingsPageName, "Help" };
+            string[] tabOrder = { "Server", "Plugins", SettingsPageName, "Help" };
             for (int i = tabOrder.Length - 1; i >= 0; i--) {
                 string tabName = tabOrder[i];
                 var label = new TabLabel(tabName);
@@ -406,7 +406,7 @@ namespace SubVulpes
             mainTabs.SelectedIndexChanged += delegate {
                 SyncTabs();
                 // The list reads again each time the page opens. A server that runs answers with its own list.
-                if (mainTabs.SelectedTab == pages["Mods"] && !pluginBusy) { var read = RefreshPlugins(); }
+                if (mainTabs.SelectedTab == pages["Plugins"] && !pluginBusy) { var read = RefreshPlugins(); }
             };
             Controls.Add(tabBar);
             SetDebugMode(debugModeBox.On);
@@ -545,16 +545,16 @@ namespace SubVulpes
             SyncTabs();
         }
 
-        // For a picture of one page: --page Mods, --page Settings:2 (the number is the sub-tab).
+        // For a picture of one page: --page Plugins, --page Settings:2 (the number is the sub-tab).
         internal void OpenPage(string spec)
         {
             string[] part = spec.Split(':');
-            // The page was called Plugins before step 7. The old name still opens it.
-            if (part[0] == "Plugins") part[0] = "Mods";
+            // The page was called Mods for a moment in step 7. The old name still opens it.
+            if (part[0] == "Mods") part[0] = "Plugins";
             ShowPage(part[0]);
             int sub = part.Length > 1 ? int.Parse(part[1]) : 0;
             if (part[0] == SettingsPageName) { if (sub == 3) SetDebug(true); ShowSub(sub); }
-            if (part[0] == "Mods") ShowPluginSub(sub);
+            if (part[0] == "Plugins") ShowPluginSub(sub);
         }
 
         // The bar shows which page is open.
@@ -921,6 +921,8 @@ namespace SubVulpes
         async Task RefreshPlugins()
         {
             if (pluginBusy || updating) return;
+            // The mods of the server read from the disk each time the list refreshes.
+            if (overRosaMode) { ReadOverRosaMods(); RebuildPlugins(); }
             if (server != null) {
                 // The rows that come back replace the rows that exist. The list does not empty first.
                 SendPluginCommand("plugins list");

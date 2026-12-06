@@ -26,6 +26,7 @@ namespace SubVulpes
         int pluginTab, sortColumn = -1;
         bool sortAscending = true;
         string selectedPluginId;
+        OverRosaMod selectedMod;
         readonly List<Control> pluginSubPages = new List<Control>();
         readonly Dictionary<string, Image> pluginIcons = new Dictionary<string, Image>();
         readonly List<TabLabel> pluginSubTabs = new List<TabLabel>();
@@ -182,17 +183,33 @@ namespace SubVulpes
                 shown.Sort((a, b) => (sortAscending ? 1 : -1) * string.Compare(SortKey(a, sortColumn), SortKey(b, sortColumn), StringComparison.OrdinalIgnoreCase));
             pluginGrid.Rows.Clear();
             foreach (var p in shown) {
-                int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "", "Plugin");
+                int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "", "Plugin", "");
                 pluginGrid.Rows[r].Tag = p;
                 if (p.Id == selectedPluginId) pluginGrid.CurrentCell = pluginGrid.Rows[r].Cells[0];
+            }
+            // The mods of the server join the list when OverRosa compatibility is on. The status shows On or Off:
+            // the folder overrosa/mods is on, overrosa/disabled is off. The Required column says why a player
+            // must have the mod.
+            if (overRosaMode) {
+                foreach (var m in overRosaMods) {
+                    if (term.Length > 0 && m.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        m.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    int r = pluginGrid.Rows.Add(m.Name, m.Version, m.Enabled ? "On" : "Off", "", "This server", "", "",
+                        "Mod", ModRequirement(m));
+                    pluginGrid.Rows[r].Tag = m;
+                }
             }
             foreach (DataGridViewColumn col in pluginGrid.Columns)
                 col.HeaderCell.SortGlyphDirection = col.Index == sortColumn ? (sortAscending ? SortOrder.Ascending : SortOrder.Descending) : SortOrder.None;
             rebuilding = false;
-            if (selectedPluginId == null || FindPlugin(selectedPluginId) == null) {
+            if (selectedMod == null && (selectedPluginId == null || FindPlugin(selectedPluginId) == null)) {
                 var first = shown.FirstOrDefault();
                 selectedPluginId = first == null ? null : first.Id;
                 if (first != null) pluginGrid.CurrentCell = pluginGrid.Rows[0].Cells[0];
+                else if (pluginGrid.Rows.Count > 0) {
+                    selectedMod = pluginGrid.Rows[0].Tag as OverRosaMod;
+                    pluginGrid.CurrentCell = pluginGrid.Rows[0].Cells[0];
+                }
             }
             RenderPluginDetail();
         }
@@ -208,8 +225,8 @@ namespace SubVulpes
             // The band runs edge to edge under the tab bar and has a line below it, so that it reads as a part of the bar.
             var strip = new RuledPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 0), Tag = "subbar", Margin = new Padding(0) };
             var area = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 8, 16, 10) };
-            string[] names = { "My Plugins", "Workshop", "OverRosa" };
-            Control[] subs = { PluginsPage(), CatalogPage(), OverRosaPage() };
+            string[] names = { "My Plugins", "Workshop" };
+            Control[] subs = { PluginsPage(), CatalogPage() };
             for (int i = names.Length - 1; i >= 0; i--) {
                 var tab = new TabLabel(names[i]) { Selected = i == 0, Sub = true };
                 int index = i;
@@ -238,7 +255,6 @@ namespace SubVulpes
                 RenderCatalog();
                 if (!storeAsked) { var read = RefreshStore(); }
             }
-            if (k == 2) LoadOverRosa();
             for (int n = 0; n < pluginSubPages.Count; n++) {
                 pluginSubPages[n].Visible = n == k;
                 pluginSubTabs[n].Selected = n == k;
@@ -558,6 +574,33 @@ namespace SubVulpes
             return wrap;
         }
 
+        // The drawer of one mod: what it is, its mark, its folder and its address.
+        void RenderModDetail(OverRosaMod m)
+        {
+            if (pluginDetail == null) return;
+            pluginDetail.SuspendLayout();
+            pluginDetail.Controls.Clear();
+            var title = L(m.Name, true, false);
+            title.Font = UI.F(13f, FontStyle.Bold);
+            title.Location = new Point(0, 22);
+            var by = L("Mod · v" + (m.Version.Length > 0 ? m.Version : "?") + (m.Enabled ? " · On" : " · Off"), false, true);
+            by.Location = new Point(0, 52);
+            var mark = L(m.Mark, false, false);
+            mark.Location = new Point(0, 80);
+            mark.Tag = m.Required ? "warn" : null;
+            var id = L("Id: " + m.Id, false, true);
+            id.Location = new Point(0, 110);
+            var folder = L("Folder: overrosa/mods/" + m.Folder, false, true);
+            folder.Location = new Point(0, 134);
+            var map = L(m.Map ? "This mod brings map files, so it is always required." : "No map file.", false, true);
+            map.Location = new Point(0, 158);
+            var address = L("Download: " + m.Address, false, true);
+            address.Location = new Point(0, 182);
+            pluginDetail.Controls.AddRange(new Control[] { title, by, mark, id, folder, map, address });
+            Skin.Apply(pluginDetail);
+            pluginDetail.ResumeLayout();
+        }
+
         // The page of one plugin: icon, author, description, a large picture and a row of small ones, like a mod site.
         void ShowCatalogDetail(CatalogEntry c)
         {
@@ -684,6 +727,10 @@ namespace SubVulpes
             pluginGrid.Columns.Add("k", "Category");
             pluginGrid.Columns[7].FillWeight = 80;
             pluginGrid.Columns[7].DisplayIndex = 1;
+            // The Required column says why a mod is required. A plugin has no such mark.
+            pluginGrid.Columns.Add("rq", "Required");
+            pluginGrid.Columns[8].FillWeight = 70;
+            pluginGrid.Columns[8].DisplayIndex = 5;
             foreach (DataGridViewColumn col in pluginGrid.Columns) col.SortMode = DataGridViewColumnSortMode.Programmatic;
             // The columns the user hid stay hidden. The setting holds the names of the hidden columns.
             string hidden = "," + settings.Get("plugin_hidden", "3,4,5") + ",";
@@ -705,7 +752,10 @@ namespace SubVulpes
             // Space turns the chosen plugin on or off, like the switch in the last column.
             pluginGrid.KeyDown += delegate (object s, KeyEventArgs e)
             {
-                if (e.KeyCode != Keys.Space || selectedPluginId == null) return;
+                if (e.KeyCode != Keys.Space) return;
+                var mod = pluginGrid.CurrentRow == null ? null : pluginGrid.CurrentRow.Tag as OverRosaMod;
+                if (mod != null) { ToggleOverRosaMod(mod); e.Handled = true; return; }
+                if (selectedPluginId == null) return;
                 PluginMetadata chosen = FindPlugin(selectedPluginId);
                 if (chosen != null) ToggleFromTable(chosen);
                 e.Handled = true;
@@ -713,9 +763,18 @@ namespace SubVulpes
             pluginGrid.CellClick += delegate (object s, DataGridViewCellEventArgs e)
             {
                 if (e.RowIndex < 0) return;
+                var m = pluginGrid.Rows[e.RowIndex].Tag as OverRosaMod;
+                if (m != null) {
+                    selectedPluginId = null;
+                    selectedMod = m;
+                    if (e.ColumnIndex == 6) ToggleOverRosaMod(m);
+                    else RenderModDetail(m);
+                    return;
+                }
                 var p = pluginGrid.Rows[e.RowIndex].Tag as PluginMetadata;
                 if (p == null) return;
                 selectedPluginId = p.Id;
+                selectedMod = null;
                 if (e.ColumnIndex == 6) ToggleFromTable(p);
                 else RenderPluginDetail();
             };
@@ -732,8 +791,10 @@ namespace SubVulpes
             pluginGrid.SelectionChanged += delegate
             {
                 if (rebuilding) return;
+                var mod = pluginGrid.CurrentRow == null ? null : pluginGrid.CurrentRow.Tag as OverRosaMod;
+                if (mod != null) { selectedPluginId = null; selectedMod = mod; RenderModDetail(mod); return; }
                 var p = pluginGrid.CurrentRow == null ? null : pluginGrid.CurrentRow.Tag as PluginMetadata;
-                if (p != null && p.Id != selectedPluginId) { selectedPluginId = p.Id; pluginTab = Math.Min(pluginTab, 2); RenderPluginDetail(); }
+                if (p != null && p.Id != selectedPluginId) { selectedPluginId = p.Id; selectedMod = null; pluginTab = Math.Min(pluginTab, 2); RenderPluginDetail(); }
             };
             page.Controls.Add(pluginGrid);
             page.Controls.Add(danger);
@@ -869,6 +930,25 @@ namespace SubVulpes
         void PaintPluginCell(object s, DataGridViewCellPaintingEventArgs e)
         {
             if (e.RowIndex < 0 || (e.ColumnIndex != 2 && e.ColumnIndex != 3 && e.ColumnIndex != 6)) return;
+            var mod = pluginGrid.Rows[e.RowIndex].Tag as OverRosaMod;
+            if (mod != null) {
+                if (e.ColumnIndex == 3) return;
+                e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
+                var mg = e.Graphics;
+                mg.SmoothingMode = SmoothingMode.AntiAlias;
+                int modY = e.CellBounds.Y + e.CellBounds.Height / 2;
+                if (e.ColumnIndex == 2) {
+                    using (var b = new SolidBrush(StateColor(mod.Enabled ? "active" : "disabled")))
+                        mg.FillEllipse(b, e.CellBounds.X + 6, modY - 4, 8, 8);
+                    TextRenderer.DrawText(mg, mod.Enabled ? "On" : "Off", UI.F(9.5f, FontStyle.Regular),
+                        new Rectangle(e.CellBounds.X + 20, e.CellBounds.Y, e.CellBounds.Width - 20, e.CellBounds.Height), UI.T.Fg,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+                } else {
+                    Switch.Draw(mg, new Rectangle(e.CellBounds.X + 6, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), mod.Enabled);
+                }
+                e.Handled = true;
+                return;
+            }
             var p = pluginGrid.Rows[e.RowIndex].Tag as PluginMetadata;
             if (p == null) return;
             e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
@@ -898,6 +978,7 @@ namespace SubVulpes
         void RenderPluginDetail()
         {
             if (pluginDetail == null) return;
+            if (selectedMod != null) { RenderModDetail(selectedMod); return; }
             var p = selectedPluginId == null ? null : FindPlugin(selectedPluginId);
             pluginDetail.SuspendLayout();
             pluginDetail.Controls.Clear();

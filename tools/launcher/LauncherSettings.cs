@@ -31,6 +31,13 @@ namespace SubVulpes
         TextField folderBox;
         FlatButton browseButton, checkUpdate;
         Switch previewsBox, debugModeBox, autoOfficialBox, voiceBox;
+
+        // OverRosa settings, on the Server Settings page
+        Switch overRosaBox, publicPlayersBox;
+        Dropdown overRosaClientBox, plainClientBox;
+        TextField refusalBox;
+        TableLayoutPanel overRosaExtra;
+        Label overRosaMapNotice;
         Dropdown themeBox, accentBox;
 
         // Advanced settings
@@ -265,8 +272,98 @@ namespace SubVulpes
                 AddRow(t, "Max Players", null, playersBox, "Restart required");
                 AddRow(t, "Round Time", "Minutes in Round mode.", roundBox, null);
                 AddRow(t, "Voice Chat", null, voiceBox, "Restart required");
+                Section(t, "OverRosa");
+                overRosaBox = new Switch { AccessibleName = "OverRosa compatibility" };
+                overRosaBox.Changed += delegate { OverRosaChanged(); };
+                AddRow(t, "OverRosa compatibility", null, overRosaBox, null);
+                // The rest of the section shows only when the mode is on.
+                overRosaExtra = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 4, Visible = false, Margin = new Padding(0) };
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 16));
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 20));
+                publicPlayersBox = new Switch { AccessibleName = "Show the Player List Publicly" };
+                publicPlayersBox.Changed += delegate { if (!loading) WriteOverRosa("show_players", publicPlayersBox.On); };
+                AddRow(overRosaExtra, "Show the Player List Publicly", null, publicPlayersBox, null);
+                overRosaClientBox = Combo(180, "Accept", "Ignore (no mods)", "Refuse");
+                plainClientBox = Combo(180, "Accept", "Refuse");
+                overRosaClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
+                plainClientBox.SelectedIndexChanged += delegate { SaveOverRosaPolicy(); };
+                refusalBox = Field(380);
+                refusalBox.Box.MaxLength = 128;
+                refusalBox.Box.Leave += delegate { SaveOverRosaPolicy(); };
+                AddRow(overRosaExtra, "OverRosa clients", null, overRosaClientBox, null);
+                AddRow(overRosaExtra, "Other clients", null, plainClientBox, null);
+                AddRow(overRosaExtra, "Refusal text", null, refusalBox, null);
+                overRosaMapNotice = L("", false, true);
+                overRosaMapNotice.Tag = "hint";
+                overRosaMapNotice.MaximumSize = new Size(600, 0);
+                overRosaMapNotice.Margin = new Padding(0, 4, 0, 8);
+                int noticeRow = overRosaExtra.RowCount++;
+                overRosaExtra.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                overRosaExtra.Controls.Add(overRosaMapNotice, 0, noticeRow);
+                overRosaExtra.SetColumnSpan(overRosaMapNotice, 4);
+                int extraRow = t.RowCount++;
+                t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                t.Controls.Add(overRosaExtra, 0, extraRow);
+                t.SetColumnSpan(overRosaExtra, 4);
                 WatchSettings();
             });
+        }
+
+        // The switch writes user/overrosa.ini at once, and the tab and the table follow it.
+        void OverRosaChanged()
+        {
+            if (loading) return;
+            bool on = overRosaBox.On;
+            try {
+                WriteOverRosaOption("overrosa_compat", on);
+            } catch (Exception ex) {
+                overRosaBox.On = !on;
+                message.Text = "Cannot write user/overrosa.ini: " + ex.Message;
+                return;
+            }
+            overRosaMode = on;
+            ApplyOverRosaMode();
+            message.Text = "OverRosa compatibility is " + (on ? "on" : "off") + ". Restart the server to apply it.";
+        }
+
+        void WriteOverRosa(string key, bool on)
+        {
+            try {
+                WriteOverRosaOption(key, on);
+                message.Text = "The OverRosa setting applies at the next start of the server.";
+            } catch (Exception ex) {
+                message.Text = "Cannot write user/overrosa.ini: " + ex.Message;
+            }
+        }
+
+        // The tab and the plugin table follow the mode: the mods of the server join the list.
+        void ApplyOverRosaMode()
+        {
+            bool on = overRosaBox != null && overRosaBox.On;
+            if (tabLabels.ContainsKey("Plugins")) tabLabels["Plugins"].SetText(on ? "Plugins & Mods" : "Plugins");
+            if (pluginSubTabs.Count > 0) pluginSubTabs[0].SetText(on ? "My Plugins & Mods" : "My Plugins");
+            if (overRosaExtra != null) overRosaExtra.Visible = on;
+            if (overRosaMapNotice != null) overRosaMapNotice.Text = MapNotice();
+            if (pluginGrid != null) RebuildPlugins();
+        }
+
+        void SaveOverRosaPolicy()
+        {
+            if (loading) return;
+            try {
+                Directory.CreateDirectory(Path.GetDirectoryName(OverRosaPolicyFile));
+                var policy = new KeyFile(OverRosaPolicyFile);
+                policy.Set("overrosa", overRosaClientBox.SelectedIndex == 1 ? "ignore" : overRosaClientBox.SelectedIndex == 2 ? "refuse" : "accept");
+                policy.Set("vanilla", plainClientBox.SelectedIndex == 1 ? "refuse" : "accept");
+                string refusal = refusalBox.Text.Trim();
+                policy.Set("refusal", refusal.Length == 0 ? "This server does not take this client." : refusal);
+                policy.Save();
+                message.Text = "The OverRosa policy is saved. It applies while the server runs.";
+            } catch (Exception ex) {
+                message.Text = "Cannot write overrosa/host.ini: " + ex.Message;
+            }
         }
 
         readonly Dictionary<string, Badge> restartBadges = new Dictionary<string, Badge>();
@@ -375,7 +472,16 @@ namespace SubVulpes
             portBox.Value = Clamp(config.Get("port", "27584"), 27584, portBox);
             bytesBox.Value = Clamp(config.Get("servermaxbytespersecond", "100000"), 100000, bytesBox);
             voiceBox.On = config.Get("voicechat", "1") == "1";
+            overRosaMode = ReadOverRosaOption("overrosa_compat");
+            overRosaBox.On = overRosaMode;
+            publicPlayersBox.On = ReadOverRosaOption("show_players");
+            var policy = new KeyFile(OverRosaPolicyFile);
+            overRosaClientBox.SelectedIndex = policy.Get("overrosa", "accept") == "ignore" ? 1 : policy.Get("overrosa", "accept") == "refuse" ? 2 : 0;
+            plainClientBox.SelectedIndex = policy.Get("vanilla", "accept") == "refuse" ? 1 : 0;
+            string refusal = policy.Get("refusal", "This server does not take this client.");
+            refusalBox.Text = refusal.Length == 0 ? "This server does not take this client." : refusal;
             loading = false;
+            ApplyOverRosaMode();
             SetDirty(false);
             UpdateRestartBadges();
         }

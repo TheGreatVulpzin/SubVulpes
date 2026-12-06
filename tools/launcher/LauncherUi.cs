@@ -565,7 +565,9 @@ namespace SubVulpes.Ui
         static int Measure(string text) { return TextRenderer.MeasureText(text, UI.F(10f, FontStyle.Bold)).Width + 40; }
         public void SetText(string text)
         {
-            Text = text; AccessibleName = text; Width = Measure(text); Invalidate();
+            // A single & marks the next letter for Alt. The text shows it as one &.
+            string shown = text.Replace("&", "&&");
+            Text = shown; AccessibleName = text; Width = Measure(shown); Invalidate();
         }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
