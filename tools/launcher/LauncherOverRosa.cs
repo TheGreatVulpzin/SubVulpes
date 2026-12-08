@@ -2,6 +2,7 @@
 // stay in the Server Settings page and in the plugin table. See docs/overrosa-base.md.
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -19,7 +20,7 @@ namespace SubVulpes
 
         internal sealed class OverRosaMod
         {
-            public string Folder = "", Id = "", Name = "", Version = "", Mark = "", Address = "", Description = "";
+            public string Folder = "", Id = "", Name = "", Version = "", Mark = "", Address = "", Description = "", Author = "";
             // Why a mod is not skippable, or where its mark comes from: "map files", "Require All Mods", "mods.ini" or "mod.ini".
             public string Why = "";
             // A locked mark cannot change: a map, or Require All Mods.
@@ -49,6 +50,7 @@ namespace SubVulpes
         void ReadOverRosaMods()
         {
             overRosaMods.Clear();
+            modContent.Clear();
             // The waiting changes belong to one server folder. They load again when the folder changes.
             if (!string.Equals(modChangesFolder, folder, StringComparison.OrdinalIgnoreCase)) {
                 modChangesFolder = folder;
@@ -90,6 +92,7 @@ namespace SubVulpes
                     Name = manifest.Get("name", Path.GetFileName(dir)),
                     Version = manifest.Get("version", ""),
                     Description = manifest.Get("description", ""),
+                    Author = manifest.Get("author", ""),
                     Enabled = enabled,
                 };
                 mod.Map = HasMapFiles(dir);
@@ -291,14 +294,56 @@ namespace SubVulpes
             ".dll", ".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".lua",
             ".py", ".sh", ".jar", ".lnk", ".hta", ".cpl", ".reg" };
 
+        // Sorts the files of a mod by their kind. The folder of an installed mod and the table of a package both use it,
+        // so the card of an install shows the same answer as the Info tab after the install.
+        sealed class ModScan
+        {
+            readonly SortedSet<string> map = new SortedSet<string>(StringComparer.Ordinal);
+            readonly SortedSet<string> models = new SortedSet<string>(StringComparer.Ordinal);
+            readonly SortedSet<string> textures = new SortedSet<string>(StringComparer.Ordinal);
+            readonly SortedSet<string> sounds = new SortedSet<string>(StringComparer.Ordinal);
+            readonly SortedSet<string> other = new SortedSet<string>(StringComparer.Ordinal);
+            bool dangerous;
+
+            // A file by its path in the mod, with forward slashes. The server writes urls.txt in the folder of a mod,
+            // and the manifest is not a file of the game, so neither counts.
+            public void Add(string relativePath)
+            {
+                string path = relativePath.ToLowerInvariant();
+                if (path == "mod.ini" || path == "urls.txt") return;
+                string extension = Path.GetExtension(path);
+                if (path == "data/city.sbc" || (extension == ".sbb" && path.StartsWith("data/building/", StringComparison.Ordinal)) ||
+                    (extension == ".sbl" && path.StartsWith("data/block/", StringComparison.Ordinal))) map.Add(extension);
+                else if (extension == ".csm") models.Add(extension);
+                else if (extension == ".png") textures.Add(extension);
+                else if (extension == ".wav" || extension == ".ogg") sounds.Add(extension);
+                else {
+                    other.Add(extension.Length == 0 ? "(no extension)" : extension);
+                    if (extension.Length == 0 || RiskyExtensions.Contains(extension)) dangerous = true;
+                }
+            }
+
+            // Something that cannot be listed: a link, or a folder that cannot be read.
+            public void Mark(string what)
+            {
+                other.Add(what);
+                dangerous = true;
+            }
+
+            public ModContentInfo Result()
+            {
+                var parts = new List<string>();
+                if (map.Count > 0) parts.Add("Map (" + string.Join(", ", map.ToArray()) + ")");
+                if (models.Count > 0) parts.Add("3D models (" + string.Join(", ", models.ToArray()) + ")");
+                if (textures.Count > 0) parts.Add("Textures (" + string.Join(", ", textures.ToArray()) + ")");
+                if (sounds.Count > 0) parts.Add("Sounds (" + string.Join(", ", sounds.ToArray()) + ")");
+                return new ModContentInfo { Scope = string.Join(", ", parts.ToArray()), Other = string.Join(", ", other.ToArray()), Dangerous = dangerous };
+            }
+        }
+
         static ModContentInfo ModContent(string root)
         {
-            var map = new SortedSet<string>(StringComparer.Ordinal);
-            var models = new SortedSet<string>(StringComparer.Ordinal);
-            var textures = new SortedSet<string>(StringComparer.Ordinal);
-            var sounds = new SortedSet<string>(StringComparer.Ordinal);
-            var other = new SortedSet<string>(StringComparer.Ordinal);
-            bool dangerous = false;
+            var scan = new ModScan();
             string basePath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
             var pending = new Stack<string>();
             pending.Push(basePath);
@@ -306,33 +351,172 @@ namespace SubVulpes
                 string dir = pending.Pop();
                 try {
                     foreach (string file in Directory.GetFiles(dir)) {
-                        string path = file.Substring(basePath.Length).TrimStart(Path.DirectorySeparatorChar).Replace('\\', '/').ToLowerInvariant();
-                        // The server writes urls.txt in the folder of a mod. The manifest is not a file of the game.
-                        if (path == "mod.ini" || path == "urls.txt") continue;
-                        if ((System.IO.File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) { other.Add("(link)"); dangerous = true; continue; }
-                        string extension = Path.GetExtension(file).ToLowerInvariant();
-                        if (path == "data/city.sbc" || (extension == ".sbb" && path.StartsWith("data/building/", StringComparison.Ordinal)) ||
-                            (extension == ".sbl" && path.StartsWith("data/block/", StringComparison.Ordinal))) map.Add(extension);
-                        else if (extension == ".csm") models.Add(extension);
-                        else if (extension == ".png") textures.Add(extension);
-                        else if (extension == ".wav" || extension == ".ogg") sounds.Add(extension);
-                        else {
-                            other.Add(extension.Length == 0 ? "(no extension)" : extension);
-                            if (extension.Length == 0 || RiskyExtensions.Contains(extension)) dangerous = true;
+                        string path = file.Substring(basePath.Length).TrimStart(Path.DirectorySeparatorChar).Replace('\\', '/');
+                        if ((System.IO.File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) {
+                            if (!path.Equals("mod.ini", StringComparison.OrdinalIgnoreCase) && !path.Equals("urls.txt", StringComparison.OrdinalIgnoreCase)) scan.Mark("(link)");
+                            continue;
                         }
+                        scan.Add(path);
                     }
                     foreach (string sub in Directory.GetDirectories(dir)) {
                         if ((new DirectoryInfo(sub).Attributes & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
-                        else { other.Add("(link)"); dangerous = true; }
+                        else scan.Mark("(link)");
                     }
-                } catch (Exception) { other.Add("(unreadable)"); dangerous = true; }
+                } catch (Exception) { scan.Mark("(unreadable)"); }
             }
-            var parts = new List<string>();
-            if (map.Count > 0) parts.Add("Map (" + string.Join(", ", map.ToArray()) + ")");
-            if (models.Count > 0) parts.Add("3D models (" + string.Join(", ", models.ToArray()) + ")");
-            if (textures.Count > 0) parts.Add("Textures (" + string.Join(", ", textures.ToArray()) + ")");
-            if (sounds.Count > 0) parts.Add("Sounds (" + string.Join(", ", sounds.ToArray()) + ")");
-            return new ModContentInfo { Scope = string.Join(", ", parts.ToArray()), Other = string.Join(", ", other.ToArray()), Dangerous = dangerous };
+            return scan.Result();
+        }
+
+        // What a .svmod file holds, read from its header and its table. The card of an install shows it before anything is written.
+        // The format is the one of src/plugins/svmod.c. The server tool checks every limit again when it unpacks.
+        internal sealed class ModPackage
+        {
+            public string Id = "", Name = "", Version = "", Author = "", Description = "";
+            public bool ManifestRequired;
+            public int Files;
+            public long Bytes;
+            public ModContentInfo Content;
+        }
+
+        const uint ModMagic = 0x444d5653, ModFormatVersion = 1;
+        const int ModMaxEntries = 4096, ModMaxName = 512;
+        const long ModMaxFile = 16L * 1024 * 1024, ModMaxTotal = 256L * 1024 * 1024;
+
+        static uint ReadUInt(byte[] data, int at)
+        {
+            return (uint)(data[at] | (data[at + 1] << 8) | (data[at + 2] << 16) | (data[at + 3] << 24));
+        }
+
+        // Reads a package. It throws an IOException with the reason when the file is not a valid package.
+        internal static ModPackage ReadModPackage(string file)
+        {
+            var info = new FileInfo(file);
+            if (!info.Exists) throw new IOException("The file does not exist.");
+            if (info.Length < 16 || info.Length > ModMaxTotal + 4 * 1024 * 1024) throw new IOException("The file is too small or too big for a mod.");
+            byte[] data = System.IO.File.ReadAllBytes(file);
+            if (ReadUInt(data, 0) != ModMagic || ReadUInt(data, 4) != ModFormatVersion || ReadUInt(data, 12) != 0)
+                throw new IOException("The file is not a mod package.");
+            uint count = ReadUInt(data, 8);
+            if (count < 1 || count > ModMaxEntries) throw new IOException("The package has a bad number of files.");
+            var names = new List<string>();
+            var sizes = new List<long>();
+            long total = 0;
+            int at = 16;
+            for (uint i = 0; i < count; i++) {
+                if ((long)at + 4 > data.Length) throw new IOException("The table of the package is cut short.");
+                long nameLength = ReadUInt(data, at);
+                at += 4;
+                if (nameLength < 1 || nameLength > ModMaxName || (long)at + nameLength + 4 + 32 > data.Length) throw new IOException("The package has a bad file name.");
+                string name = Encoding.UTF8.GetString(data, at, (int)nameLength);
+                at += (int)nameLength;
+                long size = ReadUInt(data, at);
+                at += 4 + 32;
+                if (size > ModMaxFile) throw new IOException("The package has a file above 16 MiB.");
+                total += size;
+                if (total > ModMaxTotal) throw new IOException("The package is above 256 MiB.");
+                names.Add(name);
+                sizes.Add(size);
+            }
+            if ((long)at != data.Length - total) throw new IOException("The package has a bad size.");
+            int ini = names.IndexOf("mod.ini");
+            if (ini < 0) throw new IOException("The package has no mod.ini.");
+            long start = data.Length - total;
+            for (int i = 0; i < ini; i++) start += sizes[i];
+            if (sizes[ini] > 65536) throw new IOException("The mod.ini of the package is too big.");
+            string manifest = Encoding.UTF8.GetString(data, (int)start, (int)sizes[ini]);
+            var package = new ModPackage { Files = names.Count, Bytes = total };
+            var lines = manifest.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            // The server takes the first id= line at the start of a line. The other keys are read like the launcher reads them.
+            foreach (string line in lines) if (package.Id.Length == 0 && line.StartsWith("id=", StringComparison.Ordinal)) package.Id = line.Substring(3).Trim();
+            foreach (string line in lines) {
+                int equal = line.IndexOf('=');
+                if (equal < 1) continue;
+                string key = line.Substring(0, equal).Trim().ToLowerInvariant(), value = line.Substring(equal + 1).Trim();
+                if (key == "name" && package.Name.Length == 0) package.Name = value;
+                else if (key == "version" && package.Version.Length == 0) package.Version = value;
+                else if (key == "author" && package.Author.Length == 0) package.Author = value;
+                else if (key == "description" && package.Description.Length == 0) package.Description = value;
+                else if (key == "required") package.ManifestRequired = value == "1";
+            }
+            if (package.Id.Length == 0 || !SafeModFolder(package.Id)) throw new IOException("The mod id is missing or not valid.");
+            if (package.Name.Length == 0) package.Name = package.Id;
+            var scan = new ModScan();
+            foreach (string name in names) scan.Add(name);
+            package.Content = scan.Result();
+            return package;
+        }
+
+        // The folder of a mod on the disk, in overrosa/mods or in overrosa/disabled.
+        string ModDirectory(OverRosaMod m)
+        {
+            return Path.Combine(m.Enabled ? OverRosaModsFolder : OverRosaOffFolder, m.Folder);
+        }
+
+        // The content of the mods, by folder. A scan of a big mod takes time, so it runs in the background and the
+        // table draws again when it ends. ReadOverRosaMods clears the list, so the next scan sees the files again.
+        readonly Dictionary<string, ModContentInfo> modContent = new Dictionary<string, ModContentInfo>(StringComparer.OrdinalIgnoreCase);
+        bool modContentBusy;
+
+        // The content of a mod, or null while the scan has not ended.
+        ModContentInfo CachedModContent(OverRosaMod m)
+        {
+            ModContentInfo info;
+            return modContent.TryGetValue(ModDirectory(m), out info) ? info : null;
+        }
+
+        void LoadModContent()
+        {
+            if (modContentBusy || !overRosaMode) return;
+            var todo = overRosaMods.Select(m => ModDirectory(m)).Where(d => !modContent.ContainsKey(d)).ToList();
+            if (todo.Count == 0) return;
+            modContentBusy = true;
+            string owner = folder;
+            Task.Run(() => {
+                var found = new List<KeyValuePair<string, ModContentInfo>>();
+                foreach (string dir in todo) found.Add(new KeyValuePair<string, ModContentInfo>(dir, ModContent(dir)));
+                try {
+                    BeginInvoke((Action)delegate {
+                        modContentBusy = false;
+                        // The server folder may have changed during the scan. Then the results belong to the old folder.
+                        if (owner != folder) return;
+                        foreach (var pair in found) modContent[pair.Key] = pair.Value;
+                        RebuildPlugins();
+                    });
+                } catch (Exception) { modContentBusy = false; }
+            });
+        }
+
+        // The risk of a mod, in the levels of a plugin. Only known file types: low. Another type: high.
+        // A program, a script, a link or an unreadable folder: highest. Null while the scan has not ended.
+        string ModRisk(OverRosaMod m)
+        {
+            ModContentInfo info = CachedModContent(m);
+            return info == null ? null : ContentRisk(info);
+        }
+
+        static string ContentRisk(ModContentInfo info)
+        {
+            return info.Dangerous ? "highest" : info.Other.Length > 0 ? "high" : "low";
+        }
+
+        static string ModRiskText(string level)
+        {
+            return level == "highest" ? "Dangerous" : Capital(level);
+        }
+
+        // The words of the Source column: the folder of the server, or the address of a repository.
+        static string ModSource(OverRosaMod m)
+        {
+            return m.Address == "This server" ? "Local" : "GitHub";
+        }
+
+        // The key of an item in the folders of the table: the id of a plugin, or "mod:" and the folder of a mod.
+        // A mod folder that the launcher does not touch has no key, so it cannot go into a folder.
+        const string ModKeyPrefix = "mod:";
+
+        static string ModKey(OverRosaMod m)
+        {
+            return SafeModFolder(m.Folder) ? ModKeyPrefix + m.Folder : null;
         }
 
         // One change on the disk. Returns a text for the problem, or null.
@@ -427,6 +611,7 @@ namespace SubVulpes
                 cancel.Click += delegate { modChanges.RemoveAll(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase)); SaveModChanges(); RebuildPlugins(); };
                 menu.Items.Add(cancel);
             }
+            menu.Items.Add(MoveMenu(ModKey(mod), menu));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(copy);
             menu.Items.Add(uninstall);
@@ -455,20 +640,104 @@ namespace SubVulpes
             else await InstallPlugin(file);
         }
 
-        // Installs a .svmod into overrosa/mods with the server tool. The server must be stopped.
+        static string FormatBytes(long bytes)
+        {
+            if (bytes < 1024) return bytes + " bytes";
+            if (bytes < 1024 * 1024) return (bytes / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " KB";
+            return (bytes / 1048576.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " MB";
+        }
+
+        // The card of a mod install. It shows what the package holds before anything is written, like the review of a plugin.
+        // A package with the id of an installed mod replaces that mod.
+        internal sealed class ModApprovalDialog : Form
+        {
+            internal readonly FlatButton ApproveButton;
+
+            internal ModApprovalDialog(ModPackage package, OverRosaMod existing)
+            {
+                Text = existing == null ? "Mod Installation" : "Mod Replacement";
+                StartPosition = FormStartPosition.CenterParent;
+                Font = UI.F(9.5f, FontStyle.Regular);
+                ClientSize = new Size(700, 500); MinimumSize = new Size(600, 420);
+                MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; KeyPreview = true;
+                var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) };
+                table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                for (int i = 0; i < 4; i++) table.RowStyles.Add(new RowStyle(i == 2 ? SizeType.Percent : SizeType.AutoSize, i == 2 ? 100 : 0));
+                table.Controls.Add(new Label { Text = package.Name + " (" + package.Id + ")", AutoSize = true, Font = UI.F(12f, FontStyle.Bold),
+                    MaximumSize = new Size(650, 0), UseMnemonic = false, Margin = new Padding(3, 3, 3, 8) }, 0, 0);
+                string version = existing == null ? "Version " + (package.Version.Length > 0 ? package.Version : "Not Stated") :
+                    "Version " + (existing.Version.Length > 0 ? existing.Version : "Not Stated") + " to " + (package.Version.Length > 0 ? package.Version : "Not Stated");
+                string details = (package.Description.Length == 0 ? "" : package.Description + "\r\n") +
+                    "Author: " + (package.Author.Length == 0 ? "Not Stated" : package.Author) + "\r\n" + version +
+                    "\r\n" + package.Files + (package.Files == 1 ? " file, " : " files, ") + FormatBytes(package.Bytes);
+                table.Controls.Add(new Label { Text = details, AutoSize = true, MaximumSize = new Size(650, 0), UseMnemonic = false, Margin = new Padding(3, 3, 3, 8) }, 0, 1);
+                var review = new RichTextBox { ReadOnly = true, Dock = DockStyle.Fill, Tag = "doc", BorderStyle = BorderStyle.None, DetectUrls = false,
+                    Name = "modReview", AccessibleName = "What the mod holds" };
+                table.Controls.Add(review, 0, 2);
+                var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 10, 0, 0) };
+                ApproveButton = new FlatButton(existing == null ? "Install" : "Replace") { Kind = "primary", Name = "installMod" };
+                var cancel = new FlatButton("Cancel") { Margin = new Padding(0, 0, 8, 0) };
+                cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+                ApproveButton.Click += delegate { DialogResult = DialogResult.OK; Close(); };
+                actions.Controls.Add(ApproveButton);
+                actions.Controls.Add(cancel);
+                table.Controls.Add(actions, 0, 3);
+                Controls.Add(table);
+                Skin.Window(this, UI.T);
+                HandleCreated += delegate { Skin.Window(this, UI.T); };
+                Action<Color, string> line = (color, text) => { review.SelectionColor = color; review.AppendText(text + "\r\n\r\n"); };
+                ModContentInfo content = package.Content;
+                line(UI.T.Fg, "Scope: " + (content.Scope.Length > 0 ? content.Scope : "None"));
+                if (content.Other.Length > 0)
+                    line(content.Dangerous ? UI.T.Bad : UI.T.Warn, "Other: " + content.Other +
+                        (content.Dangerous ? ". The mod holds a program, a script, a link or a file with no extension." : ". The game does not use these files."));
+                if (content.Scope.Length > 0 || content.Other.Length > 0)
+                    line(UI.T.Warn, "Replace Game Files: the files of the mod replace files of the game on the client of each player.");
+                if (content.Scope.StartsWith("Map", StringComparison.Ordinal) || content.Scope.Contains(", Map"))
+                    line(UI.T.Warn, "This mod replaces the map. A player cannot join without it.");
+                line(UI.T.Fg, package.ManifestRequired ? "The mod.ini marks the mod as required." : "The mod.ini does not mark the mod as required.");
+                if (existing != null)
+                    line(UI.T.Warn, "The folder of the installed mod is deleted and the files of this package take its place. " +
+                        (existing.Enabled ? "The mod stays on." : "The mod stays off."));
+                review.SelectionStart = 0; review.SelectionLength = 0;
+                KeyDown += (sender, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
+            }
+        }
+
+        // Installs a .svmod into overrosa/mods with the server tool. The card shows the content first. A package whose id
+        // is the id of an installed mod replaces it, when the server is stopped.
         async Task InstallMod(string file)
         {
+            if (pluginBusy || updating) return;
+            ModPackage package;
+            try { package = await Task.Run(() => ReadModPackage(file)); }
+            catch (Exception ex) { message.Text = "Cannot read the mod: " + ex.Message; return; }
+            ReadOverRosaMods();
+            OverRosaMod existing = overRosaMods.FirstOrDefault(m => string.Equals(m.Folder, package.Id, StringComparison.OrdinalIgnoreCase));
+            if (existing != null && server != null) { message.Text = "Stop the server to replace the mod " + existing.Name + "."; return; }
+            using (var card = new ModApprovalDialog(package, existing))
+                if (card.ShowDialog(this) != DialogResult.OK) return;
             if (pluginBusy || updating) return;
             pluginBusy = true;
             SetState(serverState);
             try {
                 message.Text = "Unpacking the mod...";
                 string selectedFolder = folder;
-                ReadOverRosaMods();
+                bool wasOff = existing != null && !existing.Enabled;
+                if (existing != null) {
+                    string problem = RemoveModFolder(ModDirectory(existing));
+                    if (problem != null) { message.Text = "Cannot replace the mod: " + problem; return; }
+                    ReadOverRosaMods();
+                }
                 var before = new HashSet<string>(overRosaMods.Select(m => m.Folder), StringComparer.OrdinalIgnoreCase);
                 await Task.Run(() => RunPluginTool(selectedFolder, "--mod-unpack " + QuoteProcessArgument(file), 60000));
                 if (selectedFolder != folder) return;
                 ReadOverRosaMods();
+                // A replaced mod that was off stays off.
+                if (wasOff) {
+                    OverRosaMod fresh = overRosaMods.FirstOrDefault(m => string.Equals(m.Folder, package.Id, StringComparison.OrdinalIgnoreCase));
+                    if (fresh != null && fresh.Enabled && MoveModFolder(fresh, true)) ReadOverRosaMods();
+                }
                 // A new folder does not disturb a running server, and the server lists it at its next start.
                 if (server != null)
                     foreach (var m in overRosaMods) if (!before.Contains(m.Folder)) freshMods.Add(m.Folder);

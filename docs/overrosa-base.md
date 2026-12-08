@@ -152,8 +152,8 @@ The host takes these fields from the server. Each one is checked by the host, an
 
 | Field | Source in SVS | Default |
 | --- | --- | --- |
-| Message of the day (up to 256 characters) | `user/overrosa/motd.txt`, or a box in the launcher | Empty |
-| Server image (PNG, up to 256 KB) | `user/overrosa/icon.png` | None |
+| Message of the day (up to 256 characters) | `overrosa/motd.txt`. The launcher has the box **MOTD Message** in Server Info (250 characters at most). | Empty |
+| Server image (PNG, up to 256 KB) | `overrosa/icon.png`. The launcher has **Server Image** in Server Info, with a preview, **Choose…** and **Remove**. | None |
 | Detail lines (server name) | Built from the game state | On |
 | Names of the players | The player table, read at each offer | **Off.** The consent screen shows them to people who have not joined yet. |
 | List of plugins | The active plugins (`hide_plugins`) | **Hidden.** It shows how the server is set up. |

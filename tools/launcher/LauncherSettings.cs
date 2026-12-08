@@ -35,7 +35,9 @@ namespace SubVulpes
         // OverRosa settings, on the Server Settings page
         Switch overRosaBox, publicPlayersBox, allowVanillaBox;
         Dropdown turnAwayBox;
-        TextField refusalBox, holdingTextBox;
+        TextField refusalBox, holdingTextBox, motdBox;
+        // The rows of Server Info that only OverRosa players see: the row number in mapTable and its height.
+        readonly List<KeyValuePair<int, float>> overRosaOnlyRows = new List<KeyValuePair<int, float>>();
         TableLayoutPanel overRosaExtra, mapTable;
         Dropdown mapBox;
         int turnAwayRow = -1, mapRow = -1;
@@ -262,12 +264,25 @@ namespace SubVulpes
             bytesBox = Number(120, 0, 100000000);
             voiceBox = new Switch { AccessibleName = "Voice chat" };
             modeBox.SelectedIndexChanged += delegate { var m = modeBox.SelectedItem as Mode; roundBox.Enabled = m != null && m.Value == "3"; };
+            motdBox = Field(560);
+            motdBox.Box.MaxLength = MotdMaxLength;
+            motdBox.TextChanged += delegate { if (!loading) SetDirty(true); };
             return ScrollPage(delegate (TableLayoutPanel t)
             {
-                Section(t, "General");
+                Section(t, "Server Info");
+                // The message and the image are for OverRosa players: they show only with OverRosa compatibility on.
+                // They stand outside the OverRosa section, with the other facts about the server.
+                mapTable = t;
+                int motdRow = t.RowCount;
+                AddRow(t, "MOTD Message", "Shown to OverRosa players where they accept the mods.", motdBox, null);
+                overRosaOnlyRows.Add(new KeyValuePair<int, float>(motdRow, t.RowStyles[motdRow].Height));
                 AddRow(t, "Server Name", null, nameBox, null);
+                int imageRow = t.RowCount;
+                AddRow(t, "Server Image", null, ServerImageControl(), null);
+                t.RowStyles[imageRow].Height = 84;
+                overRosaOnlyRows.Add(new KeyValuePair<int, float>(imageRow, 84));
                 AddRow(t, "Admin Password", "In the game, type /admin and this password.", Inline(passwordBox, show), null);
-                AddRow(t, "Welcome Text", "Shown to players in the in-game newspaper (readme.txt).", welcomeBox, null);
+                AddRow(t, "Newspaper MOTD", "Shown to players in the in-game newspaper (readme.txt).", welcomeBox, null);
                 Section(t, "Network");
                 AddRow(t, "Port", "Forward this UDP port on your router. The default is 27584.", portBox, "Restart required");
                 AddRow(t, "Upload Limit", "Shared by all players, in bytes per second.", bytesBox, null);
@@ -335,8 +350,149 @@ namespace SubVulpes
             UpdateRestartBadges();
         }
 
+        // Shows or hides the rows that only OverRosa players see. A hidden row has no height and its controls are hidden.
+        void ShowOverRosaOnlyRows(bool on)
+        {
+            if (mapTable == null) return;
+            foreach (var row in overRosaOnlyRows) {
+                mapTable.RowStyles[row.Key].Height = on ? row.Value : 0;
+                foreach (int column in new[] { 0, 2 }) {
+                    Control c = mapTable.GetControlFromPosition(column, row.Key);
+                    if (c != null) c.Visible = on;
+                }
+            }
+            mapTable.PerformLayout();
+        }
+
+        // ------------------------------------------------------------ message and image of the server
+
+        // The message of the day and the image of the server are two files that the server reads while it runs.
+        // They are overrosa/motd.txt (plain text, up to 256 bytes) and overrosa/icon.png (a PNG up to 256 KB).
+        const int MotdMaxLength = 250;
+        const long ServerImageMaxBytes = 256 * 1024;
+        string MotdFile { get { return Path.Combine(folder, "overrosa", "motd.txt"); } }
+        string ServerImageFile { get { return Path.Combine(folder, "overrosa", "icon.png"); } }
+
+        PictureBox imageView;
+        Label imageNote;
+        Image imageShown;
+        // A file that the owner chose and that Save copies. A removal that Save carries out.
+        string imageChosen;
+        bool imageRemoved;
+        // The text that the box showed after the load. Save writes the file only when the text changed.
+        string motdLoaded = "";
+
+        Control ServerImageControl()
+        {
+            imageView = new PictureBox { Width = 64, Height = 64, SizeMode = PictureBoxSizeMode.Zoom, BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 0, 14, 0), AccessibleName = "Server image preview" };
+            imageNote = L("No image", false, true);
+            imageNote.Margin = new Padding(0, 8, 0, 0);
+            var choose = new FlatButton("Choose…");
+            var remove = new FlatButton("Remove") { Margin = new Padding(8, 0, 0, 0) };
+            choose.Click += delegate { ChooseServerImage(); };
+            remove.Click += delegate {
+                imageChosen = null;
+                imageRemoved = true;
+                ShowServerImage(null, "No image");
+                SetDirty(true);
+            };
+            var side = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0) };
+            side.Controls.Add(Inline(choose, remove));
+            side.Controls.Add(imageNote);
+            return Inline(imageView, side);
+        }
+
+        void ShowServerImage(Image picture, string note)
+        {
+            if (imageView == null) return;
+            imageView.Image = picture;
+            if (imageShown != null) imageShown.Dispose();
+            imageShown = picture;
+            imageNote.Text = note;
+        }
+
+        // A PNG that the server accepts: the signature of a PNG and at most 256 KB. Returns the problem, or null.
+        static string ServerImageProblem(string file)
+        {
+            try {
+                var info = new FileInfo(file);
+                if (!info.Exists) return "The file does not exist.";
+                if (info.Length > ServerImageMaxBytes) return "The image is above 256 KB.";
+                var head = new byte[8];
+                using (var stream = File.OpenRead(file)) if (stream.Read(head, 0, 8) != 8) return "The file is not a PNG.";
+                byte[] signature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+                for (int i = 0; i < 8; i++) if (head[i] != signature[i]) return "The file is not a PNG.";
+                return null;
+            } catch (Exception ex) { return ex.Message; }
+        }
+
+        void ChooseServerImage()
+        {
+            string file;
+            using (var dialog = new OpenFileDialog { Filter = "PNG image (*.png)|*.png", Title = "Choose the image of the server" }) {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                file = dialog.FileName;
+            }
+            string problem = ServerImageProblem(file);
+            if (problem != null) { message.Text = "Cannot use the image: " + problem; return; }
+            Image picture = LoadPicture(file, ServerImageMaxBytes);
+            if (picture == null) { message.Text = "Cannot use the image: the file is not a readable PNG."; return; }
+            imageChosen = file;
+            imageRemoved = false;
+            ShowServerImage(picture, Path.GetFileName(file) + ", " + FormatBytes(new FileInfo(file).Length));
+            SetDirty(true);
+        }
+
+        // Reads the files again: the box and the picture show what is on the disk.
+        void LoadServerInfo()
+        {
+            imageChosen = null;
+            imageRemoved = false;
+            string motd = "";
+            try {
+                if (File.Exists(MotdFile) && new FileInfo(MotdFile).Length <= 4096)
+                    motd = Encoding.UTF8.GetString(File.ReadAllBytes(MotdFile)).Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim();
+            } catch (Exception) { motd = ""; }
+            if (motd.Length > MotdMaxLength) motd = motd.Substring(0, MotdMaxLength);
+            motdLoaded = motd;
+            motdBox.Text = motd;
+            Image picture = null;
+            string note = "No image";
+            try {
+                if (File.Exists(ServerImageFile)) {
+                    picture = ServerImageProblem(ServerImageFile) == null ? LoadPicture(ServerImageFile, ServerImageMaxBytes) : null;
+                    note = picture != null ? "icon.png, " + FormatBytes(new FileInfo(ServerImageFile).Length) : "The image is not a PNG of 256 KB or less";
+                }
+            } catch (Exception) { picture = null; }
+            ShowServerImage(picture, note);
+        }
+
+        // Writes the message and the image. A text that did not change leaves its file as it is.
+        void SaveServerInfo()
+        {
+            string motd = motdBox.Text.Trim();
+            if (motd != motdLoaded) {
+                if (motd.Length == 0) { if (File.Exists(MotdFile)) File.Delete(MotdFile); }
+                else {
+                    Directory.CreateDirectory(Path.GetDirectoryName(MotdFile));
+                    File.WriteAllBytes(MotdFile, new UTF8Encoding(false).GetBytes(motd));
+                }
+                motdLoaded = motd;
+            }
+            if (imageChosen != null) {
+                string problem = ServerImageProblem(imageChosen);
+                if (problem != null) throw new IOException("The image of the server: " + problem);
+                Directory.CreateDirectory(Path.GetDirectoryName(ServerImageFile));
+                File.Copy(imageChosen, ServerImageFile, true);
+            } else if (imageRemoved && File.Exists(ServerImageFile)) File.Delete(ServerImageFile);
+            imageChosen = null;
+            imageRemoved = false;
+        }
+
         void UpdateOverRosaRows()
         {
+            ShowOverRosaOnlyRows(overRosaBox.On);
             if (overRosaExtra != null) overRosaExtra.Visible = overRosaBox.On;
             if (mapTable != null && mapRow >= 0) {
                 mapTable.RowStyles[mapRow].Height = overRosaBox.On ? mapHeight : 0;
@@ -353,12 +509,18 @@ namespace SubVulpes
             if (tabLabels.ContainsKey("Plugins")) tabLabels["Plugins"].SetText(on ? "Plugins & Mods" : "Plugins");
             if (pluginSubTabs.Count > 0) pluginSubTabs[0].SetText(on ? "My Plugins & Mods" : "My Plugins");
             if (overRosaExtra != null) overRosaExtra.Visible = on;
+            ShowOverRosaOnlyRows(on);
             if (mapTable != null && mapRow >= 0) {
                 mapTable.RowStyles[mapRow].Height = on ? mapHeight : 0;
                 if (mapBox != null) mapBox.Visible = on;
                 mapTable.PerformLayout();
             }
             if (installButton != null) { installButton.Text = InstallLabel(); installButton.Glyph = "download"; }
+            // The kind filter exists only with mods in the table. Without OverRosa the table shows plugins alone.
+            if (pluginKind != null) {
+                pluginKind.Visible = on;
+                if (!on && kindFilter != 0) { kindFilter = 0; pluginKind.SelectedIndex = 0; }
+            }
             if (pluginGrid != null) RebuildPlugins();
         }
 
@@ -392,6 +554,7 @@ namespace SubVulpes
             policy.Save();
             // The server reads overrosa/mods.ini when it starts.
             WriteRequireAll(requireAllBox.On);
+            SaveServerInfo();
         }
 
         readonly Dictionary<string, Badge> restartBadges = new Dictionary<string, Badge>();
@@ -560,6 +723,7 @@ namespace SubVulpes
             string refusal = policy.Get("refusal", "This server does not take this client.");
             refusalBox.Text = refusal.Length == 0 ? "This server does not take this client." : refusal;
             LoadMapChoices();
+            LoadServerInfo();
             loading = false;
             UpdateOverRosaRows();
             ApplyOverRosaMode();

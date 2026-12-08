@@ -192,13 +192,21 @@ The local `catalog.json` of today is the same list without the new fields. The l
 
 A mod from the Workshop shows in the list with the category Mod. The launcher installs a `.svmod` from a file with the same button as a plugin (`Install Plugin/Mod…`). It does not download a mod of the Workshop yet. With OverRosa compatibility on, the installed mods join the Plugins & Mods table of the launcher, with an icon of the kind before the name, the Skippable column and a switch that moves the folder between `overrosa/mods` and `overrosa/disabled`. While the server runs, a change of a mod waits in `overrosa/pending-mods.txt` and runs when the server stops.
 
+The table treats a mod like a plugin in these places:
+
+- **Folders.** A mod goes into a folder of the Plugins page. `plugin-folders.ini` keeps it as a `mod=<folder name>` line, next to the `plugin=<id>` lines. The folder on the disk does not change. A mod whose folder name the launcher does not touch (`SafeModFolder`) cannot go into a folder.
+- **Filter and sort.** A list next to the search box shows All, Plugins or Mods. The Skippable column sorts. A plugin has no mark and sorts before the mods.
+- **Risk, Author and Source.** The risk comes from the file types of the mod, in the levels of a plugin: Low (only map, 3D model, texture and sound types), High (another type) and Dangerous (a program, a script, a link, no extension or an unreadable folder). A background scan reads the files, and the table draws again when it ends. The author is the `author=` line of `mod.ini`. The source is Local, or GitHub with a `github=` line of `overrosa/mods.ini`.
+- **Install card.** `ModApprovalDialog` shows what a `.svmod` holds before the server tool unpacks it. `ReadModPackage` reads the header and the table in C#, with the limits of `svmod.c`, and sorts the file names with the same code as the Info tab. A package with the id of an installed mod replaces it when the server is stopped.
+- **Drop.** A `.svplugin` or a `.svmod` dropped on the window starts the same install as the button.
+
 ## Install tiers
 
 | Where the package comes from | What the user sees |
 | --- | --- |
 | Catalog, source Official | One click. A short line says what the plugin can do. |
 | Catalog, source Community | A short card with the author and the capabilities, and an Install button. |
-| A file chosen by the owner (`Install Plugin…`, or `Install Plugin/Mod…` with OverRosa compatibility on) | The full review window, with the new look. The owner confirms. |
+| A file chosen or dropped by the owner (`Install Plugin…`, or `Install Plugin/Mod…` with OverRosa compatibility on) | The full review window, with the new look. For a mod, the install card. The owner confirms. |
 
 The server stays the last check. It loads a plugin only when its approval matches the package hash.
 

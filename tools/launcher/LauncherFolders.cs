@@ -33,6 +33,13 @@ namespace SubVulpes
                 return name == null ? null : names.FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
             }
 
+            // An item is a plugin (its id) or a mod ("mod:" and the name of its folder in overrosa/mods).
+            internal static bool ItemKeyValid(string key)
+            {
+                if (key == null) return false;
+                return key.StartsWith(ModKeyPrefix, StringComparison.Ordinal) ? SafeModFolder(key.Substring(ModKeyPrefix.Length)) : PluginId(key);
+            }
+
             // The folder of a plugin, or null when the plugin is in no folder.
             internal string FolderOf(string id)
             {
@@ -106,7 +113,7 @@ namespace SubVulpes
             // Puts a plugin in a folder, or in no folder when the name is null. A plugin is in one folder at most.
             internal void Assign(string id, string name)
             {
-                if (!PluginId(id ?? "")) return;
+                if (!ItemKeyValid(id)) return;
                 string found = Find(name);
                 if (found == null) folderOf.Remove(id);
                 else folderOf[id] = found;
@@ -116,7 +123,7 @@ namespace SubVulpes
             // The order of the user becomes the given order. Plugins that it does not name keep their places after it.
             internal void SetOrder(IEnumerable<string> ids)
             {
-                var fresh = ids.Where(id => PluginId(id ?? "")).Distinct().ToList();
+                var fresh = ids.Where(ItemKeyValid).Distinct().ToList();
                 fresh.AddRange(order.Where(id => !fresh.Contains(id)));
                 order.Clear();
                 order.AddRange(fresh);
@@ -126,7 +133,7 @@ namespace SubVulpes
             // Without that other plugin the plugin goes to the end.
             internal void Place(string id, string name, string anchor, bool after)
             {
-                if (!PluginId(id ?? "") || id == anchor) return;
+                if (!ItemKeyValid(id) || id == anchor) return;
                 Assign(id, name);
                 order.Remove(id);
                 int at = anchor == null ? -1 : order.IndexOf(anchor);
@@ -159,6 +166,7 @@ namespace SubVulpes
                         string clean = CleanName(value);
                         if (clean != null && result.Find(clean) == null && result.names.Count < MaxFolders) result.names.Add(clean);
                     } else if (key == "plugin") plugins.Add(value);
+                    else if (key == "mod") plugins.Add(ModKeyPrefix + value);
                     else if (key == "closed") shut.Add(value);
                 }
                 // The plugin lines give the order. A folder counts only when the file names it.
@@ -178,7 +186,8 @@ namespace SubVulpes
                 foreach (string name in names.Where(n => closed.Contains(n))) lines.Add("closed=" + name);
                 foreach (string id in order) {
                     string name = FolderOf(id);
-                    lines.Add("plugin=" + id + (name != null ? "," + name : ""));
+                    bool mod = id.StartsWith(ModKeyPrefix, StringComparison.Ordinal);
+                    lines.Add((mod ? "mod=" + id.Substring(ModKeyPrefix.Length) : "plugin=" + id) + (name != null ? "," + name : ""));
                 }
                 return string.Join("\r\n", lines.ToArray()) + "\r\n";
             }
@@ -222,9 +231,9 @@ namespace SubVulpes
         string foldersProblem;
         // The folder row that keeps the focus after the table is drawn again.
         string focusFolder;
-        // The plugins of the table in the order that it shows them, folders or not, so that a drag can keep that order.
-        List<PluginMetadata> tableOrder = new List<PluginMetadata>();
-        // The plugins that stand under an open folder row. They get the tint and the line of their folder.
+        // The items (plugins and mods) of the table in the order that it shows them, folders or not, so that a drag can keep that order.
+        List<object> tableOrder = new List<object>();
+        // The keys of the items that stand under an open folder row. They get the tint and the line of their folder.
         readonly HashSet<string> folderMembers = new HashSet<string>();
         object dragItem;
         int dragRow = -1;
@@ -251,45 +260,89 @@ namespace SubVulpes
             catch (Exception ex) { message.Text = "Cannot save the plugin folders: " + ex.Message; }
         }
 
-        // Without a sorted column the table follows the order of the user. A plugin without a place keeps the order of the server.
-        List<PluginMetadata> CustomOrder(List<PluginMetadata> list)
+        // The key of an item of the table in the folders: the id of a plugin, "mod:" and the folder of a mod, or null.
+        static string KeyOf(object item)
         {
-            return list.Select((p, i) => new { p, i })
-                .OrderBy(x => folders.Rank(x.p.Id) < 0 ? int.MaxValue : folders.Rank(x.p.Id)).ThenBy(x => x.i)
-                .Select(x => x.p).ToList();
+            var p = item as PluginMetadata;
+            if (p != null) return p.Id;
+            var m = item as OverRosaMod;
+            return m == null ? null : ModKey(m);
         }
 
-        // The rows of the table: each folder with its plugins under it, then the plugins without a folder.
-        // A search shows only the folders that hold a match and opens them. A folder whose name matches shows all its plugins.
-        void AddPluginRows(List<PluginMetadata> sorted, List<PluginMetadata> shown, string term)
+        string ItemName(object item)
+        {
+            var p = item as PluginMetadata;
+            if (p != null) return p.DisplayName;
+            var m = item as OverRosaMod;
+            return m == null ? "" : m.Name;
+        }
+
+        // Every item that the table can list: the plugins and, with OverRosa compatibility on, the mods.
+        // The kind filter of the table chooses which kinds stay.
+        List<object> AllItems()
+        {
+            var items = new List<object>();
+            if (kindFilter != 2) items.AddRange(plugins);
+            if (overRosaMode && kindFilter != 1) items.AddRange(overRosaMods);
+            return items;
+        }
+
+        // The item of a key, or null.
+        object ItemOf(string key)
+        {
+            if (key == null) return null;
+            if (key.StartsWith(ModKeyPrefix, StringComparison.Ordinal))
+                return overRosaMods.FirstOrDefault(m => string.Equals(ModKey(m), key, StringComparison.OrdinalIgnoreCase));
+            return FindPlugin(key);
+        }
+
+        // Without a sorted column the table follows the order of the user. An item without a place keeps the order of the list:
+        // the plugins of the server first, then the mods.
+        List<object> CustomOrder(List<object> list)
+        {
+            Func<object, int> rank = o => { string k = KeyOf(o); int r = k == null ? -1 : folders.Rank(k); return r < 0 ? int.MaxValue : r; };
+            return list.Select((p, i) => new { p, i }).OrderBy(x => rank(x.p)).ThenBy(x => x.i).Select(x => x.p).ToList();
+        }
+
+        // The rows of the table: each folder with its items under it, then the items without a folder.
+        // A search shows only the folders that hold a match and opens them. A folder whose name matches shows all its items.
+        void AddItemRows(List<object> sorted, List<object> shown, string term)
         {
             bool searching = term.Length > 0;
             folderMembers.Clear();
-            tableOrder = new List<PluginMetadata>();
+            tableOrder = new List<object>();
             foreach (string name in folders.Names) {
                 bool named = searching && name.IndexOf(term, StringComparison.CurrentCultureIgnoreCase) >= 0;
-                var members = (named ? sorted : shown).Where(p => folders.FolderOf(p.Id) == name).ToList();
-                tableOrder.AddRange(sorted.Where(p => folders.FolderOf(p.Id) == name));
+                var members = (named ? sorted : shown).Where(p => folders.FolderOf(KeyOf(p)) == name).ToList();
+                tableOrder.AddRange(sorted.Where(p => folders.FolderOf(KeyOf(p)) == name));
                 if (searching && members.Count == 0 && !named) continue;
                 bool open = searching || folders.IsOpen(name);
                 int f = pluginGrid.Rows.Add(name, "", "", "", "", "", "", "");
                 pluginGrid.Rows[f].Tag = new FolderRow { Name = name, Count = members.Count, Open = open };
                 if (name == focusFolder) pluginGrid.CurrentCell = pluginGrid.Rows[f].Cells[0];
                 if (!open) continue;
-                foreach (var p in members) { folderMembers.Add(p.Id); AddPluginRow(p, true); }
+                foreach (var p in members) { folderMembers.Add(KeyOf(p)); AddItemRow(p, true); }
             }
-            tableOrder.AddRange(sorted.Where(p => folders.FolderOf(p.Id) == null));
-            foreach (var p in shown) if (folders.FolderOf(p.Id) == null) AddPluginRow(p, false);
+            tableOrder.AddRange(sorted.Where(p => folders.FolderOf(KeyOf(p)) == null));
+            foreach (var p in shown) if (folders.FolderOf(KeyOf(p)) == null) AddItemRow(p, false);
             focusFolder = null;
         }
 
-        void AddPluginRow(PluginMetadata p, bool inFolder)
+        void AddItemRow(object item, bool inFolder)
         {
-            int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "", "");
-            pluginGrid.Rows[r].Tag = p;
-            // A plugin in a folder stands under the name of its folder, after the folder icon.
+            int r;
+            var p = item as PluginMetadata;
+            var m = item as OverRosaMod;
+            if (p != null) r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "", "");
+            else {
+                string risk = ModRisk(m);
+                r = pluginGrid.Rows.Add(m.Name, m.Version, ModStateLabel(m), risk == null ? "" : risk,
+                    ModSource(m), m.Author, "", ModSkippable(m) ? "Yes" : "No");
+            }
+            pluginGrid.Rows[r].Tag = item;
+            // An item in a folder stands under the name of its folder, after the folder icon.
             if (inFolder) pluginGrid.Rows[r].Cells[0].Style.Padding = new Padding(28, 0, 0, 0);
-            if (p.Id == selectedPluginId && focusFolder == null) pluginGrid.CurrentCell = pluginGrid.Rows[r].Cells[0];
+            if (p != null && p.Id == selectedPluginId && focusFolder == null) pluginGrid.CurrentCell = pluginGrid.Rows[r].Cells[0];
         }
 
         FolderRow CurrentFolderRow()
@@ -339,7 +392,8 @@ namespace SubVulpes
                 Icons.Draw(g, "folder", e.CellBounds.X + 4, my - 8, UI.T.AccentFg);
                 var bold = UI.F(9.5f, FontStyle.Bold);
                 var small = UI.F(9f, FontStyle.Regular);
-                string count = row.Count == 0 ? "empty" : row.Count == 1 ? "1 plugin" : row.Count + " plugins";
+                string noun = overRosaMode ? "item" : "plugin";
+                string count = row.Count == 0 ? "empty" : row.Count == 1 ? "1 " + noun : row.Count + " " + noun + "s";
                 int countWidth = TextRenderer.MeasureText(g, count, small, new Size(999, 30), TextFormatFlags.NoPadding).Width;
                 int left = e.CellBounds.X + 30, room = Math.Max(0, e.CellBounds.Right - left - countWidth - 14);
                 int nameWidth = Math.Min(room, TextRenderer.MeasureText(g, row.Name, bold, new Size(999, 30), TextFormatFlags.NoPadding).Width + 2);
@@ -351,19 +405,19 @@ namespace SubVulpes
             e.Handled = true;
         }
 
-        // A plugin under an open folder: the tint of the folder, and in the switch column the line of the folder.
+        // An item under an open folder: the tint of the folder, and in the switch column the line of the folder.
         // It returns the left of the switch, which moves to the right of the line.
-        int PaintMemberCell(DataGridViewCellPaintingEventArgs e, PluginMetadata p)
+        int PaintMemberCell(DataGridViewCellPaintingEventArgs e, string key)
         {
-            if (!folderMembers.Contains(p.Id)) return 6;
+            if (key == null || !folderMembers.Contains(key)) return 6;
             bool selected = (e.State & DataGridViewElementStates.Selected) != 0;
             e.CellStyle.BackColor = FolderTint(false);
             e.CellStyle.SelectionBackColor = FolderTint(true);
             if (e.ColumnIndex != 6) return 6;
             using (var b = new SolidBrush(FolderTint(selected))) e.Graphics.FillRectangle(b, e.CellBounds);
             e.Paint(e.ClipBounds, DataGridViewPaintParts.Border);
-            bool last = e.RowIndex + 1 >= pluginGrid.Rows.Count || !(pluginGrid.Rows[e.RowIndex + 1].Tag is PluginMetadata) ||
-                !folderMembers.Contains(((PluginMetadata)pluginGrid.Rows[e.RowIndex + 1].Tag).Id);
+            string below = e.RowIndex + 1 >= pluginGrid.Rows.Count ? null : KeyOf(pluginGrid.Rows[e.RowIndex + 1].Tag);
+            bool last = below == null || !folderMembers.Contains(below);
             int x = e.CellBounds.X + GuideX, my = e.CellBounds.Y + e.CellBounds.Height / 2;
             using (var pen = new Pen(Icons.Blend(UI.T.Panel, UI.T.Accent, 0.6), 2f)) {
                 DrawGuide(e.Graphics, pen, x, e.CellBounds.Y, last ? my : e.CellBounds.Bottom, my);
@@ -399,8 +453,8 @@ namespace SubVulpes
             if (Math.Abs(e.X - dragStart.X) <= limit.Width && Math.Abs(e.Y - dragStart.Y) <= limit.Height) return;
             dragItem = pluginGrid.Rows[dragRow].Tag;
             dragRow = -1;
-            // Only a plugin row or a folder row moves. A mod row stays where it is.
-            if (!(dragItem is PluginMetadata) && !(dragItem is FolderRow)) { dragItem = null; return; }
+            // Only a row with a key moves: a plugin, a mod or a folder. A mod folder that the launcher does not touch stays where it is.
+            if (!(dragItem is FolderRow) && KeyOf(dragItem) == null) { dragItem = null; return; }
             // The table takes a drop only during its own drag. A package file dropped on it still goes to the window.
             pluginGrid.AllowDrop = true;
             try { pluginGrid.DoDragDrop("subvulpes-plugin-row", DragDropEffects.Move); }
@@ -428,13 +482,14 @@ namespace SubVulpes
             SetDrop(null);
             if (place == null || item == null) return;
             // The order on the screen becomes the order of the user, also when a column sorted it.
-            folders.SetOrder(tableOrder.Select(p => p.Id));
+            folders.SetOrder(tableOrder.Select(o => KeyOf(o)));
             sortColumn = -1;
-            var plugin = item as PluginMetadata;
+            string key = KeyOf(item);
             var folderRow = item as FolderRow;
-            if (plugin != null) {
-                folders.Place(plugin.Id, place.Folder, place.Anchor, place.After);
-                message.Text = place.Folder == null ? plugin.DisplayName + " is in no folder." : plugin.DisplayName + " is in the folder " + place.Folder + ".";
+            if (key != null) {
+                folders.Place(key, place.Folder, place.Anchor, place.After);
+                string label = ItemName(item);
+                message.Text = place.Folder == null ? label + " is in no folder." : label + " is in the folder " + place.Folder + ".";
             } else if (folderRow != null) {
                 folders.MoveFolder(folderRow.Name, place.Folder, place.After);
                 focusFolder = folderRow.Name;
@@ -458,8 +513,8 @@ namespace SubVulpes
             object tag = pluginGrid.Rows[row].Tag;
             var f = tag as FolderRow;
             if (f != null) return f.Name;
-            var p = tag as PluginMetadata;
-            return p != null && folderMembers.Contains(p.Id) ? folders.FolderOf(p.Id) : null;
+            string key = KeyOf(tag);
+            return key != null && folderMembers.Contains(key) ? folders.FolderOf(key) : null;
         }
 
         // The last row of the group of a folder: its last plugin, or the folder row when it shows none.
@@ -478,8 +533,8 @@ namespace SubVulpes
             var hit = pluginGrid.HitTest(at.X, at.Y);
             int row = hit.Type == DataGridViewHitTestType.Cell ? hit.RowIndex : -1;
             int lastRow = pluginGrid.Rows.Count - 1;
-            var plugin = dragItem as PluginMetadata;
-            if (plugin != null) {
+            string dragKey = KeyOf(dragItem);
+            if (dragKey != null) {
                 if (row < 0) {
                     // Below the rows: the end of the plugins without a folder.
                     if (at.Y < pluginGrid.ColumnHeadersHeight) return null;
@@ -488,11 +543,11 @@ namespace SubVulpes
                 var over = pluginGrid.Rows[row].Tag;
                 var f = over as FolderRow;
                 if (f != null) return new DropPlace { Folder = f.Name, Into = true, FrameRow = row };
-                var target = over as PluginMetadata;
-                if (target == null || target.Id == plugin.Id) return null;
+                string targetKey = KeyOf(over);
+                if (targetKey == null || targetKey == dragKey) return null;
                 Rectangle box = pluginGrid.GetRowDisplayRectangle(row, false);
                 bool after = at.Y >= box.Top + box.Height / 2;
-                return new DropPlace { Folder = RowFolder(row), Anchor = target.Id, After = after, LineY = after ? box.Bottom - 1 : box.Top };
+                return new DropPlace { Folder = RowFolder(row), Anchor = targetKey, After = after, LineY = after ? box.Bottom - 1 : box.Top };
             }
             var moving = dragItem as FolderRow;
             if (moving == null) return null;
@@ -538,7 +593,7 @@ namespace SubVulpes
         {
             var menu = Dropdown.Menu();
             string name = row.Name;
-            var choose = MenuItem("Choose Plugins…");
+            var choose = MenuItem(overRosaMode ? "Choose Plugins and Mods…" : "Choose Plugins…");
             var rename = MenuItem("Rename…");
             var open = MenuItem(row.Open ? "Collapse" : "Expand");
             var delete = MenuItem("Delete Folder…");
@@ -555,8 +610,9 @@ namespace SubVulpes
             menu.Show(Cursor.Position);
         }
 
-        // The Move to Folder submenu of a plugin row: each folder, a new folder, and no folder.
-        ToolStripMenuItem MoveMenu(PluginMetadata p, ContextMenuStrip owner)
+        // The Move to Folder submenu of a plugin row or a mod row: each folder, a new folder, and no folder.
+        // The key is the one of the item. An item without a key (a mod folder that the launcher does not touch) has a disabled menu.
+        ToolStripMenuItem MoveMenu(string key, ContextMenuStrip owner)
         {
             var move = MenuItem("Move to Folder");
             var sub = (ToolStripDropDownMenu)move.DropDown;
@@ -565,12 +621,13 @@ namespace SubVulpes
             sub.BackColor = UI.T.Panel;
             sub.Renderer = owner.Renderer;
             sub.Font = owner.Font;
-            string id = p.Id, current = folders.FolderOf(p.Id);
+            string id = key, current = folders.FolderOf(key);
+            move.Enabled = key != null;
             foreach (string name in folders.Names) {
                 var item = MenuItem(name);
                 item.Checked = name == current;
                 string target = name;
-                item.Click += delegate { MovePlugin(id, target); };
+                item.Click += delegate { MoveItem(id, target); };
                 sub.Items.Add(item);
             }
             if (sub.Items.Count > 0) sub.Items.Add(new ToolStripSeparator());
@@ -579,31 +636,46 @@ namespace SubVulpes
             var none = MenuItem("No Folder");
             none.Checked = current == null;
             none.Enabled = current != null;
-            none.Click += delegate { MovePlugin(id, null); };
+            none.Click += delegate { MoveItem(id, null); };
             sub.Items.Add(fresh);
             sub.Items.Add(none);
             return move;
         }
 
-        void MovePlugin(string id, string name)
+        void MoveItem(string key, string name)
         {
-            PluginMetadata p = FindPlugin(id);
-            if (p == null) return;
-            folders.Assign(id, name);
+            object item = ItemOf(key);
+            if (item == null) return;
+            folders.Assign(key, name);
             SaveFolders();
             RebuildPlugins();
-            message.Text = name == null ? p.DisplayName + " is in no folder." : p.DisplayName + " is in the folder " + name + ".";
+            string label = ItemName(item);
+            message.Text = name == null ? label + " is in no folder." : label + " is in the folder " + name + ".";
         }
 
-        // The choices of the folder window: every installed plugin by name, with its folder when it has another one.
+        // The items that a folder can hold: the plugins and, with OverRosa compatibility on, the mods that the launcher can move.
+        // The filter of the table does not matter here.
+        List<object> FolderItems()
+        {
+            var items = new List<object>(plugins);
+            if (overRosaMode) items.AddRange(overRosaMods.Where(m => ModKey(m) != null));
+            return items;
+        }
+
+        string FolderListLabel()
+        {
+            return overRosaMode ? "Plugins and mods in this folder" : "Plugins in this folder";
+        }
+
+        // The choices of the folder window: every installed item by name, with its folder when it has another one.
         List<string[]> FolderChoices(string folder, string extra)
         {
             var choices = new List<string[]>();
-            foreach (var p in plugins.OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase)) {
-                string now = folders.FolderOf(p.Id);
-                string label = p.DisplayName + (now != null && now != folder ? "   (in " + now + ")" : "");
-                bool on = (folder != null && now == folder) || p.Id == extra;
-                choices.Add(new[] { p.Id, label, on ? "1" : "0" });
+            foreach (var item in FolderItems().OrderBy(o => ItemName(o), StringComparer.CurrentCultureIgnoreCase)) {
+                string key = KeyOf(item), now = folders.FolderOf(key);
+                string label = ItemName(item) + (item is OverRosaMod ? "   (mod)" : "") + (now != null && now != folder ? "   (in " + now + ")" : "");
+                bool on = (folder != null && now == folder) || key == extra;
+                choices.Add(new[] { key, label, on ? "1" : "0" });
             }
             return choices;
         }
@@ -611,7 +683,7 @@ namespace SubVulpes
         // Makes a folder. A plugin id in `first` starts checked, for the New Folder item of the row menu.
         void NewFolder(string first)
         {
-            using (var dialog = new FolderDialog("New Folder", "Create", "", FolderChoices(null, first), n => folders.Problem(n, null))) {
+            using (var dialog = new FolderDialog("New Folder", "Create", "", FolderChoices(null, first), n => folders.Problem(n, null), FolderListLabel())) {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 folders.Add(dialog.FolderName);
                 foreach (string id in dialog.Chosen) folders.Assign(id, dialog.FolderName);
@@ -623,11 +695,12 @@ namespace SubVulpes
 
         void ChooseFolderPlugins(string name)
         {
-            using (var dialog = new FolderDialog(name, "Save", null, FolderChoices(name, null), null)) {
+            using (var dialog = new FolderDialog(name, "Save", null, FolderChoices(name, null), null, FolderListLabel())) {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                foreach (var p in plugins) {
-                    if (dialog.Chosen.Contains(p.Id)) folders.Assign(p.Id, name);
-                    else if (folders.FolderOf(p.Id) == name) folders.Assign(p.Id, null);
+                foreach (var item in FolderItems()) {
+                    string key = KeyOf(item);
+                    if (dialog.Chosen.Contains(key)) folders.Assign(key, name);
+                    else if (folders.FolderOf(key) == name) folders.Assign(key, null);
                 }
             }
             focusFolder = name;
@@ -648,8 +721,9 @@ namespace SubVulpes
 
         void DeleteFolder(string name)
         {
-            int count = plugins.Count(p => folders.FolderOf(p.Id) == name);
-            if (count > 0 && MessageBox.Show(this, "Delete the folder " + name + "? Its " + (count == 1 ? "plugin stays" : count + " plugins stay") +
+            int count = FolderItems().Count(p => folders.FolderOf(KeyOf(p)) == name);
+            string noun = overRosaMode ? "item" : "plugin";
+            if (count > 0 && MessageBox.Show(this, "Delete the folder " + name + "? Its " + (count == 1 ? noun + " stays" : count + " " + noun + "s stay") +
                 " installed and move to the list without a folder. Nothing else changes.", AppTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             folders.Delete(name);
             SaveFolders();
@@ -668,9 +742,11 @@ namespace SubVulpes
             readonly List<string[]> choices;
             readonly Func<string, string> check;
 
-            internal FolderDialog(string title, string verb, string name, List<string[]> choices, Func<string, string> check)
+            // The words over the list name the items of the list: plugins, or plugins and mods.
+            internal FolderDialog(string title, string verb, string name, List<string[]> choices, Func<string, string> check, string listLabel = null)
             {
                 this.choices = choices; this.check = check;
+                if (listLabel == null) listLabel = "Plugins in this folder";
                 Text = title;
                 StartPosition = FormStartPosition.CenterParent;
                 Font = UI.F(9.5f, FontStyle.Regular);
@@ -691,10 +767,10 @@ namespace SubVulpes
                     table.Controls.Add(nameField, 0, 2);
                 }
                 if (choices != null) {
-                    table.Controls.Add(new Label { Text = "Plugins in this folder", AutoSize = true, UseMnemonic = false, Tag = "muted", Margin = new Padding(3, 0, 3, 4) }, 0, 3);
-                    list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, AccessibleName = "Plugins in this folder" };
+                    table.Controls.Add(new Label { Text = listLabel, AutoSize = true, UseMnemonic = false, Tag = "muted", Margin = new Padding(3, 0, 3, 4) }, 0, 3);
+                    list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, AccessibleName = listLabel };
                     foreach (string[] choice in choices) list.Items.Add(choice[1], choice[2] == "1");
-                    if (choices.Count == 0) { list.Items.Add("No plugin is installed."); list.Enabled = false; }
+                    if (choices.Count == 0) { list.Items.Add("Nothing is installed."); list.Enabled = false; }
                     table.Controls.Add(list, 0, 4);
                 }
                 table.Controls.Add(problem, 0, 5);

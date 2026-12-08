@@ -27,6 +27,9 @@ namespace SubVulpes
         bool sortAscending = true;
         string selectedPluginId;
         OverRosaMod selectedMod;
+        // What the table lists with OverRosa compatibility on: 0 plugins and mods, 1 plugins, 2 mods.
+        int kindFilter;
+        Dropdown pluginKind;
         FlatButton installButton;
         readonly List<Control> pluginSubPages = new List<Control>();
         readonly Dictionary<string, Image> pluginIcons = new Dictionary<string, Image>();
@@ -201,39 +204,69 @@ namespace SubVulpes
             return selectedPluginId;
         }
 
-        string SortKey(PluginMetadata p, int column)
+        // The columns that sort the table: the ones that hold text. The switch column does not.
+        static bool SortableColumn(int column) { return (column >= 0 && column <= 5) || column == 7; }
+
+        // The text that a column sorts by. A plugin has no Skippable mark, so it sorts before the mods.
+        string SortKey(object item, int column)
         {
-            return column == 0 ? p.DisplayName : column == 1 ? p.Version : column == 2 ? StateLabel(p) : column == 4 ? SourceOfPlugin(p) : column == 5 ? AuthorOf(p) : RiskOf(p) == "low" ? "1" : RiskOf(p) == "high" ? "2" : "3";
+            var p = item as PluginMetadata;
+            if (p != null)
+                return column == 0 ? p.DisplayName : column == 1 ? p.Version : column == 2 ? StateLabel(p) : column == 4 ? SourceOfPlugin(p) :
+                    column == 5 ? AuthorOf(p) : column == 7 ? "" : RiskRank(RiskOf(p));
+            var m = (OverRosaMod)item;
+            return column == 0 ? m.Name : column == 1 ? m.Version : column == 2 ? ModStateLabel(m) : column == 4 ? ModSource(m) :
+                column == 5 ? m.Author : column == 7 ? (ModSkippable(m) ? "Yes" : "No") : RiskRank(ModRisk(m));
+        }
+
+        // The risk sorts from low to highest. A mod that is still scanned has no risk yet and sorts first.
+        static string RiskRank(string level)
+        {
+            return level == "low" ? "1" : level == "high" ? "2" : level == null ? "0" : "3";
+        }
+
+        // The words of the Status column for a mod.
+        string ModStateLabel(OverRosaMod m)
+        {
+            return ModWaits(m) ? "Restart Required" : m.Enabled ? "On" : "Off";
+        }
+
+        bool ItemMatches(object item, string term)
+        {
+            var p = item as PluginMetadata;
+            if (p != null) return p.DisplayName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 || p.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+            var m = (OverRosaMod)item;
+            return m.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 || m.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         void RebuildPlugins()
         {
             if (pluginGrid == null) return;
             rebuilding = true;
+            // The plugins of the server and, with OverRosa compatibility on, its mods. The status of a mod shows On or Off:
+            // the folder overrosa/mods is on, overrosa/disabled is off. The Skippable column says if a player can join without it.
             // Without a sorted column the table keeps the order that the user made by dragging the rows.
-            var sorted = sortColumn >= 0 && sortColumn <= 5 ? new List<PluginMetadata>(plugins) : CustomOrder(plugins);
+            bool sortedByColumn = SortableColumn(sortColumn);
+            var items = AllItems();
+            var sorted = sortedByColumn ? items : CustomOrder(items);
             string term = pluginSearch == null ? "" : pluginSearch.Text.Trim();
-            if (sortColumn >= 0 && sortColumn <= 5)
-                sorted.Sort((a, b) => (sortAscending ? 1 : -1) * string.Compare(SortKey(a, sortColumn), SortKey(b, sortColumn), StringComparison.OrdinalIgnoreCase));
-            var shown = new List<PluginMetadata>();
-            foreach (var p in sorted)
-                if (term.Length == 0 || p.DisplayName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 || p.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) shown.Add(p);
-            pluginGrid.Rows.Clear();
-            AddPluginRows(sorted, shown, term);
-            // The mods of the server join the list when OverRosa compatibility is on. The status shows On or Off:
-            // the folder overrosa/mods is on, overrosa/disabled is off. The Skippable column says if a player
-            // can join without the mod.
-            if (overRosaMode) {
-                foreach (var m in overRosaMods) {
-                    if (term.Length > 0 && m.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 &&
-                        m.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    int r = pluginGrid.Rows.Add(m.Name, m.Version, ModWaits(m) ? "Restart Required" : m.Enabled ? "On" : "Off", "", "This server", "", "",
-                        ModSkippable(m) ? "Yes" : "No");
-                    pluginGrid.Rows[r].Tag = m;
-                }
+            if (sortedByColumn) {
+                // A stable sort: items with the same text keep the order of the list.
+                int column = sortColumn;
+                var numbered = sorted.Select((o, i) => new { o, i, key = SortKey(o, column) });
+                var ordered = sortAscending ? numbered.OrderBy(x => x.key, StringComparer.OrdinalIgnoreCase) : numbered.OrderByDescending(x => x.key, StringComparer.OrdinalIgnoreCase);
+                sorted = ordered.ThenBy(x => x.i).Select(x => x.o).ToList();
             }
+            var shown = new List<object>();
+            foreach (var p in sorted)
+                if (term.Length == 0 || ItemMatches(p, term)) shown.Add(p);
+            pluginGrid.Rows.Clear();
+            AddItemRows(sorted, shown, term);
             foreach (DataGridViewColumn col in pluginGrid.Columns)
                 col.HeaderCell.SortGlyphDirection = col.Index == sortColumn ? (sortAscending ? SortOrder.Ascending : SortOrder.Descending) : SortOrder.None;
+            // A kind that the filter hides cannot stay chosen.
+            if (!overRosaMode || kindFilter == 1) selectedMod = null;
+            if (kindFilter == 2) selectedPluginId = null;
             // The list of mods was read again. The chosen mod is the new object of the same folder, and its row stays chosen.
             if (selectedMod != null) {
                 string chosenFolder = selectedMod.Folder;
@@ -256,6 +289,8 @@ namespace SubVulpes
                 }
             }
             RenderPluginDetail();
+            // The risk of a mod comes from a scan of its files. The scan runs in the background and draws the table again.
+            LoadModContent();
         }
 
         // ------------------------------------------------------------ the page
@@ -723,11 +758,14 @@ namespace SubVulpes
 
         void ModInfoTab(FlowLayoutPanel flow, OverRosaMod m)
         {
+            ModContentInfo content = CachedModContent(m) ?? ModContent(ModDirectory(m));
+            string risk = ContentRisk(content);
             InfoTable(flow, new[] {
                 new[] { "ID", m.Id }, new[] { "Version", m.Version.Length > 0 ? m.Version : "Not stated" },
+                new[] { "Author", m.Author.Length > 0 ? m.Author : "Not stated" },
+                new[] { "Risk", ModRiskText(risk) },
                 new[] { "Folder", m.Folder }, new[] { "Source", m.Address },
-                new[] { "Skippable", ModSkippableText(m) } });
-            ModContentInfo content = ModContent(Path.Combine(m.Enabled ? OverRosaModsFolder : OverRosaOffFolder, m.Folder));
+                new[] { "Skippable", ModSkippableText(m) } }, content.Dangerous ? new[] { 3 } : new int[0]);
             var rows = new List<string[]> { new[] { "Scope", content.Scope.Length > 0 ? content.Scope : "None" } };
             if (content.Other.Length > 0) rows.Add(new[] { "Other", content.Other });
             var permissions = new List<Permission>();
@@ -828,8 +866,14 @@ namespace SubVulpes
             LoadFolders();
             pluginSearch = new SearchBox(260) { Location = new Point(0, 6), Height = 34 };
             pluginSearch.TextChanged += delegate { RebuildPlugins(); };
+            // The kind filter shows only with OverRosa compatibility on, when the table holds plugins and mods.
+            pluginKind = new Dropdown(130) { Location = new Point(272, 6), Height = 34, Visible = overRosaMode, AccessibleName = "Show" };
+            pluginKind.Items.AddRange(new object[] { "All", "Plugins", "Mods" });
+            pluginKind.SelectedIndex = Math.Min(Math.Max(kindFilter, 0), 2);
+            pluginKind.SelectedIndexChanged += delegate { kindFilter = pluginKind.SelectedIndex; RebuildPlugins(); };
             bar.Controls.Add(buttons);
             bar.Controls.Add(pluginSearch);
+            bar.Controls.Add(pluginKind);
 
             pluginDetail = new Panel { Dock = DockStyle.Right, Width = 380, Padding = new Padding(16), Tag = "panel", AutoScroll = true };
             var gap = new Panel { Dock = DockStyle.Right, Width = 12 };
@@ -844,7 +888,7 @@ namespace SubVulpes
             pluginGrid.Columns[0].FillWeight = 170;
             pluginGrid.Columns[1].FillWeight = 70;
             pluginGrid.Columns[2].FillWeight = 120;
-            pluginGrid.Columns[3].FillWeight = 80;
+            pluginGrid.Columns[3].FillWeight = 100;
             pluginGrid.Columns[4].FillWeight = 80;
             pluginGrid.Columns[5].FillWeight = 80;
             pluginGrid.Columns[6].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
@@ -853,7 +897,7 @@ namespace SubVulpes
             pluginGrid.Columns[6].DisplayIndex = 0;
             // The Skippable column tells if a player can join without a mod. A plugin has no such mark.
             pluginGrid.Columns.Add("sk", "Skippable");
-            pluginGrid.Columns[7].FillWeight = 70;
+            pluginGrid.Columns[7].FillWeight = 85;
             pluginGrid.Columns[7].DisplayIndex = 5;
             // An icon before the name tells a plugin from a mod.
             pluginGrid.Columns[0].DefaultCellStyle.Padding = new Padding(KindIconRoom, 0, 0, 0);
@@ -873,7 +917,7 @@ namespace SubVulpes
             {
                 if (e.Button == MouseButtons.Left)
                 {
-                    if (e.ColumnIndex > 5) return;
+                    if (!SortableColumn(e.ColumnIndex)) return;
                     // A third click on the same title gives back the order of the user.
                     if (sortColumn == e.ColumnIndex && !sortAscending) sortColumn = -1;
                     else {
@@ -983,7 +1027,7 @@ namespace SubVulpes
                 };
                 menu.Items.Add(item);
             }
-            if (clicked >= 0 && clicked <= 5) {
+            if (SortableColumn(clicked)) {
                 menu.Items.Add(new ToolStripSeparator());
                 var up = new ToolStripMenuItem("Sort ascending") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
                 var down = new ToolStripMenuItem("Sort descending") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
@@ -1014,7 +1058,7 @@ namespace SubVulpes
             uninstall.Click += async delegate { await UninstallPlugin(id); };
             menu.Items.Add(toggle);
             menu.Items.Add(review);
-            menu.Items.Add(MoveMenu(p, menu));
+            menu.Items.Add(MoveMenu(p.Id, menu));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(copy);
             menu.Items.Add(uninstall);
@@ -1104,44 +1148,30 @@ namespace SubVulpes
             if (e.RowIndex < 0) return;
             var folderRow = pluginGrid.Rows[e.RowIndex].Tag as FolderRow;
             if (folderRow != null) { PaintFolderCell(e, folderRow); return; }
-            var mod = pluginGrid.Rows[e.RowIndex].Tag as OverRosaMod;
-            if (mod != null) {
-                if (e.ColumnIndex == 0) { PaintKindCell(e, "mod"); return; }
-                if (e.ColumnIndex != 2 && e.ColumnIndex != 6) return;
-                e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
-                var mg = e.Graphics;
-                mg.SmoothingMode = SmoothingMode.AntiAlias;
-                int modY = e.CellBounds.Y + e.CellBounds.Height / 2;
-                if (e.ColumnIndex == 2) {
-                    bool waits = ModWaits(mod);
-                    using (var b = new SolidBrush(StateColor(waits ? "restart" : mod.Enabled ? "active" : "disabled")))
-                        mg.FillEllipse(b, e.CellBounds.X + 6, modY - 4, 8, 8);
-                    TextRenderer.DrawText(mg, waits ? "Restart Required" : mod.Enabled ? "On" : "Off", UI.F(9.5f, FontStyle.Regular),
-                        new Rectangle(e.CellBounds.X + 20, e.CellBounds.Y, e.CellBounds.Width - 20, e.CellBounds.Height), UI.T.Fg,
-                        TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
-                } else {
-                    Switch.Draw(mg, new Rectangle(e.CellBounds.X + 6, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), ModWillBeOn(mod));
-                }
-                e.Handled = true;
-                return;
-            }
-            var p = pluginGrid.Rows[e.RowIndex].Tag as PluginMetadata;
-            if (p == null) return;
-            // A plugin in an open folder takes the tint of the folder. In the switch column the line of the folder pushes the switch right.
-            int switchLeft = PaintMemberCell(e, p);
-            if (e.ColumnIndex == 0) { PaintKindCell(e, "plugin"); return; }
+            object tag = pluginGrid.Rows[e.RowIndex].Tag;
+            var mod = tag as OverRosaMod;
+            var p = tag as PluginMetadata;
+            if (mod == null && p == null) return;
+            // An item in an open folder takes the tint of the folder. In the switch column the line of the folder pushes the switch right.
+            string key = KeyOf(tag);
+            int switchLeft = PaintMemberCell(e, key);
+            if (e.ColumnIndex == 0) { PaintKindCell(e, mod != null ? "mod" : "plugin"); return; }
             if (e.ColumnIndex != 2 && e.ColumnIndex != 3 && e.ColumnIndex != 6) return;
-            if (e.ColumnIndex != 6 || !folderMembers.Contains(p.Id))
+            // A mod whose risk is not known yet (the scan is running) shows no pill.
+            string level = mod != null ? ModRisk(mod) : RiskOf(p);
+            if (e.ColumnIndex == 3 && level == null) return;
+            if (e.ColumnIndex != 6 || key == null || !folderMembers.Contains(key))
                 e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             int my = e.CellBounds.Y + e.CellBounds.Height / 2;
             if (e.ColumnIndex == 2) {
-                using (var b = new SolidBrush(StateColor(p.State))) g.FillEllipse(b, e.CellBounds.X + 6, my - 4, 8, 8);
-                TextRenderer.DrawText(g, StateLabel(p), UI.F(9.5f, FontStyle.Regular), new Rectangle(e.CellBounds.X + 20, e.CellBounds.Y, e.CellBounds.Width - 20, e.CellBounds.Height),
+                string state = mod == null ? p.State : ModWaits(mod) ? "restart" : mod.Enabled ? "active" : "disabled";
+                using (var b = new SolidBrush(StateColor(state))) g.FillEllipse(b, e.CellBounds.X + 6, my - 4, 8, 8);
+                TextRenderer.DrawText(g, mod == null ? StateLabel(p) : ModStateLabel(mod), UI.F(9.5f, FontStyle.Regular), new Rectangle(e.CellBounds.X + 20, e.CellBounds.Y, e.CellBounds.Width - 20, e.CellBounds.Height),
                     UI.T.Fg, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
             } else if (e.ColumnIndex == 3) {
-                string level = RiskOf(p), risk = RiskText(level);
+                string risk = mod != null ? ModRiskText(level) : RiskText(level);
                 Color rc = RiskColor(level);
                 var rf = UI.F(9f, FontStyle.Regular);
                 int rw = TextRenderer.MeasureText(g, risk, rf, new Size(999, 30), TextFormatFlags.NoPadding).Width + 20;
@@ -1149,7 +1179,7 @@ namespace SubVulpes
                 using (var path = UI.Round(pill, UI.Radius)) using (var b = new SolidBrush(Icons.Blend(UI.T.Panel, rc, 0.16))) g.FillPath(b, path);
                 TextRenderer.DrawText(g, risk, rf, pill, rc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             } else if (e.ColumnIndex == 6) {
-                Switch.Draw(g, new Rectangle(e.CellBounds.X + switchLeft, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), p.State != "disabled");
+                Switch.Draw(g, new Rectangle(e.CellBounds.X + switchLeft, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), mod != null ? ModWillBeOn(mod) : p.State != "disabled");
             }
             e.Handled = true;
         }

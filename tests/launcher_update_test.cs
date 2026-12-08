@@ -293,6 +293,69 @@ namespace SubVulpes
             for (int i = 0; i < LauncherForm.PluginFolders.MaxFolders - 1; i++) folders.Add("F" + i);
             if (folders.Problem("One more", null) == null)
                 throw new Exception("The folder limit was not kept.");
+            // A mod stands in a folder like a plugin. Its line starts with mod= and its key is the folder name of the mod.
+            var withMods = LauncherForm.PluginFolders.Parse("folder=Visual\r\nmod=hud_pack,Visual\r\nplugin=p.one\r\nmod=bad/name,Visual\r\nmod=city remake");
+            if (withMods.FolderOf("mod:hud_pack") != "Visual" || withMods.FolderOf("mod:city remake") != null || withMods.FolderOf("mod:bad/name") != null ||
+                withMods.Rank("mod:hud_pack") != 0 || withMods.Rank("p.one") != 1 || withMods.Rank("mod:city remake") != 2 || withMods.Rank("mod:bad/name") != -1)
+                throw new Exception("A mod line of the folder file was read wrongly.");
+            string modText = withMods.Format();
+            if (!modText.Contains("mod=hud_pack,Visual\r\n") || !modText.Contains("mod=city remake\r\n") || modText.Contains("plugin=mod:") ||
+                LauncherForm.PluginFolders.Parse(modText).Format() != modText)
+                throw new Exception("The mod lines did not survive a save and a read.");
+        }
+
+        // A .svmod file in the format of src/plugins/svmod.c: a header, a table (name, size, hash) and the data of each file.
+        static byte[] ModFile(string[] names, string[] contents)
+        {
+            var stream = new MemoryStream();
+            var writer = new BinaryWriter(stream);
+            writer.Write(0x444d5653u); writer.Write(1u); writer.Write((uint)names.Length); writer.Write(0u);
+            for (int i = 0; i < names.Length; i++) {
+                byte[] name = System.Text.Encoding.UTF8.GetBytes(names[i]);
+                writer.Write((uint)name.Length); writer.Write(name);
+                writer.Write((uint)contents[i].Length); writer.Write(new byte[32]);
+            }
+            foreach (string content in contents) writer.Write(System.Text.Encoding.UTF8.GetBytes(content));
+            return stream.ToArray();
+        }
+
+        // The card of a mod install reads the package before the server tool unpacks it.
+        static void CheckModPackage()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "sv-mod-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try {
+                string good = Path.Combine(dir, "good.svmod");
+                File.WriteAllBytes(good, ModFile(new[] { "mod.ini", "data/city.sbc", "icons.png", "helper.dll" },
+                    new[] { "id=hud_pack\r\nname=HUD Pack\r\nversion=0.3\r\nauthor=Vulpzin\r\nrequired=1\r\n", "map", "png", "mz" }));
+                var package = LauncherForm.ReadModPackage(good);
+                if (package.Id != "hud_pack" || package.Name != "HUD Pack" || package.Version != "0.3" || package.Author != "Vulpzin" ||
+                    !package.ManifestRequired || package.Files != 4)
+                    throw new Exception("The package manifest was read wrongly.");
+                if (package.Content.Scope != "Map (.sbc), Textures (.png)" || package.Content.Other != ".dll" || !package.Content.Dangerous)
+                    throw new Exception("The package content was sorted wrongly: " + package.Content.Scope + " / " + package.Content.Other);
+                string clean = Path.Combine(dir, "clean.svmod");
+                File.WriteAllBytes(clean, ModFile(new[] { "mod.ini", "sound/beep.ogg" }, new[] { "id=beeps\r\n", "ogg" }));
+                var plain = LauncherForm.ReadModPackage(clean);
+                if (plain.Name != "beeps" || plain.Content.Scope != "Sounds (.ogg)" || plain.Content.Other.Length != 0 || plain.Content.Dangerous)
+                    throw new Exception("A clean package was sorted wrongly.");
+                // Each of these files must be refused: no mod.ini, a bad id, a short file and a bad header.
+                byte[] noIni = ModFile(new[] { "data/city.sbc" }, new[] { "map" });
+                byte[] badId = ModFile(new[] { "mod.ini" }, new[] { "id=../evil\r\n" });
+                byte[] whole = ModFile(new[] { "mod.ini" }, new[] { "id=ok\r\n" });
+                byte[] cut = new byte[whole.Length - 2];
+                Array.Copy(whole, cut, cut.Length);
+                byte[] header = (byte[])whole.Clone();
+                header[0] = 0;
+                int index = 0;
+                foreach (byte[] bad in new[] { noIni, badId, cut, header }) {
+                    string path = Path.Combine(dir, "bad" + index++ + ".svmod");
+                    File.WriteAllBytes(path, bad);
+                    bool refused = false;
+                    try { LauncherForm.ReadModPackage(path); } catch (IOException) { refused = true; }
+                    if (!refused) throw new Exception("A bad package was accepted: case " + (index - 1) + ".");
+                }
+            } finally { Directory.Delete(dir, true); }
         }
 
         [STAThread]
@@ -342,6 +405,7 @@ namespace SubVulpes
             CheckChangeWindow();
             CheckUninstall();
             CheckPluginFolders();
+            CheckModPackage();
             CheckCommunityCard();
             CheckVersionNames();
             CheckLook();

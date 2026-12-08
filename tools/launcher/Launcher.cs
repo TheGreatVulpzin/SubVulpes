@@ -362,8 +362,13 @@ namespace SubVulpes
             ClientSize = new Size(1000, 680);
             MinimumSize = new Size(820, 560);
             AllowDrop = true;
-            DragEnter += (s, e) => { if (ZipOf(e) != null) e.Effect = DragDropEffects.Copy; };
-            DragDrop += async (s, e) => { string zip = ZipOf(e); if (zip != null) await InstallUpdate(zip); };
+            DragEnter += (s, e) => { if (ZipOf(e) != null || PackageOf(e) != null) e.Effect = DragDropEffects.Copy; };
+            DragDrop += async (s, e) =>
+            {
+                string zip = ZipOf(e), package = PackageOf(e);
+                if (zip != null) await InstallUpdate(zip);
+                else if (package != null) await InstallDropped(package);
+            };
 
             BackColor = UI.T.Win;
             // The tab headers of the control stay hidden. The bar at the top of the window draws the tabs.
@@ -1553,6 +1558,31 @@ namespace SubVulpes
         {
             var files = e.Data.GetData(DataFormats.FileDrop) as string[];
             return files != null && files.Length == 1 && files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? files[0] : null;
+        }
+
+        // A plugin package (.svplugin) or a mod package (.svmod) that the user drops on the window. One file only.
+        static string PackageOf(DragEventArgs e)
+        {
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null || files.Length != 1) return null;
+            string extension = Path.GetExtension(files[0]);
+            return extension.Equals(".svplugin", StringComparison.OrdinalIgnoreCase) || extension.Equals(".svmod", StringComparison.OrdinalIgnoreCase) ? files[0] : null;
+        }
+
+        // The same install as the button of the Plugins page, with the page in front so that the user sees the answer.
+        // A mod needs OverRosa compatibility, because the page lists mods only then.
+        async Task InstallDropped(string file)
+        {
+            if (Path.GetExtension(file).Equals(".svmod", StringComparison.OrdinalIgnoreCase)) {
+                if (!overRosaMode) { message.Text = "Turn on OverRosa compatibility in Server Settings to install a mod."; return; }
+                ShowPage("Plugins");
+                ShowPluginSub(0);
+                await InstallMod(file);
+            } else {
+                ShowPage("Plugins");
+                ShowPluginSub(0);
+                await InstallPlugin(file);
+            }
         }
 
         async Task ChooseUpdate()
