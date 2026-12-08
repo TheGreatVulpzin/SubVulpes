@@ -174,25 +174,24 @@ namespace SubVulpes
         {
             if (pluginGrid == null) return;
             rebuilding = true;
-            var shown = new List<PluginMetadata>();
+            // Without a sorted column the table keeps the order that the user made by dragging the rows.
+            var sorted = sortColumn >= 0 && sortColumn <= 5 ? new List<PluginMetadata>(plugins) : CustomOrder(plugins);
             string term = pluginSearch == null ? "" : pluginSearch.Text.Trim();
-            foreach (var p in plugins)
-                if (term.Length == 0 || p.DisplayName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 || p.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) shown.Add(p);
             if (sortColumn >= 0 && sortColumn <= 5)
-                shown.Sort((a, b) => (sortAscending ? 1 : -1) * string.Compare(SortKey(a, sortColumn), SortKey(b, sortColumn), StringComparison.OrdinalIgnoreCase));
+                sorted.Sort((a, b) => (sortAscending ? 1 : -1) * string.Compare(SortKey(a, sortColumn), SortKey(b, sortColumn), StringComparison.OrdinalIgnoreCase));
+            var shown = new List<PluginMetadata>();
+            foreach (var p in sorted)
+                if (term.Length == 0 || p.DisplayName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 || p.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) shown.Add(p);
             pluginGrid.Rows.Clear();
-            foreach (var p in shown) {
-                int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "");
-                pluginGrid.Rows[r].Tag = p;
-                if (p.Id == selectedPluginId) pluginGrid.CurrentCell = pluginGrid.Rows[r].Cells[0];
-            }
+            AddPluginRows(sorted, shown, term);
             foreach (DataGridViewColumn col in pluginGrid.Columns)
                 col.HeaderCell.SortGlyphDirection = col.Index == sortColumn ? (sortAscending ? SortOrder.Ascending : SortOrder.Descending) : SortOrder.None;
             rebuilding = false;
             if (selectedPluginId == null || FindPlugin(selectedPluginId) == null) {
-                var first = shown.FirstOrDefault();
-                selectedPluginId = first == null ? null : first.Id;
-                if (first != null) pluginGrid.CurrentCell = pluginGrid.Rows[0].Cells[0];
+                // The first plugin row of the table, which may stand under a folder row.
+                DataGridViewRow first = pluginGrid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => r.Tag is PluginMetadata);
+                selectedPluginId = first == null ? null : ((PluginMetadata)first.Tag).Id;
+                if (first != null) pluginGrid.CurrentCell = first.Cells[0];
             }
             RenderPluginDetail();
         }
@@ -633,10 +632,14 @@ namespace SubVulpes
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 6, 0, 0) };
             var refresh = new FlatButton("Refresh") { Margin = new Padding(0), Glyph = "refresh" };
             var install = new FlatButton("Install from File…") { Glyph = "download" };
+            var folder = new FlatButton("New Folder…") { Glyph = "folder-plus" };
             refresh.Click += async delegate { await RefreshPlugins(); };
             install.Click += async delegate { await InstallPlugin(); };
+            folder.Click += delegate { NewFolder(null); };
             buttons.Controls.Add(refresh);
             buttons.Controls.Add(install);
+            buttons.Controls.Add(folder);
+            LoadFolders();
             pluginSearch = new SearchBox(260) { Location = new Point(0, 6), Height = 34 };
             pluginSearch.TextChanged += delegate { RebuildPlugins(); };
             bar.Controls.Add(buttons);
@@ -676,7 +679,7 @@ namespace SubVulpes
             pluginGrid.Columns[4].FillWeight = 80;
             pluginGrid.Columns[5].FillWeight = 80;
             pluginGrid.Columns[6].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-            pluginGrid.Columns[6].Width = 60;
+            pluginGrid.Columns[6].Width = 72;
             // The switch stands at the left of the row. The column keeps its index, so the code that reads it does not change.
             pluginGrid.Columns[6].DisplayIndex = 0;
             foreach (DataGridViewColumn col in pluginGrid.Columns) col.SortMode = DataGridViewColumnSortMode.Programmatic;
@@ -688,18 +691,30 @@ namespace SubVulpes
                 if (e.Button == MouseButtons.Left)
                 {
                     if (e.ColumnIndex > 5) return;
-                    sortAscending = sortColumn == e.ColumnIndex ? !sortAscending : true;
-                    sortColumn = e.ColumnIndex;
+                    // A third click on the same title gives back the order of the user.
+                    if (sortColumn == e.ColumnIndex && !sortAscending) sortColumn = -1;
+                    else {
+                        sortAscending = sortColumn == e.ColumnIndex ? !sortAscending : true;
+                        sortColumn = e.ColumnIndex;
+                    }
                     RebuildPlugins();
                     return;
                 }
                 PluginColumnMenu(e.ColumnIndex);
             };
             pluginGrid.CellPainting += PaintPluginCell;
+            // Drag a plugin into a folder, out of it or to another place. Drag a folder to change the order of the folders.
+            pluginGrid.MouseDown += TableMouseDown;
+            pluginGrid.MouseMove += TableMouseMove;
+            pluginGrid.DragOver += TableDragOver;
+            pluginGrid.DragDrop += TableDragDrop;
+            pluginGrid.Paint += PaintDrop;
             pluginGrid.AccessibleName = "Plugins";
-            // Space turns the chosen plugin on or off, like the switch in the last column.
+            // Space turns the chosen plugin on or off, like the switch in the last column. On a folder row it opens or closes the folder.
             pluginGrid.KeyDown += delegate (object s, KeyEventArgs e)
             {
+                FolderRow folderRow = CurrentFolderRow();
+                if (folderRow != null) { if (FolderKey(folderRow, e.KeyCode)) e.Handled = true; return; }
                 if (e.KeyCode != Keys.Space || selectedPluginId == null) return;
                 PluginMetadata chosen = FindPlugin(selectedPluginId);
                 if (chosen != null) ToggleFromTable(chosen);
@@ -716,7 +731,15 @@ namespace SubVulpes
             };
             pluginGrid.CellMouseClick += delegate (object s, DataGridViewCellMouseEventArgs e)
             {
-                if (e.Button != MouseButtons.Right || e.RowIndex < 0) return;
+                if (e.RowIndex < 0) return;
+                // A click on a folder row opens or closes the folder. A right click shows its menu.
+                var folderRow = pluginGrid.Rows[e.RowIndex].Tag as FolderRow;
+                if (folderRow != null) {
+                    if (e.Button == MouseButtons.Left) SetFolderOpen(folderRow.Name, !folderRow.Open);
+                    else if (e.Button == MouseButtons.Right) { pluginGrid.CurrentCell = pluginGrid.Rows[e.RowIndex].Cells[0]; FolderMenu(folderRow); }
+                    return;
+                }
+                if (e.Button != MouseButtons.Right) return;
                 var p = pluginGrid.Rows[e.RowIndex].Tag as PluginMetadata;
                 if (p == null) return;
                 selectedPluginId = p.Id;
@@ -766,6 +789,10 @@ namespace SubVulpes
                 down.Click += delegate { sortColumn = clicked; sortAscending = false; RebuildPlugins(); };
                 menu.Items.Add(up);
                 menu.Items.Add(down);
+                // The order that the user made by dragging the rows.
+                var custom = new ToolStripMenuItem("My order") { Checked = sortColumn < 0, ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+                custom.Click += delegate { sortColumn = -1; RebuildPlugins(); };
+                menu.Items.Add(custom);
             }
             menu.Show(Cursor.Position);
         }
@@ -785,6 +812,7 @@ namespace SubVulpes
             uninstall.Click += async delegate { await UninstallPlugin(id); };
             menu.Items.Add(toggle);
             menu.Items.Add(review);
+            menu.Items.Add(MoveMenu(p, menu));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(copy);
             menu.Items.Add(uninstall);
@@ -863,10 +891,16 @@ namespace SubVulpes
 
         void PaintPluginCell(object s, DataGridViewCellPaintingEventArgs e)
         {
-            if (e.RowIndex < 0 || (e.ColumnIndex != 2 && e.ColumnIndex != 3 && e.ColumnIndex != 6)) return;
+            if (e.RowIndex < 0) return;
+            var folderRow = pluginGrid.Rows[e.RowIndex].Tag as FolderRow;
+            if (folderRow != null) { PaintFolderCell(e, folderRow); return; }
             var p = pluginGrid.Rows[e.RowIndex].Tag as PluginMetadata;
             if (p == null) return;
-            e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
+            // A plugin in an open folder takes the tint of the folder. In the switch column the line of the folder pushes the switch right.
+            int switchLeft = PaintMemberCell(e, p);
+            if (e.ColumnIndex != 2 && e.ColumnIndex != 3 && e.ColumnIndex != 6) return;
+            if (e.ColumnIndex != 6 || !folderMembers.Contains(p.Id))
+                e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             int my = e.CellBounds.Y + e.CellBounds.Height / 2;
@@ -883,7 +917,7 @@ namespace SubVulpes
                 using (var path = UI.Round(pill, UI.Radius)) using (var b = new SolidBrush(Icons.Blend(UI.T.Panel, rc, 0.16))) g.FillPath(b, path);
                 TextRenderer.DrawText(g, risk, rf, pill, rc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             } else if (e.ColumnIndex == 6) {
-                Switch.Draw(g, new Rectangle(e.CellBounds.X + 6, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), p.State != "disabled");
+                Switch.Draw(g, new Rectangle(e.CellBounds.X + switchLeft, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), p.State != "disabled");
             }
             e.Handled = true;
         }

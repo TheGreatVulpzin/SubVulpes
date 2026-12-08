@@ -42,9 +42,17 @@ Plugins add features to the server.
 - **highest**: runs inside the server with full access to it.
 Turn on only plugins that you trust.
 ## The table
-Select a column title to sort. Right-click a title to choose the columns. Risk and Source are hidden at first.
+Select a column title to sort. Select it a third time, or right-click a title and select **My order**, to see your own order again. Right-click a title to choose the columns. Risk and Source are hidden at first.
+## Folders and order
+Folders only arrange the list. A folder never turns a plugin on or off, never changes its approval and never changes `plugins\plugins.ini`, so the server runs the same plugins.
+- **New Folder…** asks for a name and for the plugins that go in the folder. A plugin is in one folder at most.
+- Select a folder row to open or close it. Space, Left and Right do the same with the keyboard.
+- Drag a plugin onto a folder to put it there. Drag it between two plugins to change its place. Drag it among the plugins without a folder, or below the last row, to take it out of its folder.
+- Drag a folder to change the order of the folders.
+- Right-click a folder to choose its plugins, rename it or delete it. A deleted folder leaves its plugins installed, without a folder.
+The launcher keeps the folders and your order in `plugin-folders.ini` next to `launcher.ini`. The server never reads that file. An update of the launcher keeps it, and a plugin with the same id stays in its folder when you choose another server folder.
 ## Right-click a plugin
-The menu turns the plugin on or off, opens the approval review, copies the id and uninstalls the plugin.
+The menu turns the plugin on or off, opens the approval review, moves the plugin to a folder, copies the id and uninstalls the plugin.
 ## Workshop
 The Workshop tab lists the plugins of the SubVulpes Workshop. The launcher checks the signature of the list, and keeps a saved copy for when you are offline. Select **Refresh** to read it again. Select **Install** to install a plugin, or select a card to see its page and its pictures. An official plugin installs at once. A plugin of the community shows its review first. When the server runs, the install waits and runs at the next start that you make. **Update** shows when the catalog has a newer version.
 ## Uninstall
