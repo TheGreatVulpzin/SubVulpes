@@ -712,10 +712,14 @@ namespace SubVulpes
             d.MaximumSize = new Size(330, 0);
             d.Margin = new Padding(0, 0, 0, 12);
             flow.Controls.Add(d);
-            var state = L("Status: " + ModStatusText(m), false, true);
-            state.MaximumSize = new Size(330, 0);
-            state.Margin = new Padding(0, 0, 0, 12);
-            flow.Controls.Add(state);
+            // On and Off already show in the table and on the button. The line stays for a change that waits for a restart.
+            string status = ModStatusText(m);
+            if (status != "On" && status != "Off") {
+                var state = L(status, false, true);
+                state.MaximumSize = new Size(330, 0);
+                state.Margin = new Padding(0, 0, 0, 12);
+                flow.Controls.Add(state);
+            }
             if (m.Map) {
                 var n = L("This mod replaces the map. A player cannot join without it.", false, false);
                 n.MaximumSize = new Size(330, 0);
@@ -1246,10 +1250,14 @@ namespace SubVulpes
             d.MaximumSize = new Size(330, 0);
             d.Margin = new Padding(0, 0, 0, 12);
             flow.Controls.Add(d);
-            var state = L("Status: " + StateLabel(p) + (p.Reason.Length > 0 ? ". " + p.Reason : ""), false, true);
-            state.MaximumSize = new Size(330, 0);
-            state.Margin = new Padding(0, 0, 0, 12);
-            flow.Controls.Add(state);
+            // A plain On or Off shows in the table. The line stays for Error, Approval Needed, a restart or a reason.
+            bool plain = (p.State == "active" || p.State == "ready" || p.State == "disabled") && p.Reason.Length == 0;
+            if (!plain) {
+                var state = L(StateLabel(p) + (p.Reason.Length > 0 ? ". " + p.Reason : ""), false, true);
+                state.MaximumSize = new Size(330, 0);
+                state.Margin = new Padding(0, 0, 0, 12);
+                flow.Controls.Add(state);
+            }
             if (p.State == "restart") {
                 var restart = new FlatButton("Restart server") { Glyph = "restart", Enabled = server != null && !stopping, Margin = new Padding(0, 0, 0, 12) };
                 restart.Width = 340;
