@@ -115,6 +115,11 @@ OfferError offer_parse(const char *json, size_t length, const OfferLimits *limit
  * the file urls.txt of a mod. */
 int offer_url_ok(const char *url);
 
+/* Say if the address passes offer_url_ok and its host is one of GitHub (github.com, raw.githubusercontent.com,
+ * release-assets.githubusercontent.com or objects.githubusercontent.com). The host program gives no other
+ * address to a client, and the client uses no other. An address with a port is not a GitHub address. */
+int offer_url_github(const char *url);
+
 /* Free what offer_parse made. It is safe on an empty offer. */
 void offer_free(Offer *offer);
 

@@ -60,6 +60,27 @@ int offer_url_ok(const char *url)
     return url_ok(url);
 }
 
+/* The hosts of GitHub for a file: a repository (and its releases), the raw files, and the two hosts that a
+ * release redirects to. The client has the same list (url_default_trusted), and a test compares the two. */
+static const char *const github_hosts[] = {"github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com",
+                                           "objects.githubusercontent.com"};
+
+int offer_url_github(const char *url)
+{
+    size_t length, i;
+    const char *host;
+
+    if (!url_ok(url))
+        return 0;
+    host = url + 8;
+    for (length = 0; host[length] && host[length] != '/' && host[length] != '?'; length++)
+        ;
+    for (i = 0; i < sizeof github_hosts / sizeof github_hosts[0]; i++)
+        if (strlen(github_hosts[i]) == length && _strnicmp(host, github_hosts[i], length) == 0)
+            return 1;
+    return 0;
+}
+
 static int hash_ok(const char *hash)
 {
     int i;

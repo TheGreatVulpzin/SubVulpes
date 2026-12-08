@@ -265,6 +265,45 @@ static int walk(Scan *scan, const char *relative, int depth)
 
 #define URLS_FILE_MAX 65536
 
+/* Add one address to a file of the mod. "source" names where the address came from, for the issues.
+ * An address that names no file, breaks the rules, or is the fifth of a file is left out with an issue. */
+static void append_url(HostCatalog *catalog, HostMod *mod, const char *path, const char *address, const char *source)
+{
+    HostFile *file = NULL;
+    char who[160];
+    size_t length;
+    int i;
+
+    /* issue() takes two text arguments, so the mod and the source go into one. */
+    snprintf(who, sizeof who, "%s: %s", mod->folder, source);
+    for (i = 0; i < mod->file_count; i++)
+        if (strcmp(mod->files[i].path, path) == 0)
+            file = &mod->files[i];
+    if (file == NULL) {
+        issue(catalog, "mod %s names the file %s, which the mod does not have", who, path);
+        return;
+    }
+    if (!offer_url_ok(address)) {
+        issue(catalog, "mod %s has an address that the rules refuse for %s", who, path);
+        return;
+    }
+    /* A client downloads only from GitHub, so an address on another website is left out (the host gives the file). */
+    if (!offer_url_github(address)) {
+        issue(catalog, "mod %s has an address for %s that is not on GitHub: it is left out", who, path);
+        return;
+    }
+    if (file->url_count >= OFFER_MAX_URLS) {
+        issue(catalog, "mod %s has more than 4 addresses for %s", who, path);
+        return;
+    }
+    length = strlen(address);
+    file->urls[file->url_count] = malloc(length + 1);
+    if (file->urls[file->url_count] != NULL) {
+        memcpy(file->urls[file->url_count], address, length + 1);
+        file->url_count++;
+    }
+}
+
 /* Read urls.txt: each line is the path of a file of the mod, a space and an address. A line that does not fit
  * a file, or breaks the rules of an address, or is the fifth address of a file, is left out with an issue. */
 static void read_urls(HostCatalog *catalog, const HostFs *fs, HostMod *mod)
@@ -280,8 +319,6 @@ static void read_urls(HostCatalog *catalog, const HostFs *fs, HostMod *mod)
     while (at < size) {
         size_t end = at, length, split;
         char line[OFFER_PATH_SIZE + OFFER_MAX_URL + 2];
-        HostFile *file = NULL;
-        int i;
 
         while (end < size && data[end] != '\n')
             end++;
@@ -295,24 +332,7 @@ static void read_urls(HostCatalog *catalog, const HostFs *fs, HostMod *mod)
                 ;
             if (line[split] == ' ') {
                 line[split] = 0;
-                for (i = 0; i < mod->file_count; i++)
-                    if (strcmp(mod->files[i].path, line) == 0)
-                        file = &mod->files[i];
-                if (file == NULL) {
-                    issue(catalog, "mod %s: urls.txt names the file %s, which the mod does not have", mod->folder, line);
-                } else if (!offer_url_ok(line + split + 1)) {
-                    issue(catalog, "mod %s: urls.txt has an address that the rules refuse for %s", mod->folder, line);
-                } else if (file->url_count >= OFFER_MAX_URLS) {
-                    issue(catalog, "mod %s: urls.txt has more than 4 addresses for %s", mod->folder, line);
-                } else {
-                    size_t url_length = strlen(line + split + 1);
-
-                    file->urls[file->url_count] = malloc(url_length + 1);
-                    if (file->urls[file->url_count] != NULL) {
-                        memcpy(file->urls[file->url_count], line + split + 1, url_length + 1);
-                        file->url_count++;
-                    }
-                }
+                append_url(catalog, mod, line, line + split + 1, "urls.txt");
             } else {
                 issue(catalog, "mod %s: a line of urls.txt has no address", mod->folder, "");
             }
@@ -322,8 +342,47 @@ static void read_urls(HostCatalog *catalog, const HostFs *fs, HostMod *mod)
     free(data);
 }
 
+/* The override of a mod id, or NULL. */
+static const HostModOverride *find_override(const HostModOverride *overrides, int count, const char *id)
+{
+    int i;
+
+    if (overrides == NULL || count <= 0)
+        return NULL;
+    for (i = 0; i < count; i++)
+        if (overrides[i].id != NULL && _stricmp(overrides[i].id, id) == 0)
+            return &overrides[i];
+    return NULL;
+}
+
+/* The extra addresses of the override of a mod. Each line is "path url", as urls.txt. */
+static void apply_url_override(HostCatalog *catalog, HostMod *mod, const HostModOverride *overrides, int count)
+{
+    const HostModOverride *override = find_override(overrides, count, mod->id);
+    int i;
+
+    if (override == NULL || override->urls == NULL)
+        return;
+    for (i = 0; i < override->url_count; i++) {
+        const char *line = override->urls[i];
+        char path[OFFER_PATH_SIZE];
+        size_t split = 0;
+
+        if (line == NULL)
+            continue;
+        while (line[split] != 0 && line[split] != ' ')
+            split++;
+        if (line[split] != ' ' || split == 0 || split >= sizeof path)
+            continue;
+        memcpy(path, line, split);
+        path[split] = 0;
+        append_url(catalog, mod, path, line + split + 1, "an override");
+    }
+}
+
 /* Read the manifest and the files of one folder. Return 1 when the mod joins the catalog. */
-static int mod_add(HostCatalog *catalog, const HostFs *fs, const OfferLimits *limits, const char *folder_name, int deep)
+static int mod_add(HostCatalog *catalog, const HostFs *fs, const OfferLimits *limits, const char *folder_name, int deep,
+                   const HostModOverride *overrides, int override_count)
 {
     Scan scan;
     HostMod *mod = &catalog->mods[catalog->mod_count];
@@ -408,24 +467,34 @@ static int mod_add(HostCatalog *catalog, const HostFs *fs, const OfferLimits *li
         memset(mod, 0, sizeof *mod);
         return 0;
     }
+    /* The owner of the server decides the final required mark. */
+    {
+        const HostModOverride *override = find_override(overrides, override_count, mod->id);
+
+        if (override != NULL && override->required >= 0)
+            mod->required = override->required;
+    }
     if (mod->sim && !mod->required) {
-        issue(catalog, "mod %s: has a world file and needs required=1 in mod.ini", folder_name, "");
+        issue(catalog, "mod %s: has a world file and needs required=1", folder_name, "");
         free(mod->files);
         memset(mod, 0, sizeof *mod);
         return 0;
     }
     read_urls(catalog, fs, mod);
+    apply_url_override(catalog, mod, overrides, override_count);
     catalog->bytes += mod->bytes;
     catalog->mod_count++;
     return 1;
 }
 
-int host_catalog_scan(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits)
+int host_catalog_scan(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits,
+                      const HostModOverride *overrides, int override_count)
 {
-    return host_catalog_scan_deep(catalog, fs, root, limits, 0);
+    return host_catalog_scan_deep(catalog, fs, root, limits, 0, overrides, override_count);
 }
 
-int host_catalog_scan_deep(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits, int deep)
+int host_catalog_scan_deep(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits, int deep,
+                           const HostModOverride *overrides, int override_count)
 {
     EntryList list;
     int i;
@@ -445,9 +514,22 @@ int host_catalog_scan_deep(HostCatalog *catalog, const HostFs *fs, const char *r
             issue(catalog, "mod %s: more mods than the offer allows, left out", list.items[i].name, "");
             continue;
         }
-        mod_add(catalog, fs, limits, list.items[i].name, deep);
+        mod_add(catalog, fs, limits, list.items[i].name, deep, overrides, override_count);
     }
     free(list.items);
+    /* An override that names no mod is a mistake of the config. */
+    if (overrides != NULL)
+        for (i = 0; i < override_count; i++) {
+            int m, found = 0;
+
+            if (overrides[i].id == NULL)
+                continue;
+            for (m = 0; m < catalog->mod_count; m++)
+                if (_stricmp(catalog->mods[m].id, overrides[i].id) == 0)
+                    found = 1;
+            if (!found)
+                issue(catalog, "an override names the mod %s, which is not in the catalog", overrides[i].id, "");
+        }
     return catalog->mod_count;
 }
 

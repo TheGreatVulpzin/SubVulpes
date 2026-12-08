@@ -91,6 +91,11 @@ typedef struct HostConfig {
     int deep_check;
     /* The path of a PNG for the image of the server (at most 256 KB), as the fs reads it, or NULL. */
     const char *icon_path;
+    /* The overrides of the mods: the final required mark and extra download addresses, set by the owner
+     * of the server. An override applies to the mod with the same id (no case). A required of -1 keeps the
+     * value of mod.ini. An address that names no file or breaks the rules is left out with an issue. */
+    const HostModOverride *overrides;
+    int override_count;
     /* The limits of the table of peers, or 0 for the default (HOST_PER_IP, HOST_PER_BLOCK, HOST_WAITING_PER_IP and
      * HOST_WAITING_PER_BLOCK). A value is kept between 1 and HOST_MAX_ENTRIES. A server with many players behind
      * one address, for example a LAN party, raises the first two. Keep the waiting limits small. */

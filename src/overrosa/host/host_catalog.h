@@ -26,6 +26,18 @@ typedef struct HostFs {
     unsigned char *(*read_file)(void *context, const char *path, size_t max, size_t *size);
 } HostFs;
 
+/* An override of a mod from the config of the server. It sets the final required mark and adds
+ * download addresses, so the owner of the server does not rewrite mod.ini or urls.txt. */
+typedef struct HostModOverride {
+    /* The id of the mod (the name of its folder). */
+    const char *id;
+    /* The final required mark: 1 required, 0 optional, -1 keep the value of mod.ini. */
+    int required;
+    /* Extra addresses, one "path url" string each, as the lines of urls.txt. */
+    const char *const *urls;
+    int url_count;
+} HostModOverride;
+
 typedef struct HostFile {
     char path[OFFER_PATH_SIZE];
     char sha256[65];
@@ -69,14 +81,18 @@ typedef struct HostCatalog {
  *   - a mod with a world file says required=1 in its manifest.
  * A file urls.txt may list addresses for the files: one line for each address, the path of the file, a
  * space and the address (at most 4 for a file). A line that breaks the rules is ignored with an issue.
- * A file that names no slot (for example a readme) is ignored with an issue. More than OFFER_MAX_MODS
- * mods, or more than OFFER_MAX_FILES files in a mod, leave the rest out with an issue.
+ * An override sets the final required mark of a mod and adds addresses, as urls.txt does. An override
+ * that names no mod, or an address of an override that names no file or breaks the rules, is ignored
+ * with an issue. A file that names no slot (for example a readme) is ignored with an issue. More than
+ * OFFER_MAX_MODS mods, or more than OFFER_MAX_FILES files in a mod, leave the rest out with an issue.
  * Return the number of mods in the catalog. */
-int host_catalog_scan(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits);
+int host_catalog_scan(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits,
+                      const HostModOverride *overrides, int override_count);
 
 /* The same scan. With "deep" set to 1, each file also goes through the full check of its type
  * (host_content_problem), so a file that the client would refuse is left out with an issue. */
-int host_catalog_scan_deep(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits, int deep);
+int host_catalog_scan_deep(HostCatalog *catalog, const HostFs *fs, const char *root, const OfferLimits *limits, int deep,
+                           const HostModOverride *overrides, int override_count);
 
 void host_catalog_free(HostCatalog *catalog);
 

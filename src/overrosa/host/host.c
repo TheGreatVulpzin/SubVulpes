@@ -115,7 +115,8 @@ HostScan *host_scan(const HostConfig *config)
     if (scan == NULL)
         return NULL;
     limits = config->limits.file == 0 ? offer_default_limits() : config->limits;
-    host_catalog_scan_deep(&scan->catalog, config->fs, config->root, &limits, config->deep_check);
+    host_catalog_scan_deep(&scan->catalog, config->fs, config->root, &limits, config->deep_check,
+                           config->overrides, config->override_count);
     load_info(config, scan);
     return scan;
 }
