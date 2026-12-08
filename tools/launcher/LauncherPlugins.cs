@@ -593,7 +593,7 @@ namespace SubVulpes
             mark.Tag = m.Required ? "warn" : null;
             var id = L("Id: " + m.Id, false, true);
             id.Location = new Point(0, 110);
-            var folder = L("Folder: overrosa/mods/" + m.Folder, false, true);
+            var folder = L("Folder: overrosa/" + (m.Enabled ? "mods/" : "disabled/") + m.Folder, false, true);
             folder.Location = new Point(0, 134);
             var map = L(m.Map ? "This mod brings map files, so it is always required." : "No map file.", false, true);
             map.Location = new Point(0, 158);
