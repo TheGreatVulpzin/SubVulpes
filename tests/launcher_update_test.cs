@@ -247,7 +247,6 @@ namespace SubVulpes
             }
         }
 
-        [STAThread]
         // The folders of the Plugins page: the file format, a damaged file, rename, delete and the name rules.
         static void CheckPluginFolders()
         {
@@ -296,6 +295,7 @@ namespace SubVulpes
                 throw new Exception("The folder limit was not kept.");
         }
 
+        [STAThread]
         static int Main(string[] arguments)
         {
             serverBuild = arguments.Length == 1 ? Path.GetFullPath(arguments[0]) :

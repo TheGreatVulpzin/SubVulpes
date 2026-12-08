@@ -239,7 +239,8 @@ namespace SubVulpes
             catch (Exception ex) {
                 folders = new PluginFolders();
                 foldersProblem = "Cannot read plugin-folders.ini: " + ex.Message;
-                message.Text = foldersProblem;
+                // The status bar may not exist yet when the page loads. SaveFolders shows the problem later.
+                if (message != null) message.Text = foldersProblem;
             }
         }
 
