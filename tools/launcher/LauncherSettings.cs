@@ -354,7 +354,7 @@ namespace SubVulpes
                 if (mapBox != null) mapBox.Visible = on;
                 mapTable.PerformLayout();
             }
-            if (installModButton != null) installModButton.Visible = on;
+            if (installButton != null) { installButton.Text = InstallLabel(); installButton.Glyph = "download"; }
             if (pluginGrid != null) RebuildPlugins();
         }
 

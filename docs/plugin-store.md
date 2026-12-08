@@ -190,7 +190,7 @@ The local `catalog.json` of today is the same list without the new fields. The l
 5. The Workshop tab marks a plugin that has a newer version than the installed one, and offers Update.
 6. The launcher reuses the update code that exists (`ReleaseUpdate`: the request, the download and the checksum).
 
-A mod from the Workshop shows in the list with the category Mod. The launcher does not install a mod yet: the owner unpacks the `.svmod` into `overrosa/mods` on the server. With OverRosa compatibility on, the installed mods join the Plugins & Mods table of the launcher, with the category, the reason that a mod is required and a switch that moves the folder between `overrosa/mods` and `overrosa/disabled`.
+A mod from the Workshop shows in the list with the category Mod. The launcher installs a `.svmod` from a file with the same button as a plugin (`Install Plugin/Mod…`). It does not download a mod of the Workshop yet. With OverRosa compatibility on, the installed mods join the Plugins & Mods table of the launcher, with the category, the reason that a mod is required and a switch that moves the folder between `overrosa/mods` and `overrosa/disabled`.
 
 ## Install tiers
 
@@ -198,7 +198,7 @@ A mod from the Workshop shows in the list with the category Mod. The launcher do
 | --- | --- |
 | Catalog, source Official | One click. A short line says what the plugin can do. |
 | Catalog, source Community | A short card with the author and the capabilities, and an Install button. |
-| A file chosen by the owner (`Install from File…`) | The full review window, with the new look. The owner confirms. |
+| A file chosen by the owner (`Install Plugin…`, or `Install Plugin/Mod…` with OverRosa compatibility on) | The full review window, with the new look. The owner confirms. |
 
 The server stays the last check. It loads a plugin only when its approval matches the package hash.
 

@@ -56,7 +56,7 @@ Turn on only plugins that you trust.
 Select a column title to sort. Select it a third time, or right-click a title and select **My order**, to see your own order again. Right-click a title to choose the columns. Risk, Source and Author are hidden at first. The **Category** column says Plugin, Mod or Bundle. A plugin shows On, Off, Error or Approval Needed. A mod shows On, because the folder is loaded.
 ## Mods
 With OverRosa compatibility on, the table lists the mods of `overrosa/mods`. The **Required** column says why a player must have the mod: **Map** (the mod brings map files), **Owner** (a required= line of `overrosa/mods.ini`), **All** (require_all=1), **Manifest** (required=1 in its mod.ini) or **No**. A mod change needs a restart.
-**Install Mod…** unpacks a `.svmod` into `overrosa/mods`. The switch of a mod moves its folder to `overrosa/disabled` and back, so the owner can keep a mod and turn it off. Stop the server first.
+The install button reads **Install Plugin/Mod…** and takes a `.svplugin` or a `.svmod`. A `.svmod` is unpacked into `overrosa/mods`. The switch of a mod moves its folder to `overrosa/disabled` and back, so the owner can keep a mod and turn it off. Stop the server first.
 ## Folders and order
 Folders only arrange the list. A folder never turns a plugin on or off, never changes its approval and never changes `plugins\plugins.ini`, so the server runs the same plugins.
 - **New Folder…** asks for a name and for the plugins that go in the folder. A plugin is in one folder at most.
@@ -72,7 +72,7 @@ The Workshop tab lists the plugins of the SubVulpes Workshop. The launcher check
 ## Uninstall
 **Uninstall…** deletes a plugin: its folder and its approval. The data that the plugin saved stays. Stop the server first. A required plugin, or a plugin that another plugin needs, stays.
 ## Install
-Use `Install from File…` for a `.svplugin` file. The launcher shows what the plugin can do before it installs.
+Use **Install Plugin…** for a `.svplugin` file. The launcher shows what the plugin can do before it installs.
 ## Approval
 A plugin needs your approval before it runs. **Review approval…** shows the review again. Stop the server first.
 ## Settings of a plugin

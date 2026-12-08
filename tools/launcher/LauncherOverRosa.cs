@@ -142,16 +142,33 @@ namespace SubVulpes
             RebuildPlugins();
         }
 
-        // Installs a .svmod into overrosa/mods with the server tool. The server must be stopped.
-        async Task InstallMod()
+        // The text of the install button. With OverRosa compatibility on, the same button takes a mod too.
+        string InstallLabel()
+        {
+            return overRosaMode ? "Install Plugin/Mod…" : "Install Plugin…";
+        }
+
+        // One button and one file picker for both kinds. A .svmod is a mod (only with OverRosa compatibility on).
+        // Any other file is a plugin package.
+        async Task InstallFromFile()
         {
             if (pluginBusy || updating) return;
-            if (server != null) { message.Text = "Stop the server before you install a mod."; return; }
             string file;
-            using (var dialog = new OpenFileDialog { Filter = "OverRosa mod (*.svmod)|*.svmod", Title = "Install a mod" }) {
+            string filter = overRosaMode ? "Plugin or mod (*.svplugin;*.svmod;*.zip)|*.svplugin;*.svmod;*.zip"
+                                         : "Plugin package (*.svplugin;*.zip)|*.svplugin;*.zip";
+            using (var dialog = new OpenFileDialog { Filter = filter, Title = overRosaMode ? "Install a plugin or a mod" : "Install a plugin" }) {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 file = dialog.FileName;
             }
+            if (overRosaMode && Path.GetExtension(file).Equals(".svmod", StringComparison.OrdinalIgnoreCase)) await InstallMod(file);
+            else await InstallPlugin(file);
+        }
+
+        // Installs a .svmod into overrosa/mods with the server tool. The server must be stopped.
+        async Task InstallMod(string file)
+        {
+            if (pluginBusy || updating) return;
+            if (server != null) { message.Text = "Stop the server before you install a mod."; return; }
             pluginBusy = true;
             SetState(serverState);
             try {

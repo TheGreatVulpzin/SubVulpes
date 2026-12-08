@@ -27,7 +27,7 @@ namespace SubVulpes
         bool sortAscending = true;
         string selectedPluginId;
         OverRosaMod selectedMod;
-        FlatButton installModButton;
+        FlatButton installButton;
         readonly List<Control> pluginSubPages = new List<Control>();
         readonly Dictionary<string, Image> pluginIcons = new Dictionary<string, Image>();
         readonly List<TabLabel> pluginSubTabs = new List<TabLabel>();
@@ -469,8 +469,8 @@ namespace SubVulpes
             var text = L(why, false, true);
             text.MaximumSize = new Size(620, 0);
             text.Location = new Point(24, 54);
-            var install = new FlatButton("Install from File…") { Glyph = "download", Location = new Point(24, 100) };
-            install.Click += async delegate { await InstallPlugin(); };
+            var install = new FlatButton(InstallLabel()) { Glyph = "download", Location = new Point(24, 100) };
+            install.Click += async delegate { await InstallFromFile(); };
             card.Controls.AddRange(new Control[] { title, text, install });
             return card;
         }
@@ -679,16 +679,13 @@ namespace SubVulpes
             var bar = new Panel { Dock = DockStyle.Top, Height = 46 };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 6, 0, 0) };
             var refresh = new FlatButton("Refresh") { Margin = new Padding(0), Glyph = "refresh" };
-            var install = new FlatButton("Install from File…") { Glyph = "download" };
-            installModButton = new FlatButton("Install Mod…") { Glyph = "download", Visible = overRosaMode };
+            installButton = new FlatButton(InstallLabel()) { Glyph = "download" };
             var folder = new FlatButton("New Folder…") { Glyph = "folder-plus" };
             refresh.Click += async delegate { await RefreshPlugins(); };
-            install.Click += async delegate { await InstallPlugin(); };
-            installModButton.Click += async delegate { await InstallMod(); };
+            installButton.Click += async delegate { await InstallFromFile(); };
             folder.Click += delegate { NewFolder(null); };
             buttons.Controls.Add(refresh);
-            buttons.Controls.Add(install);
-            buttons.Controls.Add(installModButton);
+            buttons.Controls.Add(installButton);
             buttons.Controls.Add(folder);
             LoadFolders();
             pluginSearch = new SearchBox(260) { Location = new Point(0, 6), Height = 34 };
