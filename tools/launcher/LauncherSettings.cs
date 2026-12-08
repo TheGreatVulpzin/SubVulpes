@@ -273,16 +273,17 @@ namespace SubVulpes
                 // The message and the image are for OverRosa players: they show only with OverRosa compatibility on.
                 // They stand outside the OverRosa section, with the other facts about the server.
                 mapTable = t;
-                int motdRow = t.RowCount;
-                AddRow(t, "MOTD Message", "Shown to OverRosa players where they accept the mods.", motdBox, null);
-                overRosaOnlyRows.Add(new KeyValuePair<int, float>(motdRow, t.RowStyles[motdRow].Height));
+                // The name and the image say who the server is. The two messages follow. The password comes last.
                 AddRow(t, "Server Name", null, nameBox, null);
                 int imageRow = t.RowCount;
                 AddRow(t, "Server Image", null, ServerImageControl(), null);
                 t.RowStyles[imageRow].Height = 84;
                 overRosaOnlyRows.Add(new KeyValuePair<int, float>(imageRow, 84));
-                AddRow(t, "Admin Password", "In the game, type /admin and this password.", Inline(passwordBox, show), null);
+                int motdRow = t.RowCount;
+                AddRow(t, "MOTD Message", "Shown to players when they join the server with the OverRosa client.", motdBox, null);
+                overRosaOnlyRows.Add(new KeyValuePair<int, float>(motdRow, t.RowStyles[motdRow].Height));
                 AddRow(t, "Newspaper MOTD", "Shown to players in the in-game newspaper (readme.txt).", welcomeBox, null);
+                AddRow(t, "Admin Password", "In the game, type /admin and this password.", Inline(passwordBox, show), null);
                 Section(t, "Network");
                 AddRow(t, "Port", "Forward this UDP port on your router. The default is 27584.", portBox, "Restart required");
                 AddRow(t, "Upload Limit", "Shared by all players, in bytes per second.", bytesBox, null);

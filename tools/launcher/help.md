@@ -26,10 +26,11 @@ The filter shows only Info, Warnings or Errors. The search box shows only the li
 ## Server Settings
 Select **Save** to write the changes to `config.txt`, `user/overrosa.ini`, `overrosa/host.ini`, `overrosa/motd.txt` and `overrosa/icon.png`. **Revert changes** brings back the saved values. **Reset to defaults** sets the numbers back to their default values.
 ## Server Info
-- **Server Name** and **Admin Password** are the name and the password of the server.
-- **Newspaper MOTD** is the text of the in-game newspaper (`readme.txt`).
-- **MOTD Message** is the message that an OverRosa player reads where they accept the mods. It holds 250 characters at most and shows only with OverRosa compatibility on. The server reads `overrosa/motd.txt` while it runs.
+- **Server Name** is the name of the server.
 - **Server Image** is a PNG of 256 KB or less that an OverRosa player sees. **Choose…** picks the file and **Remove** deletes it. It shows only with OverRosa compatibility on. The server reads `overrosa/icon.png` while it runs.
+- **MOTD Message** is the message that players read when they join the server with the OverRosa client. It holds 250 characters at most and shows only with OverRosa compatibility on. The server reads `overrosa/motd.txt` while it runs.
+- **Newspaper MOTD** is the text of the in-game newspaper (`readme.txt`).
+- **Admin Password** is the password of the admin. In the game, type `/admin` and the password.
 ## Map
 **Map** chooses the map of the mods or the map of the game. It lists the mods that bring map files. Save enables the chosen mod and moves the other map mods to `overrosa/disabled`; the map changes at the next start.
 ## OverRosa
