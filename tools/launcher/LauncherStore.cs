@@ -655,7 +655,8 @@ namespace SubVulpes
         {
             if (IsDisposed || !tabLabels.ContainsKey("Plugins")) return;
             int count = UpdatableEntries().Count;
-            tabLabels["Plugins"].SetText(count > 0 ? "Plugins (" + count + ")" : "Plugins");
+            string name = overRosaMode ? "Plugins & Mods" : "Plugins";
+            tabLabels["Plugins"].SetText(count > 0 ? name + " (" + count + ")" : name);
         }
 
         // At the start, and then once a day, the launcher reads the Workshop index in the background. A failure is silent.
