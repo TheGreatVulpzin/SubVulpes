@@ -32,7 +32,12 @@ namespace SubVulpes
         readonly Dictionary<string, Image> pluginIcons = new Dictionary<string, Image>();
         readonly List<TabLabel> pluginSubTabs = new List<TabLabel>();
 
-        static readonly Dictionary<string, string> CapText = new Dictionary<string, string> {
+        // The columns that the user can hide: Version, Status, Risk, Source, Author and Skippable.
+        static readonly int[] TableColumns = { 1, 2, 3, 4, 5, 7 };
+        // The room at the left of a name for the icon of its kind.
+        const int KindIconRoom = 28;
+
+        static readonly Dictionary<string, string> CapText =new Dictionary<string, string> {
             { "read", "Read game data" }, { "write", "Change the game" }, { "storage", "Save its own files" }, { "props", "Change props and objects" },
             { "config", "Read and change server settings" }, { "plugins", "Control other plugins" }, { "ai", "Control the AI characters" },
             { "economy", "Change money" }, { "mission", "Control missions" }, { "settings", "Change the game rules" }, { "engine", "Change engine behavior" },
@@ -187,14 +192,14 @@ namespace SubVulpes
             pluginGrid.Rows.Clear();
             AddPluginRows(sorted, shown, term);
             // The mods of the server join the list when OverRosa compatibility is on. The status shows On or Off:
-            // the folder overrosa/mods is on, overrosa/disabled is off. The Required column says why a player
-            // must have the mod.
+            // the folder overrosa/mods is on, overrosa/disabled is off. The Skippable column says if a player
+            // can join without the mod.
             if (overRosaMode) {
                 foreach (var m in overRosaMods) {
                     if (term.Length > 0 && m.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 &&
                         m.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     int r = pluginGrid.Rows.Add(m.Name, m.Version, ModWaits(m) ? "Restart Required" : m.Enabled ? "On" : "Off", "", "This server", "", "",
-                        "Mod", ModRequirement(m));
+                        ModSkippable(m) ? "Yes" : "No");
                     pluginGrid.Rows[r].Tag = m;
                 }
             }
@@ -577,31 +582,129 @@ namespace SubVulpes
             return wrap;
         }
 
-        // The drawer of one mod: what it is, its mark, its folder and its address.
+        // The drawer of one mod. It has the layout of the plugin drawer: a header, the tabs Summary, Info and Settings.
         void RenderModDetail(OverRosaMod m)
         {
             if (pluginDetail == null) return;
             pluginDetail.SuspendLayout();
             pluginDetail.Controls.Clear();
+            var flow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 340, Padding = new Padding(0, 22, 0, 0), Tag = "panel" };
+            var header = new Panel { Dock = DockStyle.Top, Height = 58, Tag = "panel" };
             var title = L(m.Name, true, false);
             title.Font = UI.F(13f, FontStyle.Bold);
-            title.Location = new Point(0, 22);
-            var by = L("Mod · v" + (m.Version.Length > 0 ? m.Version : "?") + (m.Enabled ? " · On" : " · Off"), false, true);
-            by.Location = new Point(0, 52);
-            var mark = L(m.Mark, false, false);
-            mark.Location = new Point(0, 80);
-            mark.Tag = m.Required ? "warn" : null;
-            var id = L("Id: " + m.Id, false, true);
-            id.Location = new Point(0, 110);
-            var folder = L("Folder: overrosa/" + (m.Enabled ? "mods/" : "disabled/") + m.Folder, false, true);
-            folder.Location = new Point(0, 134);
-            var map = L(m.Map ? "This mod brings map files, so it is always required." : "No map file.", false, true);
-            map.Location = new Point(0, 158);
-            var address = L("Download: " + m.Address, false, true);
-            address.Location = new Point(0, 182);
-            pluginDetail.Controls.AddRange(new Control[] { title, by, mark, id, folder, map, address });
+            var sub = L("Mod", false, true);
+            int block = title.PreferredHeight + sub.PreferredHeight + 2;
+            int top = 6 + (44 - block) / 2;
+            title.Location = new Point(56, top);
+            sub.Location = new Point(56, top + title.PreferredHeight + 2);
+            var version = L(m.Version, false, true);
+            version.Location = new Point(56 + title.PreferredWidth + 8, top + title.PreferredHeight - version.PreferredHeight - 2);
+            header.Controls.Add(new Avatar(m.Name) { Location = new Point(0, 6) });
+            header.Controls.Add(title);
+            header.Controls.Add(version);
+            header.Controls.Add(sub);
+            int tab = Math.Min(pluginTab, 2);
+            if (tab == 0) ModSummaryTab(flow, m);
+            else if (tab == 1) ModInfoTab(flow, m);
+            else ModSettingsTab(flow, m);
+            pluginDetail.Controls.Add(flow);
+            var strip = new RuledPanel { Dock = DockStyle.Top, Height = 38, Tag = "panel" };
+            string[] tabNames = { "Summary", "Info", "Settings" };
+            for (int i = tabNames.Length - 1; i >= 0; i--) {
+                var label = new TabLabel(tabNames[i]) { Quiet = true, Selected = i == tab };
+                int index = i;
+                label.Click += delegate { pluginTab = index; RenderPluginDetail(); };
+                strip.Controls.Add(label);
+            }
+            pluginDetail.Controls.Add(strip);
+            pluginDetail.Controls.Add(header);
             Skin.Apply(pluginDetail);
             pluginDetail.ResumeLayout();
+        }
+
+        // The words of the Status line: the state, and the change that waits for a restart.
+        string ModStatusText(OverRosaMod m)
+        {
+            string[] state = ModChange(m, true), mark = ModChange(m, false);
+            if (state != null && state[0] == "remove") return "Restart Required. The folder is deleted at the next start of the server.";
+            if (state != null) return "Restart Required. The mod turns " + state[0] + " at the next start of the server.";
+            if (mark != null) return "Restart Required. The Skippable setting changes at the next start of the server.";
+            if (freshMods.Contains(m.Folder)) return "Restart Required. The server lists the mod at its next start.";
+            return m.Enabled ? "On" : "Off";
+        }
+
+        void ModSummaryTab(FlowLayoutPanel flow, OverRosaMod m)
+        {
+            var d = L(m.Description.Length > 0 ? m.Description : "This mod has no description.", false, m.Description.Length == 0);
+            d.MaximumSize = new Size(330, 0);
+            d.Margin = new Padding(0, 0, 0, 12);
+            flow.Controls.Add(d);
+            var state = L("Status: " + ModStatusText(m), false, true);
+            state.MaximumSize = new Size(330, 0);
+            state.Margin = new Padding(0, 0, 0, 12);
+            flow.Controls.Add(state);
+            if (m.Map) {
+                var n = L("This mod replaces the map. A player cannot join without it.", false, false);
+                n.MaximumSize = new Size(330, 0);
+                n.Tag = "warn";
+                n.Margin = new Padding(0, 0, 0, 12);
+                flow.Controls.Add(n);
+            }
+            var rule = new Panel { Width = 340, Height = 1, Tag = "line", Margin = new Padding(0, 4, 0, 14) };
+            flow.Controls.Add(rule);
+            bool waits = ModChange(m) != null;
+            var acts = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, RowCount = waits ? 3 : 1, Tag = "panel", Margin = new Padding(0) };
+            acts.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 166));
+            acts.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 8));
+            acts.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 166));
+            acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            var toggle = new FlatButton(ModWillBeOn(m) ? "Turn Off" : "Turn On") { Width = 166, Margin = new Padding(0) };
+            toggle.Click += delegate { ToggleOverRosaMod(m); };
+            var remove = new FlatButton("Uninstall…") { Kind = "danger", Width = 166, Margin = new Padding(0) };
+            remove.Click += delegate { UninstallOverRosaMod(m); };
+            acts.Controls.Add(toggle, 0, 0);
+            acts.Controls.Add(remove, 2, 0);
+            if (waits) {
+                acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 8));
+                acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+                var cancel = new FlatButton("Cancel the Change") { Width = 166, Margin = new Padding(0) };
+                cancel.Click += delegate {
+                    modChanges.RemoveAll(c => string.Equals(c[1], m.Folder, StringComparison.OrdinalIgnoreCase));
+                    SaveModChanges();
+                    RebuildPlugins();
+                };
+                acts.Controls.Add(cancel, 0, 2);
+            }
+            flow.Controls.Add(acts);
+        }
+
+        void ModInfoTab(FlowLayoutPanel flow, OverRosaMod m)
+        {
+            InfoTable(flow, new[] {
+                new[] { "ID", m.Id }, new[] { "Version", m.Version.Length > 0 ? m.Version : "Not stated" },
+                new[] { "Folder", m.Folder }, new[] { "Source", m.Address },
+                new[] { "Skippable", ModSkippableText(m) } });
+            var permissions = ModContent(Path.Combine(m.Enabled ? OverRosaModsFolder : OverRosaOffFolder, m.Folder), m.Map);
+            PermissionsSection(flow, ModSkippable(m) ? "Server and clients (optional)" : "Server and clients", permissions, "No map, model, texture or sound file");
+        }
+
+        // The setting of a mod: the owner decides if a player can join without it. A map, or Require All Mods, fixes the answer.
+        void ModSettingsTab(FlowLayoutPanel flow, OverRosaMod m)
+        {
+            var tbl = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Tag = "panel", Margin = new Padding(0, 0, 0, 12) };
+            tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
+            tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+            tbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            var label = L("Skippable", false, false);
+            label.Anchor = AnchorStyles.Left;
+            tbl.Controls.Add(label, 0, 0);
+            var editor = new Switch { On = ModSkippable(m), Enabled = !m.Locked, Anchor = AnchorStyles.Left };
+            editor.Changed += delegate { RequestModChange(m, editor.On ? "optional" : "required"); };
+            tbl.Controls.Add(editor, 1, 0);
+            flow.Controls.Add(tbl);
+            var note = L(m.Locked ? "Fixed by " + m.Why + "." : server != null ? "A change applies at the next start of the server." : "", false, true);
+            note.MaximumSize = new Size(330, 0);
+            flow.Controls.Add(note);
         }
 
         // The page of one plugin: icon, author, description, a large picture and a row of small ones, like a mod site.
@@ -713,18 +816,24 @@ namespace SubVulpes
             pluginGrid.Columns[6].Width = 72;
             // The switch stands at the left of the row. The column keeps its index, so the code that reads it does not change.
             pluginGrid.Columns[6].DisplayIndex = 0;
-            // The category tells a plugin from a mod. The OverRosa page lists the mods.
-            pluginGrid.Columns.Add("k", "Category");
-            pluginGrid.Columns[7].FillWeight = 80;
-            pluginGrid.Columns[7].DisplayIndex = 1;
-            // The Required column says why a mod is required. A plugin has no such mark.
-            pluginGrid.Columns.Add("rq", "Required");
-            pluginGrid.Columns[8].FillWeight = 70;
-            pluginGrid.Columns[8].DisplayIndex = 5;
+            // The Skippable column tells if a player can join without a mod. A plugin has no such mark.
+            pluginGrid.Columns.Add("sk", "Skippable");
+            pluginGrid.Columns[7].FillWeight = 70;
+            pluginGrid.Columns[7].DisplayIndex = 5;
+            // An icon before the name tells a plugin from a mod.
+            pluginGrid.Columns[0].DefaultCellStyle.Padding = new Padding(KindIconRoom, 0, 0, 0);
             foreach (DataGridViewColumn col in pluginGrid.Columns) col.SortMode = DataGridViewColumnSortMode.Programmatic;
-            // The columns the user hid stay hidden. The setting holds the names of the hidden columns.
-            string hidden = "," + settings.Get("plugin_hidden", "3,4,5") + ",";
-            for (int i = 1; i <= 5; i++) pluginGrid.Columns[i].Visible = !hidden.Contains("," + i + ",");
+            // The columns the user hid stay hidden. The setting holds the numbers of the hidden columns.
+            // The Skippable column is new: it starts hidden for the users that saved their columns before.
+            string hiddenSetting = settings.Get("plugin_hidden", "3,4,5,7");
+            if (settings.Get("plugin_skippable_seen", "0") != "1") {
+                if (!("," + hiddenSetting + ",").Contains(",7,")) hiddenSetting = hiddenSetting.Length > 0 ? hiddenSetting + ",7" : "7";
+                settings.Set("plugin_hidden", hiddenSetting);
+                settings.Set("plugin_skippable_seen", "1");
+                settings.Save();
+            }
+            string hidden = "," + hiddenSetting + ",";
+            foreach (int i in TableColumns) pluginGrid.Columns[i].Visible = !hidden.Contains("," + i + ",");
             pluginGrid.ColumnHeaderMouseClick += delegate (object s, DataGridViewCellMouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left)
@@ -826,14 +935,14 @@ namespace SubVulpes
         {
             var menu = Dropdown.Menu();
             menu.ShowCheckMargin = true;
-            for (int i = 1; i <= 5; i++) {
+            foreach (int i in TableColumns) {
                 var col = pluginGrid.Columns[i];
                 var item = new ToolStripMenuItem(col.HeaderText) { Checked = col.Visible, ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
                 item.Click += delegate
                 {
                     col.Visible = !col.Visible;
                     var hiddenNow = new List<string>();
-                    for (int k = 1; k <= 5; k++) if (!pluginGrid.Columns[k].Visible) hiddenNow.Add(k.ToString());
+                    foreach (int k in TableColumns) if (!pluginGrid.Columns[k].Visible) hiddenNow.Add(k.ToString());
                     settings.Set("plugin_hidden", string.Join(",", hiddenNow.ToArray()));
                     settings.Save();
                 };
@@ -947,6 +1056,14 @@ namespace SubVulpes
             ChangePlugin(p.Id, p.State == "disabled").ContinueWith(t => { });
         }
 
+        // The name cell: the usual cell with the icon of the kind (plugin or mod) in the room at its left.
+        void PaintKindCell(DataGridViewCellPaintingEventArgs e, string icon)
+        {
+            e.Paint(e.ClipBounds, DataGridViewPaintParts.All);
+            Icons.Draw(e.Graphics, icon, e.CellBounds.X + 8, e.CellBounds.Y + (e.CellBounds.Height - 16) / 2, UI.T.Muted);
+            e.Handled = true;
+        }
+
         void PaintPluginCell(object s, DataGridViewCellPaintingEventArgs e)
         {
             if (e.RowIndex < 0) return;
@@ -954,6 +1071,7 @@ namespace SubVulpes
             if (folderRow != null) { PaintFolderCell(e, folderRow); return; }
             var mod = pluginGrid.Rows[e.RowIndex].Tag as OverRosaMod;
             if (mod != null) {
+                if (e.ColumnIndex == 0) { PaintKindCell(e, "mod"); return; }
                 if (e.ColumnIndex != 2 && e.ColumnIndex != 6) return;
                 e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
                 var mg = e.Graphics;
@@ -976,6 +1094,7 @@ namespace SubVulpes
             if (p == null) return;
             // A plugin in an open folder takes the tint of the folder. In the switch column the line of the folder pushes the switch right.
             int switchLeft = PaintMemberCell(e, p);
+            if (e.ColumnIndex == 0) { PaintKindCell(e, "plugin"); return; }
             if (e.ColumnIndex != 2 && e.ColumnIndex != 3 && e.ColumnIndex != 6) return;
             if (e.ColumnIndex != 6 || !folderMembers.Contains(p.Id))
                 e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Border);
@@ -1108,12 +1227,25 @@ namespace SubVulpes
 
         void InfoTab(FlowLayoutPanel flow, PluginMetadata p)
         {
+            InfoTable(flow, new[] {
+                new[] { "ID", p.Id }, new[] { "Version", p.Version }, new[] { "Author", AuthorOf(p).Length > 0 ? AuthorOf(p) : "Not stated" },
+                new[] { "Runtime", Capital(p.Runtime) }, new[] { "Risk", RiskText(RiskOf(p)) }, new[] { "Required", p.Required == "1" ? "Yes" : "No" } });
+            var permissions = new List<string>();
+            foreach (string c in p.Capabilities.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) {
+                string what;
+                if (!CapText.TryGetValue(c, out what)) what = c;
+                permissions.Add(what);
+            }
+            if (p.Runtime == "native") permissions.Add("Run inside the server with full access");
+            PermissionsSection(flow, "Server", permissions, "None beyond its own code");
+        }
+
+        // The two-column table of the Info tab: a name and its value in each row.
+        void InfoTable(FlowLayoutPanel flow, string[][] info)
+        {
             var tbl = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Tag = "panel", Margin = new Padding(0, 0, 0, 12) };
             tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
             tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
-            string[][] info = {
-                new[] { "ID", p.Id }, new[] { "Version", p.Version }, new[] { "Author", AuthorOf(p).Length > 0 ? AuthorOf(p) : "Not stated" },
-                new[] { "Runtime", Capital(p.Runtime) }, new[] { "Risk", RiskText(RiskOf(p)) }, new[] { "Required", p.Required == "1" ? "Yes" : "No" } };
             foreach (var kv in info) {
                 int row = tbl.RowCount++;
                 tbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
@@ -1125,21 +1257,22 @@ namespace SubVulpes
                 tbl.Controls.Add(v, 1, row);
             }
             flow.Controls.Add(tbl);
-            var caps = p.Capabilities.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-            var cl = L("This plugin can", true, false);
-            cl.Margin = new Padding(0, 4, 0, 6);
-            flow.Controls.Add(cl);
-            if (caps.Length == 0 && p.Runtime != "native") flow.Controls.Add(L("Nothing beyond its own code.", false, true));
-            foreach (string c in caps) {
-                string what;
-                if (!CapText.TryGetValue(c, out what)) what = c;
-                var line = L("•  " + what, false, true);
+        }
+
+        // The last section of the Info tab, the same for a plugin and for a mod: where the item runs, and what it may do.
+        void PermissionsSection(FlowLayoutPanel flow, string scope, List<string> permissions, string none)
+        {
+            var heading = L("Permissions and Scope", true, false);
+            heading.Margin = new Padding(0, 4, 0, 6);
+            flow.Controls.Add(heading);
+            InfoTable(flow, new[] { new[] { "Scope", scope } });
+            var label = L("Permissions", false, true);
+            label.Margin = new Padding(0, 0, 0, 4);
+            flow.Controls.Add(label);
+            if (permissions.Count == 0) permissions = new List<string> { none };
+            foreach (string what in permissions) {
+                var line = L("•  " + what, false, false);
                 line.MaximumSize = new Size(330, 0);
-                line.Margin = new Padding(0, 0, 0, 3);
-                flow.Controls.Add(line);
-            }
-            if (p.Runtime == "native") {
-                var line = L("•  Run inside the server with full access", false, true);
                 line.Margin = new Padding(0, 0, 0, 3);
                 flow.Controls.Add(line);
             }

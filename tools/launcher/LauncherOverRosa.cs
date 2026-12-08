@@ -19,8 +19,11 @@ namespace SubVulpes
 
         internal sealed class OverRosaMod
         {
-            public string Folder = "", Id = "", Name = "", Version = "", Mark = "", Address = "";
-            public bool Map, Required, Enabled;
+            public string Folder = "", Id = "", Name = "", Version = "", Mark = "", Address = "", Description = "";
+            // Why a mod is not skippable, or where its mark comes from: "map files", "Require All Mods", "mods.ini" or "mod.ini".
+            public string Why = "";
+            // A locked mark cannot change: a map, or Require All Mods.
+            public bool Map, Required, Enabled, Locked;
         }
 
         readonly List<OverRosaMod> overRosaMods = new List<OverRosaMod>();
@@ -46,6 +49,12 @@ namespace SubVulpes
         void ReadOverRosaMods()
         {
             overRosaMods.Clear();
+            // The waiting changes belong to one server folder. They load again when the folder changes.
+            if (!string.Equals(modChangesFolder, folder, StringComparison.OrdinalIgnoreCase)) {
+                modChangesFolder = folder;
+                freshMods.Clear();
+                LoadModChanges();
+            }
             bool requireAll = false;
             var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var optional = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -80,19 +89,20 @@ namespace SubVulpes
                     Id = manifest.Get("id", Path.GetFileName(dir)),
                     Name = manifest.Get("name", Path.GetFileName(dir)),
                     Version = manifest.Get("version", ""),
+                    Description = manifest.Get("description", ""),
                     Enabled = enabled,
                 };
                 mod.Map = HasMapFiles(dir);
                 bool ownerRequired = required.Contains(mod.Folder) || required.Contains(mod.Id);
                 bool ownerOptional = optional.Contains(mod.Folder) || optional.Contains(mod.Id);
                 bool manifestRequired = manifest.Get("required", "0") == "1";
-                if (mod.Map) mod.Mark = "Required (map)";
-                else if (requireAll) mod.Mark = "Required (all)";
-                else if (ownerRequired) mod.Mark = "Required (owner)";
-                else if (ownerOptional) mod.Mark = "Optional (owner)";
-                else if (manifestRequired) mod.Mark = "Required (mod)";
+                if (mod.Map) { mod.Mark = "Required (map)"; mod.Why = "map files"; mod.Locked = true; }
+                else if (requireAll) { mod.Mark = "Required (all)"; mod.Why = "Require All Mods"; mod.Locked = true; }
+                else if (ownerRequired) { mod.Mark = "Required (owner)"; mod.Why = "mods.ini"; }
+                else if (ownerOptional) { mod.Mark = "Optional (owner)"; mod.Why = "mods.ini"; }
+                else if (manifestRequired) { mod.Mark = "Required (mod)"; mod.Why = "mod.ini"; }
                 else mod.Mark = "Optional";
-                mod.Required = mod.Map || requireAll || ownerRequired || manifestRequired;
+                mod.Required = mod.Map || requireAll || ownerRequired || (manifestRequired && !ownerOptional);
                 string baseAddress;
                 mod.Address = addresses.TryGetValue(mod.Folder, out baseAddress) || addresses.TryGetValue(mod.Id, out baseAddress) ? baseAddress : "This server";
                 overRosaMods.Add(mod);
@@ -124,6 +134,7 @@ namespace SubVulpes
         readonly List<string[]> modChanges = new List<string[]>();
         // The folders that an install added while the server ran.
         readonly HashSet<string> freshMods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string modChangesFolder;
 
         string PendingModsFile { get { return Path.Combine(folder, "overrosa", "pending-mods.txt"); } }
 
@@ -141,7 +152,7 @@ namespace SubVulpes
                 if (!System.IO.File.Exists(PendingModsFile) || new FileInfo(PendingModsFile).Length > 65536) return;
                 foreach (string line in System.IO.File.ReadAllLines(PendingModsFile, Encoding.UTF8)) {
                     string[] f = line.Split('\t');
-                    if (f.Length == 2 && (f[0] == "on" || f[0] == "off" || f[0] == "remove") && SafeModFolder(f[1])) modChanges.Add(f);
+                    if (f.Length == 2 && (IsStateVerb(f[0]) || IsMarkVerb(f[0])) && SafeModFolder(f[1])) modChanges.Add(f);
                 }
             } catch (Exception) { modChanges.Clear(); }
         }
@@ -155,9 +166,18 @@ namespace SubVulpes
             } catch (Exception ex) { message.Text = "Cannot save the waiting changes: " + ex.Message; }
         }
 
+        // A state change moves or deletes the folder. A mark change edits overrosa/mods.ini.
+        static bool IsStateVerb(string verb) { return verb == "on" || verb == "off" || verb == "remove"; }
+        static bool IsMarkVerb(string verb) { return verb == "required" || verb == "optional"; }
+
         string[] ModChange(OverRosaMod mod)
         {
             return modChanges.LastOrDefault(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase));
+        }
+
+        string[] ModChange(OverRosaMod mod, bool state)
+        {
+            return modChanges.LastOrDefault(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase) && IsStateVerb(c[0]) == state);
         }
 
         // True when the mod has a change that the server does not have yet.
@@ -169,8 +189,24 @@ namespace SubVulpes
         // The state that the mod will have after the change: the switch shows it.
         bool ModWillBeOn(OverRosaMod mod)
         {
-            string[] change = ModChange(mod);
+            string[] change = ModChange(mod, true);
             return change == null || change[0] == "remove" ? mod.Enabled : change[0] == "on";
+        }
+
+        // Can the player join without this mod, after the waiting change?
+        bool ModSkippable(OverRosaMod mod)
+        {
+            if (mod.Locked) return false;
+            string[] change = ModChange(mod, false);
+            return change == null ? !mod.Required : change[0] == "optional";
+        }
+
+        // The words of the Info tab: Yes or No, and where the answer comes from.
+        string ModSkippableText(OverRosaMod mod)
+        {
+            string[] change = ModChange(mod, false);
+            string why = change != null ? "mods.ini" : mod.Why;
+            return (ModSkippable(mod) ? "Yes" : "No") + (why.Length > 0 ? " (" + why + ")" : "");
         }
 
         // Does a change now when the server is stopped, or puts it in the waiting list when the server runs.
@@ -184,12 +220,89 @@ namespace SubVulpes
                 RebuildPlugins();
                 return;
             }
-            modChanges.RemoveAll(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase));
-            bool same = (verb == "on" && mod.Enabled) || (verb == "off" && !mod.Enabled);
+            bool state = IsStateVerb(verb);
+            modChanges.RemoveAll(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase) && IsStateVerb(c[0]) == state);
+            bool same = (verb == "on" && mod.Enabled) || (verb == "off" && !mod.Enabled) ||
+                        (verb == "required" && mod.Required) || (verb == "optional" && !mod.Required);
             if (!same) modChanges.Add(new[] { verb, mod.Folder });
             SaveModChanges();
             message.Text = same ? "The change is cancelled." : "The change waits for the next start of the server.";
             RebuildPlugins();
+        }
+
+        // Writes the owner mark of one mod in overrosa/mods.ini: the folder joins the list of its kind, and leaves the other list.
+        void SetOwnerMark(string name, bool required)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(OverRosaMarksFile));
+            var lines = new List<string>(System.IO.File.Exists(OverRosaMarksFile) ? System.IO.File.ReadAllLines(OverRosaMarksFile, Encoding.Default) : new string[0]);
+            string target = required ? "required" : "optional";
+            bool added = false;
+            for (int i = 0; i < lines.Count; i++) {
+                string line = lines[i].Trim();
+                int at = line.IndexOf('=');
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';' || at < 1) continue;
+                string key = line.Substring(0, at).Trim().ToLowerInvariant();
+                if (key != "required" && key != "optional") continue;
+                var ids = SplitList(line.Substring(at + 1)).Where(id => !string.Equals(id, name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (key == target && !added) { ids.Add(name); added = true; }
+                lines[i] = ids.Count == 0 ? null : key + "=" + string.Join(",", ids.ToArray());
+            }
+            lines.RemoveAll(l => l == null);
+            if (!added) lines.Add(target + "=" + name);
+            System.IO.File.WriteAllLines(OverRosaMarksFile, lines.ToArray(), Encoding.Default);
+        }
+
+        // Reads and writes the require_all line of overrosa/mods.ini.
+        bool ReadRequireAll()
+        {
+            return MarkLines().Any(l => l.Substring(0, l.IndexOf('=')).Trim().ToLowerInvariant() == "require_all" && l.Substring(l.IndexOf('=') + 1).Trim() == "1");
+        }
+
+        void WriteRequireAll(bool on)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(OverRosaMarksFile));
+            var lines = new List<string>(System.IO.File.Exists(OverRosaMarksFile) ? System.IO.File.ReadAllLines(OverRosaMarksFile, Encoding.Default) : new string[0]);
+            bool found = false;
+            for (int i = 0; i < lines.Count; i++) {
+                string line = lines[i].Trim();
+                int at = line.IndexOf('=');
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';' || at < 1) continue;
+                if (line.Substring(0, at).Trim().ToLowerInvariant() != "require_all") continue;
+                lines[i] = "require_all=" + (on ? "1" : "0");
+                found = true;
+            }
+            if (!found) {
+                if (!on) return;
+                lines.Add("require_all=1");
+            }
+            System.IO.File.WriteAllLines(OverRosaMarksFile, lines.ToArray(), Encoding.Default);
+        }
+
+        // What a mod brings, by the kind of its files. The Info tab lists it.
+        static List<string> ModContent(string root, bool map)
+        {
+            bool models = false, textures = false, sounds = false;
+            var pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.Count > 0) {
+                string dir = pending.Pop();
+                try {
+                    foreach (string file in Directory.GetFiles(dir)) {
+                        string extension = Path.GetExtension(file).ToLowerInvariant();
+                        if (extension == ".csm") models = true;
+                        else if (extension == ".png" || extension == ".jpg" || extension == ".tga" || extension == ".bmp") textures = true;
+                        else if (extension == ".wav" || extension == ".ogg") sounds = true;
+                    }
+                    foreach (string sub in Directory.GetDirectories(dir))
+                        if ((new DirectoryInfo(sub).Attributes & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
+                } catch (Exception) { }
+            }
+            var result = new List<string>();
+            if (map) result.Add("Replace the map");
+            if (models) result.Add("Replace 3D models");
+            if (textures) result.Add("Replace textures");
+            if (sounds) result.Add("Replace sounds");
+            return result;
         }
 
         // One change on the disk. Returns a text for the problem, or null.
@@ -198,6 +311,7 @@ namespace SubVulpes
             if (!SafeModFolder(name)) return "The launcher does not touch the folder " + name + ".";
             string on = Path.Combine(OverRosaModsFolder, name), off = Path.Combine(OverRosaOffFolder, name);
             try {
+                if (IsMarkVerb(verb)) { SetOwnerMark(name, verb == "required"); return null; }
                 if (verb == "remove") {
                     string dir = Directory.Exists(on) ? on : Directory.Exists(off) ? off : null;
                     return dir == null ? null : RemoveModFolder(dir);
@@ -376,16 +490,6 @@ namespace SubVulpes
                 } catch (Exception) { }
             }
             return false;
-        }
-
-        // The short mark of a mod for the Required column: why the player must have it, or No.
-        static string ModRequirement(OverRosaMod mod)
-        {
-            if (mod.Map) return "Map";
-            if (mod.Mark.Contains("(all)")) return "All";
-            if (mod.Mark.Contains("(owner)")) return "Owner";
-            if (mod.Mark.Contains("(mod)")) return "Manifest";
-            return "No";
         }
     }
 }

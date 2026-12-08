@@ -40,7 +40,8 @@ namespace SubVulpes
         Dropdown mapBox;
         int turnAwayRow = -1, mapRow = -1;
         float turnAwayHeight, mapHeight;
-        bool runOverRosa, runShowPlayers;
+        bool runOverRosa, runShowPlayers, runRequireAll;
+        Switch requireAllBox;
         Dropdown themeBox, accentBox;
 
         // Advanced settings
@@ -294,6 +295,9 @@ namespace SubVulpes
                 publicPlayersBox = new Switch { AccessibleName = "Show the Player List Publicly" };
                 publicPlayersBox.Changed += delegate { if (!loading) { SetDirty(true); UpdateRestartBadges(); } };
                 AddRow(overRosaExtra, "Show the Player List Publicly", null, publicPlayersBox, "Restart required");
+                requireAllBox = new Switch { AccessibleName = "Require All Mods" };
+                requireAllBox.Changed += delegate { if (!loading) { SetDirty(true); UpdateRestartBadges(); } };
+                AddRow(overRosaExtra, "Require All Mods", null, requireAllBox, "Restart required");
                 allowVanillaBox = new Switch { AccessibleName = "Allow Vanilla Clients" };
                 allowVanillaBox.Changed += delegate { if (!loading) { UpdatePolicyRows(); SetDirty(true); } };
                 turnAwayBox = Combo(180, "Refuse", "Holding Game");
@@ -386,6 +390,8 @@ namespace SubVulpes
             string refusal = refusalBox.Text.Trim();
             policy.Set("refusal", refusal.Length == 0 ? "This server does not take this client." : refusal);
             policy.Save();
+            // The server reads overrosa/mods.ini when it starts.
+            WriteRequireAll(requireAllBox.On);
         }
 
         readonly Dictionary<string, Badge> restartBadges = new Dictionary<string, Badge>();
@@ -411,6 +417,8 @@ namespace SubVulpes
                 extra.Visible = server != null && runOverRosa != overRosaBox.On;
             if (publicPlayersBox != null && restartBadges.TryGetValue("Show the Player List Publicly", out extra))
                 extra.Visible = server != null && runShowPlayers != publicPlayersBox.On;
+            if (requireAllBox != null && restartBadges.TryGetValue("Require All Mods", out extra))
+                extra.Visible = server != null && runRequireAll != requireAllBox.On;
         }
 
         void WatchSettings()
@@ -544,6 +552,7 @@ namespace SubVulpes
             overRosaMode = ReadOverRosaOption("overrosa_compat");
             overRosaBox.On = overRosaMode;
             publicPlayersBox.On = ReadOverRosaOption("show_players");
+            requireAllBox.On = ReadRequireAll();
             var policy = new KeyFile(OverRosaPolicyFile);
             allowVanillaBox.On = policy.Get("vanilla", "accept") != "refuse";
             turnAwayBox.SelectedIndex = policy.Get("holding", "1") == "0" ? 0 : 1;

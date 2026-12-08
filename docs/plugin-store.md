@@ -190,7 +190,7 @@ The local `catalog.json` of today is the same list without the new fields. The l
 5. The Workshop tab marks a plugin that has a newer version than the installed one, and offers Update.
 6. The launcher reuses the update code that exists (`ReleaseUpdate`: the request, the download and the checksum).
 
-A mod from the Workshop shows in the list with the category Mod. The launcher installs a `.svmod` from a file with the same button as a plugin (`Install Plugin/Mod…`). It does not download a mod of the Workshop yet. With OverRosa compatibility on, the installed mods join the Plugins & Mods table of the launcher, with the category, the reason that a mod is required and a switch that moves the folder between `overrosa/mods` and `overrosa/disabled`.
+A mod from the Workshop shows in the list with the category Mod. The launcher installs a `.svmod` from a file with the same button as a plugin (`Install Plugin/Mod…`). It does not download a mod of the Workshop yet. With OverRosa compatibility on, the installed mods join the Plugins & Mods table of the launcher, with an icon of the kind before the name, the Skippable column and a switch that moves the folder between `overrosa/mods` and `overrosa/disabled`. While the server runs, a change of a mod waits in `overrosa/pending-mods.txt` and runs when the server stops.
 
 ## Install tiers
 

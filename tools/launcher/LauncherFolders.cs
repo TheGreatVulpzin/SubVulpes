@@ -272,7 +272,7 @@ namespace SubVulpes
                 tableOrder.AddRange(sorted.Where(p => folders.FolderOf(p.Id) == name));
                 if (searching && members.Count == 0 && !named) continue;
                 bool open = searching || folders.IsOpen(name);
-                int f = pluginGrid.Rows.Add(name, "", "", "", "", "", "");
+                int f = pluginGrid.Rows.Add(name, "", "", "", "", "", "", "");
                 pluginGrid.Rows[f].Tag = new FolderRow { Name = name, Count = members.Count, Open = open };
                 if (name == focusFolder) pluginGrid.CurrentCell = pluginGrid.Rows[f].Cells[0];
                 if (!open) continue;
@@ -285,7 +285,7 @@ namespace SubVulpes
 
         void AddPluginRow(PluginMetadata p, bool inFolder)
         {
-            int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "", "Plugin", "");
+            int r = pluginGrid.Rows.Add(p.DisplayName, p.Version, StateLabel(p), RiskOf(p), SourceOfPlugin(p), AuthorOf(p), "", "");
             pluginGrid.Rows[r].Tag = p;
             // A plugin in a folder stands under the name of its folder, after the folder icon.
             if (inFolder) pluginGrid.Rows[r].Cells[0].Style.Padding = new Padding(28, 0, 0, 0);

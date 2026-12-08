@@ -120,7 +120,12 @@ namespace SubVulpes.Ui
             { "chevron-down", new[] { "p:m6 9 6 6 6-6" } },
             { "chevron-right", new[] { "p:m9 18 6-6-6-6" } },
             { "search", new[] { "p:m21 21-4.34-4.34", "c:11,11,8" } },
-            { "info", new[] { "c:12,12,10", "p:M12 16v-4", "p:M12 8h.01" } } };
+            { "info", new[] { "c:12,12,10", "p:M12 16v-4", "p:M12 8h.01" } },
+            // The kind marks of the plugin table: a plug and a package (SVG Repo, Lucide Line Icons, MIT license).
+            { "plugin", new[] { "p:M13 2l-2 2.5h3L12 7", "p:M12 22v-3", "p:M10 13v-2.5", "p:M14 12.5v-2",
+                                "p:M16 15a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-2z" } },
+            { "mod", new[] { "p:M16.5 9.4L7.5 4.21", "p:M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z",
+                              "p:M3.27 6.96L12 12.01L20.73 6.96", "p:M12 22.08V12" } } };
         static readonly Dictionary<string, string> Alias = new Dictionary<string, string> { { "refresh", "restart" }, { "save", "download" }, { "clear", "trash" }, { "bolt", "bolt" } };
 
         public static void Draw(Graphics g, string name, RectangleF box, Color color)

@@ -31,6 +31,7 @@ Select **Save** to write the changes to `config.txt`, `user/overrosa.ini` and `o
 **OverRosa compatibility** lets OverRosa clients load the mods of this server. It needs a restart, and the Plugins tab becomes **Plugins & Mods**.
 With it on, the page shows these settings:
 - **Show the Player List Publicly** shows the players to people who have not joined yet. It needs a restart.
+- **Require All Mods** makes every mod required: no player can skip a mod. It needs a restart.
 - **Allow Vanilla Clients** lets a client without OverRosa join, when no mod changes the map. When it is off, **If Not Allowed** chooses between **Refuse** and **Holding Game**.
 - **Holding Game Text** is the chat message of the holding game. The game shows 63 characters in one line, so a longer text goes out as more lines. The default points to the OverRosa repository.
 - **Refusal Text** is the sentence that a refused client reads.
@@ -53,10 +54,10 @@ Plugins add features to the server. Mods change what the client shows. This page
 - **highest**: runs inside the server with full access to it.
 Turn on only plugins that you trust.
 ## The table
-Select a column title to sort. Select it a third time, or right-click a title and select **My order**, to see your own order again. Right-click a title to choose the columns. Risk, Source and Author are hidden at first. The **Category** column says Plugin, Mod or Bundle. A plugin shows On, Off, Error or Approval Needed. A mod shows On, because the folder is loaded.
+Select a column title to sort. Select it a third time, or right-click a title and select **My order**, to see your own order again. Right-click a title to choose the columns. Risk, Source, Author and Skippable are hidden at first. An icon before the name tells a plugin from a mod. A plugin shows On, Off, Error or Approval Needed. A mod shows On or Off.
 ## Mods
-With OverRosa compatibility on, the table lists the mods of `overrosa/mods`. The **Required** column says why a player must have the mod: **Map** (the mod brings map files), **Owner** (a required= line of `overrosa/mods.ini`), **All** (require_all=1), **Manifest** (required=1 in its mod.ini) or **No**. A mod change needs a restart.
-The install button reads **Install Plugin/Mod…** and takes a `.svplugin` or a `.svmod`. A `.svmod` is unpacked into `overrosa/mods`. The switch of a mod moves its folder to `overrosa/disabled` and back, so the owner can keep a mod and turn it off. Stop the server first.
+With OverRosa compatibility on, the table lists the mods of `overrosa/mods`. The **Skippable** column says if a player can join without the mod. The drawer of a mod has the tabs Summary, Info and Settings, like a plugin. The Info tab gives the reason of the answer: the map files, **Require All Mods**, a line of `overrosa/mods.ini`, or the `mod.ini` of the mod. The **Skippable** switch of the Settings tab changes the line of `overrosa/mods.ini`. A map mod, or **Require All Mods** (Server Settings), fixes the answer.
+The install button reads **Install Plugin/Mod…** and takes a `.svplugin` or a `.svmod`. A `.svmod` is unpacked into `overrosa/mods`. The switch of a mod moves its folder to `overrosa/disabled` and back, so the owner can keep a mod and turn it off. While the server runs, a change of a mod waits and the status shows **Restart Required**. It runs when the server stops. **Cancel the Change** removes it.
 ## Folders and order
 Folders only arrange the list. A folder never turns a plugin on or off, never changes its approval and never changes `plugins\plugins.ini`, so the server runs the same plugins.
 - **New Folder…** asks for a name and for the plugins that go in the folder. A plugin is in one folder at most.

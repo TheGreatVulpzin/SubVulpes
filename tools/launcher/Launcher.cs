@@ -1128,6 +1128,8 @@ namespace SubVulpes
             if (server != null || updating || pluginBusy) return;
             // An install that waited for the next start runs first. Then the server starts.
             if (pendingInstalls.Count > 0) { var apply = ApplyPendingInstalls(); return; }
+            // A mod change that waited while the launcher was closed runs before the start.
+            if (overRosaMode) { ReadOverRosaMods(); ApplyPendingMods(); }
             developerRun = debugModeBox.On;
             activeCaptures = developerRun ? captures.Copy() : new Captures { CrashDump = "none" };
             string exe = Path.Combine(folder, "subvulpes_server.exe");
@@ -1203,6 +1205,7 @@ namespace SubVulpes
                 runValues = CurrentRestartValues();
                 runOverRosa = ReadOverRosaOption("overrosa_compat");
                 runShowPlayers = ReadOverRosaOption("show_players");
+                runRequireAll = ReadRequireAll();
                 UpdateRestartBadges();
                 server.BeginOutputReadLine();
                 server.BeginErrorReadLine();
@@ -1332,6 +1335,8 @@ namespace SubVulpes
             server = null;
             if (stopEvent != null) { stopEvent.Dispose(); stopEvent = null; }
             serverStopped.TrySetResult(true);
+            // The mod changes that waited for the stop run now.
+            if (overRosaMode) { ReadOverRosaMods(); ApplyPendingMods(); }
             string result;
             if (stopping) {
                 AddLine("[launcher] Server stopped by the user.");
