@@ -243,6 +243,8 @@ Nothing here is built. It follows the plan `docs/modular.md` of OverRosa (slices
 
 **A plugin that depends on OverRosa (decided 2026-12-08).** A plugin may use these calls even when it ships no mod, for example to play a sound or to show a widget. That plugin makes the server depend on OverRosa. This is allowed, and the docs of the plugin must say it: the manifest names the capability `overrosa`, and the page of the plugin says that OverRosa is required. With `overrosa_compat` off, the calls do nothing and return `SV_UNAVAILABLE`, so the plugin does not crash. A vanilla client gets no effect from the calls.
 
+**A bridge to remove the dependency (idea, 2026-12-08).** A bridge plugin, like ViaVersion in Minecraft, can translate each call for a client that has no OverRosa: a sound becomes a base sound, a widget becomes a chat line, a new item becomes its stand-in. A call with no vanilla equivalent is dropped. The plugin then names `overrosa=optional` and the server runs without OverRosa. The vanilla client sees a picture of the effect, not the effect. The design is in OverRosa `docs/modular.md` (section 7). It is not built.
+
 ### 1. Names and calls
 
 A plugin names mod content as `<mod id>:<name>`, for example `demo-gun:rifle`. The host turns the name into a number (the order of the offer, the same on the server and on each client), so the plugin never sees the number of a registry.
