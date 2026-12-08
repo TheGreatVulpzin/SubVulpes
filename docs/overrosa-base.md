@@ -6,8 +6,8 @@ Status on 2026-12-08: steps 1, 2, 3 and 5 are done, and the world hash is in the
 Step 4 is done for the core: the vendored host, the option, the glue, the packet filter, the policy, the mod list
 marks and the consent motd, icon and detail lines work. Steps 6 to 9 are done. The owner tested a real OverRosa
 client against the server and it worked. A test with the original game client is still open.
-The address override (request 1) is built in OverRosa (pull request 17, `HostModOverride`). SubVulpes uses it after
-the next pin: until then the adapter keeps its staged copy. The player list stays off by decision of the owner.
+The address override (request 1) is built in OverRosa (pull request 17, `HostModOverride`), and the glue uses it since
+the pin of 2026-12-08 (OverRosa `39bc56e`). The files of a mod are never rewritten. The player list stays off by decision of the owner.
 See the table "Steps".
 
 ## The option
@@ -64,7 +64,7 @@ The build option is on for release builds. The runtime option decides whether th
 | 1 | This page. | Done |
 | 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. |
 | 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Done for `.svmod`: the format ([svmod.md](svmod.md)), the reader with the hostile rules and the hashes, `--mod-unpack`, and a Python test. |
-| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1), the player list and the launcher are open. |
+| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1) is done. The player list and the launcher are open. |
 | 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The key of the query reply mixes the world hash, so a map change gives a new world. |
 | 6 | Design for the holding game. Code only if small and safe. | Done for vanilla clients: the join goes through, the glue removes the human link, sends a chat message every 0.7 s and drops the connection after 30 s. An OverRosa client without map support keeps the refusal. |
 | 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Done: the switch "OverRosa Compatibility" (with the Restart required badge), "Allow Vanilla Clients" with the choice "If Not Allowed" (Refuse or Holding Game), the text fields and the **Map** choice in the Game section live in Server Settings, and the page Save writes `user/overrosa.ini` and `overrosa/host.ini`. The Map choice enables the chosen map mod and moves the other map mods to `overrosa/disabled`. With the mode on, the Plugins tab becomes Plugins & Mods and the table lists the mods of `overrosa/mods` with a Category column and a Required column (Map, Owner, All, Manifest or No). "Install Plugin/Mod…" (one button for both) unpacks a `.svmod`, and the switch of a mod moves its folder between `overrosa/mods` and `overrosa/disabled`. |
@@ -74,8 +74,8 @@ The build option is on for release builds. The runtime option decides whether th
 ## The mod list
 
 The owner sets the marks in `overrosa/mods.ini`, next to the mods folder. One `key=value` per line, `#`
-and `;` are comments. The server rewrites the `required=` line of the staged `mod.ini` before the host
-scans it.
+and `;` are comments. The server gives the marks to the host as overrides (`HostModOverride`), and the host
+applies them while it scans. The files of the mod stay as the author wrote them.
 
 | Key | Use |
 | --- | --- |
@@ -84,8 +84,8 @@ scans it.
 | `require_all=1` | Mark every mod required. It wins over `optional`. |
 
 A mod that no line names keeps the `required=` of its `mod.ini`. The address override is per file: the
-client tries the GitHub raw address of the file first (offload), then the server. The server writes
-those addresses; request 1 to OverRosa moves that to a host API field. There is no zip and the client
+client tries the GitHub raw address of the file first (offload), then the server. The server builds
+those addresses from the file list of the mod and gives them to the host as an override. There is no zip and the client
 does not read `.svmod`.
 
 A mod change (add, remove or edit) needs a restart, like a plugin. The files `motd.txt`, `icon.png` and
@@ -144,7 +144,7 @@ The owner decides what a player must have. Three levels, from the strongest:
 3. **All required.** The key `require_all=1` makes every mod required. It overrides the marks `optional` of single mods.
 
 A player without a required mod cannot join. A player without an optional mod joins with the default file.
-The adapter writes the final mark into `required=` of the staged `mod.ini`. The launcher shows the final mark and why (map, owner, all).
+The adapter gives the final mark to the host as an override of `required`. The launcher shows the final mark and why (map, owner, all).
 
 ## Fields of the consent screen (step 4, proposed)
 
@@ -172,7 +172,7 @@ With the option off, only the plugin part runs and the plugin gets `SV_UNAVAILAB
 | `id`, `name`, `version`, `author`, `license`, `icon` | the same keys |
 | `kind=mod`, `side=client` | none (a mod is always client data) |
 | `api` | `min_api` (OverRosa API number) |
-| mod list mark `required` | `required=1` (the adapter writes it into the staged copy) |
+| mod list mark `required` | `required=1` (the adapter sets it as an override) |
 | `requires=<mod id> <min version>[, ...]` | `requires` (same text; OverRosa ignores it today, request 6) |
 | `library`, `live`, `capabilities`, `runtime`, `entry` | refused: a mod holds data only |
 
@@ -229,7 +229,7 @@ Limits:
 
 For the owner to decide later. No change was made in OverRosa.
 
-1. **The `required` mark and the address live in files of the mod** (`mod.ini`, `urls.txt`). The server owner wants to set them in the server config. Request: a field in the host API, or a mod list parameter, that overrides `required` and adds addresses. Until then the adapter stages a copy of the mod with those files rewritten.
+1. **The `required` mark and the address live in files of the mod** (`mod.ini`, `urls.txt`). The server owner wants to set them in the server config. Request: a field in the host API, or a mod list parameter, that overrides `required` and adds addresses. Done: `HostModOverride` (pull request 17), used by the glue.
 2. **`host_net.c` is Windows only and holds the file system and sockets.** Request: the declaration of `sr_name_ok` in its own header, so a vendored copy need not take `files.h`.
 3. **No archive reader.** Request: say if `overrosa_pack` will read a `.svmod`. SVS does it in step 3.
 4. **A shared reader for item files** (`items/<name>.ini`) in `src/common`, so the SVS server reads the record with the code of the client. Also a call that gives the host the item numbers before the server builds its tables.

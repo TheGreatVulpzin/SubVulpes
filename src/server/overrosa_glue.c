@@ -514,11 +514,9 @@ static void players_update(void)
 }
 
 /* The mod list of the owner: overrosa/mods.ini marks a mod required or optional, and require_all marks
- * every mod. The host reads the required mark from the staged mod.ini, so the adapter rewrites that
- * line before the scan. */
+ * every mod. It also names the GitHub address of a mod. The overrides below carry this to the host. */
 #define MODS_INI "overrosa\\mods.ini"
 #define MODS_INI_MAX 65536
-#define MOD_INI_MAX 65536
 #define MARKS_MAX 64
 
 typedef struct {
@@ -617,145 +615,130 @@ static void marks_read(void)
     }
 }
 
-/* Rewrite the required= line of one staged mod.ini. */
-static void rewrite_required(const char *folder, int value)
+/* The overrides of the owner for the host: the final required mark of a mod and its GitHub addresses.
+ * The host applies them while it scans, so the files of a mod stay as the author wrote them. */
+#define OVERRIDES_MAX 64
+#define URL_LINE_MAX (OFFER_PATH_SIZE + 256 + 2 + OFFER_PATH_SIZE)
+
+static HostModOverride g_overrides[OVERRIDES_MAX];
+static char g_override_id[OVERRIDES_MAX][64];
+static char **g_override_lines[OVERRIDES_MAX];
+static int g_override_count;
+
+static void overrides_free(void)
 {
-    char path[MAX_PATH], tmp[MAX_PATH];
-    char out[MOD_INI_MAX + 64];
-    char *text;
-    FILE *file;
-    long size;
-    int length, out_len = 0, found = 0, changed = 0;
-    char *line, *next, *p;
+    int i, j;
 
-    length = snprintf(path, sizeof path, MODS_FOLDER "\\%s\\mod.ini", folder);
-    if (length < 0 || (size_t)length >= sizeof path)
-        return;
-    file = fopen(path, "rb");
-    if (file == NULL)
-        return;
-    fseek(file, 0, SEEK_END);
-    size = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    if (size < 0 || size > MOD_INI_MAX) {
-        fclose(file);
-        return;
-    }
-    text = malloc((size_t)size + 1);
-    if (text == NULL) {
-        fclose(file);
-        return;
-    }
-    if (fread(text, 1, (size_t)size, file) != (size_t)size) {
-        fclose(file);
-        free(text);
-        return;
-    }
-    fclose(file);
-    text[size] = 0;
-
-    for (line = text; line != NULL && *line != 0; line = next) {
-        int n;
-        next = strchr(line, '\n');
-        if (next != NULL)
-            *next++ = 0;
-        p = line;
-        while (*p == ' ' || *p == '\t')
-            p++;
-        if (strncmp(p, "required=", 9) == 0) {
-            if (atoi(p + 9) != value)
-                changed = 1;
-            n = snprintf(out + out_len, sizeof out - out_len, "required=%d\n", value);
-            found = 1;
-        } else {
-            n = snprintf(out + out_len, sizeof out - out_len, "%s\n", p);
+    for (i = 0; i < g_override_count; i++) {
+        if (g_override_lines[i] != NULL) {
+            for (j = 0; j < g_overrides[i].url_count; j++)
+                free(g_override_lines[i][j]);
+            free(g_override_lines[i]);
         }
-        if (n < 0 || n >= (int)(sizeof out - out_len)) {
-            free(text);
-            return;
-        }
-        out_len += n;
+        g_override_lines[i] = NULL;
     }
-    if (!found) {
-        int n = snprintf(out + out_len, sizeof out - out_len, "required=%d\n", value);
-        if (n < 0 || n >= (int)(sizeof out - out_len)) {
-            free(text);
-            return;
-        }
-        out_len += n;
-        if (value != 0)
-            changed = 1;
-    }
-    free(text);
-    /* The mark is already right: do not rewrite, so the file time stays the same and the watcher does not loop. */
-    if (!changed)
-        return;
-
-    length = snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    if (length < 0 || (size_t)length >= sizeof tmp)
-        return;
-    file = fopen(tmp, "wb");
-    if (file == NULL)
-        return;
-    if (fwrite(out, 1, (size_t)out_len, file) != (size_t)out_len) {
-        fclose(file);
-        DeleteFileA(tmp);
-        return;
-    }
-    fclose(file);
-    if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        DeleteFileA(tmp);
+    memset(g_overrides, 0, sizeof g_overrides);
+    g_override_count = 0;
 }
 
-static void apply_marks(void)
+/* The slot of a mod id. A new slot keeps the required mark of mod.ini. Return -1 when the table is full. */
+static int override_slot(const char *id)
+{
+    int i;
+
+    for (i = 0; i < g_override_count; i++)
+        if (_stricmp(g_override_id[i], id) == 0)
+            return i;
+    if (g_override_count >= OVERRIDES_MAX)
+        return -1;
+    i = g_override_count++;
+    snprintf(g_override_id[i], sizeof g_override_id[i], "%s", id);
+    g_overrides[i].id = g_override_id[i];
+    g_overrides[i].required = -1;
+    return i;
+}
+
+/* Give the mod the GitHub address of each of its files: the client tries the address first (offload),
+ * then the server. */
+static void override_addresses(int slot, const HostMod *mod, const char *base)
+{
+    char **lines = (char **)calloc((size_t)(mod->file_count > 0 ? mod->file_count : 1), sizeof *lines);
+    int i, count = 0;
+
+    if (lines == NULL)
+        return;
+    for (i = 0; i < mod->file_count; i++) {
+        char line[URL_LINE_MAX];
+        int length = snprintf(line, sizeof line, "%s %s/%s", mod->files[i].path, base, mod->files[i].path);
+
+        if (length < 0 || (size_t)length >= sizeof line)
+            continue;
+        lines[count] = _strdup(line);
+        if (lines[count] != NULL)
+            count++;
+    }
+    g_override_lines[slot] = lines;
+    g_overrides[slot].urls = (const char *const *)lines;
+    g_overrides[slot].url_count = count;
+}
+
+/* Read overrosa/mods.ini and make the overrides. "base" has the options of the scan. The addresses need the
+ * file list of each mod, so a first scan reads it. */
+static void overrides_build(const HostConfig *base)
 {
     WIN32_FIND_DATAA found;
     HANDLE search;
     int i;
 
+    overrides_free();
     marks_read();
-    search = FindFirstFileA(MODS_FOLDER "\\*", &found);
-    if (search == INVALID_HANDLE_VALUE)
-        return;
-    do {
-        int required = -1;
-        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-            continue;
-        if (!strcmp(found.cFileName, ".") || !strcmp(found.cFileName, ".."))
-            continue;
-        if (g_require_all)
-            required = 1;
-        for (i = 0; i < g_mark_count; i++)
-            if (strcmp(g_marks[i].id, found.cFileName) == 0)
-                required = g_marks[i].required;
-        if (required >= 0)
-            rewrite_required(found.cFileName, required);
-    } while (FindNextFileA(search, &found));
-    FindClose(search);
-}
+    for (i = 0; i < g_mark_count; i++) {
+        int slot = override_slot(g_marks[i].id);
 
-/* Write overrosa/mods/<id>/urls.txt from the catalog file paths: the client tries the GitHub raw
- * address of each file first (offload), then the server. */
-static void apply_addresses(const HostCatalog *catalog)
-{
-    int m, g, i;
+        if (slot >= 0)
+            g_overrides[slot].required = g_marks[i].required;
+    }
+    /* The mark require_all wins over every optional line. */
+    if (g_require_all) {
+        search = FindFirstFileA(MODS_FOLDER "\\*", &found);
+        if (search != INVALID_HANDLE_VALUE) {
+            do {
+                char ini[MAX_PATH];
+                int slot;
 
-    for (g = 0; g < g_github_count; g++) {
-        for (m = 0; m < catalog->mod_count; m++) {
-            char path[MAX_PATH];
-            FILE *file;
+                if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || found.cFileName[0] == '.')
+                    continue;
+                snprintf(ini, sizeof ini, MODS_FOLDER "\\%s\\mod.ini", found.cFileName);
+                if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES)
+                    continue;
+                slot = override_slot(found.cFileName);
+                if (slot >= 0)
+                    g_overrides[slot].required = 1;
+            } while (FindNextFileA(search, &found));
+            FindClose(search);
+        }
+    }
+    if (g_github_count > 0) {
+        HostConfig config = *base;
+        HostScan *scan;
 
-            if (strcmp(catalog->mods[m].folder, g_github_id[g]) != 0)
-                continue;
-            snprintf(path, sizeof path, MODS_FOLDER "\\%s\\urls.txt", catalog->mods[m].folder);
-            file = fopen(path, "wb");
-            if (file == NULL)
-                break;
-            for (i = 0; i < catalog->mods[m].file_count; i++)
-                fprintf(file, "%s %s/%s\n", catalog->mods[m].files[i].path, g_github_base[g],
-                        catalog->mods[m].files[i].path);
-            fclose(file);
-            break;
+        config.overrides = g_overrides;
+        config.override_count = g_override_count;
+        scan = host_scan(&config);
+        if (scan != NULL) {
+            const HostCatalog *catalog = host_scan_catalog(scan);
+            int g, m;
+
+            for (g = 0; g < g_github_count; g++)
+                for (m = 0; m < catalog->mod_count; m++)
+                    if (_stricmp(catalog->mods[m].id, g_github_id[g]) == 0) {
+                        int slot = override_slot(g_github_id[g]);
+
+                        if (slot >= 0 && g_override_lines[slot] == NULL)
+                            override_addresses(slot, &catalog->mods[m], g_github_base[g]);
+                        break;
+                    }
+            host_scan_free(scan);
         }
     }
 }
@@ -793,17 +776,18 @@ void overrosa_server_prepare_world(void)
         return;
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
         return;
-    marks_read();
     memset(&config, 0, sizeof config);
     config.fs = &host_net_fs;
     config.root = MODS_FOLDER;
     config.limits = offer_default_limits();
     config.deep_check = 1;
+    overrides_build(&config);
+    config.overrides = g_overrides;
+    config.override_count = g_override_count;
     scan = host_scan(&config);
     if (scan == NULL)
         return;
     catalog = host_scan_catalog(scan);
-    apply_addresses(catalog);
     host_catalog_world_hash(catalog, g_world_hash);
     for (count = 0, i = 0; i < catalog->mod_count && count < OFFER_MAX_MODS; i++)
         ids[count++] = catalog->mods[i].folder;
@@ -1013,7 +997,9 @@ int overrosa_server_start(uint16_t port)
     g_config.policy = policy;
     g_config.random = host_net_random;
     policy_read(&g_policy);
-    apply_marks();
+    overrides_build(&g_config);
+    g_config.overrides = g_overrides;
+    g_config.override_count = g_override_count;
     details_build();
     g_config.details = g_details;
     g_config.detail_count = g_detail_count;
