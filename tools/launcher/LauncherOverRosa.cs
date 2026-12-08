@@ -415,7 +415,7 @@ namespace SubVulpes
         void ModRowMenu(OverRosaMod mod)
         {
             var menu = Dropdown.Menu();
-            var toggle = MenuItem(ModWillBeOn(mod) ? "Turn off" : "Turn on");
+            var toggle = MenuItem(ModWillBeOn(mod) ? "Disable" : "Enable");
             var copy = MenuItem("Copy ID");
             var uninstall = MenuItem("Uninstall…");
             toggle.Click += delegate { ToggleOverRosaMod(mod); };

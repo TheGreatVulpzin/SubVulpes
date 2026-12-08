@@ -663,7 +663,7 @@ namespace SubVulpes
         {
             string[] state = ModChange(m, true), mark = ModChange(m, false);
             if (state != null && state[0] == "remove") return "Restart Required. The folder is deleted at the next start of the server.";
-            if (state != null) return "Restart Required. The mod turns " + state[0] + " at the next start of the server.";
+            if (state != null) return "Restart Required. The mod is " + (state[0] == "on" ? "enabled" : "disabled") + " at the next start of the server.";
             if (mark != null) return "Restart Required. The Skippable setting changes at the next start of the server.";
             if (freshMods.Contains(m.Folder)) return "Restart Required. The server lists the mod at its next start.";
             return m.Enabled ? "On" : "Off";
@@ -688,28 +688,35 @@ namespace SubVulpes
             }
             var rule = new Panel { Width = 340, Height = 1, Tag = "line", Margin = new Padding(0, 4, 0, 14) };
             flow.Controls.Add(rule);
+            // Two equal columns, like the buttons of a plugin.
             bool waits = ModChange(m) != null;
-            var acts = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, RowCount = waits ? 3 : 1, Tag = "panel", Margin = new Padding(0) };
+            var acts = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, RowCount = 3, Tag = "panel", Margin = new Padding(0) };
             acts.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 166));
             acts.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 8));
             acts.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 166));
             acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            var toggle = new FlatButton(ModWillBeOn(m) ? "Turn Off" : "Turn On") { Width = 166, Margin = new Padding(0) };
+            acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 8));
+            acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            var toggle = new FlatButton(ModWillBeOn(m) ? "Disable" : "Enable") { Width = 166, Margin = new Padding(0) };
             toggle.Click += delegate { ToggleOverRosaMod(m); };
             var remove = new FlatButton("Uninstall…") { Kind = "danger", Width = 166, Margin = new Padding(0) };
             remove.Click += delegate { UninstallOverRosaMod(m); };
+            // A map, or Require All Mods, fixes the answer, so the button stays off.
+            bool skippable = ModSkippable(m);
+            var skip = new FlatButton(skippable ? "Make Unskippable" : "Make Skippable") { Width = 166, Margin = new Padding(0), Enabled = !m.Locked };
+            if (m.Locked) UI.Tips.SetToolTip(skip, "Fixed by " + m.Why + ".");
+            skip.Click += delegate { RequestModChange(m, skippable ? "required" : "optional"); };
             acts.Controls.Add(toggle, 0, 0);
             acts.Controls.Add(remove, 2, 0);
+            acts.Controls.Add(skip, 0, 2);
             if (waits) {
-                acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 8));
-                acts.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
                 var cancel = new FlatButton("Cancel the Change") { Width = 166, Margin = new Padding(0) };
                 cancel.Click += delegate {
                     modChanges.RemoveAll(c => string.Equals(c[1], m.Folder, StringComparison.OrdinalIgnoreCase));
                     SaveModChanges();
                     RebuildPlugins();
                 };
-                acts.Controls.Add(cancel, 0, 2);
+                acts.Controls.Add(cancel, 2, 2);
             }
             flow.Controls.Add(acts);
         }
@@ -729,23 +736,10 @@ namespace SubVulpes
             PermissionsSection(flow, rows.ToArray(), permissions, content.Dangerous ? new[] { 1 } : new int[0]);
         }
 
-        // The setting of a mod: the owner decides if a player can join without it. A map, or Require All Mods, fixes the answer.
+        // A mod has no settings of its own. The Skippable button stands in the Summary tab.
         void ModSettingsTab(FlowLayoutPanel flow, OverRosaMod m)
         {
-            var tbl = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Tag = "panel", Margin = new Padding(0, 0, 0, 12) };
-            tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
-            tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
-            tbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-            var label = L("Skippable", false, false);
-            label.Anchor = AnchorStyles.Left;
-            tbl.Controls.Add(label, 0, 0);
-            var editor = new Switch { On = ModSkippable(m), Enabled = !m.Locked, Anchor = AnchorStyles.Left };
-            editor.Changed += delegate { RequestModChange(m, editor.On ? "optional" : "required"); };
-            tbl.Controls.Add(editor, 1, 0);
-            flow.Controls.Add(tbl);
-            var note = L(m.Locked ? "Fixed by " + m.Why + "." : server != null ? "A change applies at the next start of the server." : "", false, true);
-            note.MaximumSize = new Size(330, 0);
-            flow.Controls.Add(note);
+            flow.Controls.Add(L("This mod has no settings.", false, true));
         }
 
         // The page of one plugin: icon, author, description, a large picture and a row of small ones, like a mod site.
@@ -1010,7 +1004,7 @@ namespace SubVulpes
         {
             var menu = Dropdown.Menu();
             string id = p.Id;
-            var toggle = new ToolStripMenuItem(p.State == "disabled" ? "Turn on" : "Turn off") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+            var toggle = new ToolStripMenuItem(p.State == "disabled" ? "Enable" : "Disable") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
             var review = new ToolStripMenuItem("Review approval…") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
             var copy = new ToolStripMenuItem("Copy ID") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
             toggle.Click += delegate { ToggleFromTable(p); };
