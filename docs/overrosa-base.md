@@ -2,11 +2,13 @@
 
 Plan to give SubVulpes Server (SVS) and the Workshop a base for the mods of OverRosa 0.1.
 OverRosa is a client that loads content from the server. Its host library runs inside a server.
-Status on 2026-12-05: steps 1, 2, 3 and 5 are done, and the world hash is in the key of the saved world.
+Status on 2026-12-08: steps 1, 2, 3 and 5 are done, and the world hash is in the key of the saved world.
 Step 4 is done for the core: the vendored host, the option, the glue, the packet filter, the policy, the mod list
-marks and the consent motd, icon and detail lines work. The address override (request 1) and the player list (off by
-default) are open. Steps 6 to 9 are done. The only open item is a test with the original game client and with a
-real OverRosa client. See the table "Steps".
+marks and the consent motd, icon and detail lines work. Steps 6 to 9 are done. The owner tested a real OverRosa
+client against the server and it worked. A test with the original game client is still open.
+The address override (request 1) is built in OverRosa (pull request 17, `HostModOverride`). SubVulpes uses it after
+the next pin: until then the adapter keeps its staged copy. The player list stays off by decision of the owner.
+See the table "Steps".
 
 ## The option
 
