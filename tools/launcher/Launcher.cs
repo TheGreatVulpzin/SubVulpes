@@ -575,7 +575,7 @@ namespace SubVulpes
             killButton.Enabled = server != null;
             browseButton.Enabled = server == null && !updating && !pluginBusy;
             presetBox.Enabled = server == null && !updating && !pluginBusy;
-            nativeBypass.Enabled = server == null && !updating && !pluginBusy;
+            if (nativeBypass != null) nativeBypass.Enabled = server == null && !updating && !pluginBusy;
             UpdateRestartBadges();
             RefreshStatus();
         }

@@ -483,8 +483,8 @@ namespace SubVulpes
             mapBox.Items.Clear();
             mapBox.Items.Add(new MapChoice { Name = "Default" });
             foreach (var m in overRosaMods.Where(m => m.Map).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
-                mapBox.Items.Add(new MapChoice { Name = m.Name + (m.Enabled ? "" : " (off)"), Mod = m });
-            var active = overRosaMods.FirstOrDefault(m => m.Enabled && m.Map);
+                mapBox.Items.Add(new MapChoice { Name = m.Name + (ModWillBeOn(m) ? "" : " (off)"), Mod = m });
+            var active = overRosaMods.FirstOrDefault(m => ModWillBeOn(m) && m.Map);
             int index = 0;
             if (active != null)
                 for (int i = 1; i < mapBox.Items.Count; i++)
@@ -502,7 +502,7 @@ namespace SubVulpes
             foreach (var m in overRosaMods.Where(m => m.Map).ToList()) {
                 bool want = choice != null && choice.Mod != null &&
                             string.Equals(choice.Mod.Folder, m.Folder, StringComparison.OrdinalIgnoreCase);
-                if (want != m.Enabled) MoveModFolder(m, !want);
+                if (want != ModWillBeOn(m)) RequestModChange(m, want ? "on" : "off");
             }
             ReadOverRosaMods();
         }
@@ -636,6 +636,17 @@ namespace SubVulpes
             accentBox.SelectedIndexChanged += look;
             debugModeBox = new Switch { On = settings.Get("developer", "0") == "1", AccessibleName = "Debug Mode" };
             debugModeBox.Changed += delegate { SetDebug(debugModeBox.On); };
+            // The switch lasts for this launcher session only. It is never saved.
+            nativeBypass = new Switch { AccessibleName = "Allow unapproved DLLs temporarily" };
+            nativeBypass.Changed += delegate
+            {
+                if (nativeBypass.On && MessageBox.Show(this,
+                    "Danger!!! This will skip the content approval process. A DLL plugin has full access to the server and your system. Only use this for plugins that you trust completely.\r\n\r\n" +
+                    "Are you sure you want to allow unapproved DLL plugins for this launcher session?",
+                    "NATIVE PLUGIN BYPASS", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                    nativeBypass.On = false;
+            };
+            UI.Tips.SetToolTip(nativeBypass, "Skips the content approval for this launcher session. Use it only for plugins that you trust.");
             return ScrollPage(delegate (TableLayoutPanel t)
             {
                 Section(t, "Server");
@@ -651,6 +662,8 @@ namespace SubVulpes
                 AddRow(t, "Updates", null, Inline(checkUpdate, update), null);
                 AddRow(t, "Autoupdate Standard Official Plugins", null, autoOfficialBox, null);
                 AddRow(t, "Include Beta Versions", null, previewsBox, null);
+                Section(t, "Plugins");
+                AddRow(t, "Allow Unapproved DLLs Temporarily", null, nativeBypass, null);
                 Section(t, "Debug");
                 AddRow(t, "Debug Mode", "Shows the Advanced Settings tab.", debugModeBox, null);
             });

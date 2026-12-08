@@ -193,7 +193,7 @@ namespace SubVulpes
                 foreach (var m in overRosaMods) {
                     if (term.Length > 0 && m.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 &&
                         m.Id.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    int r = pluginGrid.Rows.Add(m.Name, m.Version, m.Enabled ? "On" : "Off", "", "This server", "", "",
+                    int r = pluginGrid.Rows.Add(m.Name, m.Version, ModWaits(m) ? "Restart Required" : m.Enabled ? "On" : "Off", "", "This server", "", "",
                         "Mod", ModRequirement(m));
                     pluginGrid.Rows[r].Tag = m;
                 }
@@ -695,23 +695,6 @@ namespace SubVulpes
 
             pluginDetail = new Panel { Dock = DockStyle.Right, Width = 380, Padding = new Padding(16), Tag = "panel", AutoScroll = true };
             var gap = new Panel { Dock = DockStyle.Right, Width = 12 };
-            var danger = new Panel { Dock = DockStyle.Bottom, Height = 50 };
-            nativeBypass = new Switch { Location = new Point(0, 14), AccessibleName = "Allow unapproved DLLs temporarily" };
-            nativeBypass.Changed += delegate
-            {
-                if (nativeBypass.On && MessageBox.Show(this,
-                    "Danger!!! This will skip the content approval process. A DLL plugin has full access to the server and your system. Only use this for plugins that you trust completely.\r\n\r\n" +
-                    "Are you sure you want to allow unapproved DLL plugins for this launcher session?",
-                    "NATIVE PLUGIN BYPASS", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                    nativeBypass.On = false;
-            };
-            var dangerText = L("Allow unapproved DLLs temporarily", false, false);
-            dangerText.Tag = "warn";
-            dangerText.Location = new Point(50, 16);
-            UI.Tips.SetToolTip(nativeBypass, "Skips the content approval for this launcher session. Use it only for plugins that you trust.");
-            danger.Controls.Add(nativeBypass);
-            danger.Controls.Add(dangerText);
-
             pluginGrid = Table();
             pluginGrid.Columns.Add("n", "Name");
             pluginGrid.Columns.Add("v", "Version");
@@ -808,6 +791,12 @@ namespace SubVulpes
                     return;
                 }
                 if (e.Button != MouseButtons.Right) return;
+                var rowMod = pluginGrid.Rows[e.RowIndex].Tag as OverRosaMod;
+                if (rowMod != null) {
+                    pluginGrid.CurrentCell = pluginGrid.Rows[e.RowIndex].Cells[0];
+                    ModRowMenu(rowMod);
+                    return;
+                }
                 var p = pluginGrid.Rows[e.RowIndex].Tag as PluginMetadata;
                 if (p == null) return;
                 selectedPluginId = p.Id;
@@ -824,7 +813,6 @@ namespace SubVulpes
                 if (p != null && p.Id != selectedPluginId) { selectedPluginId = p.Id; selectedMod = null; pluginTab = Math.Min(pluginTab, 2); RenderPluginDetail(); }
             };
             page.Controls.Add(pluginGrid);
-            page.Controls.Add(danger);
             page.Controls.Add(gap);
             page.Controls.Add(pluginDetail);
             page.Controls.Add(bar);
@@ -972,13 +960,14 @@ namespace SubVulpes
                 mg.SmoothingMode = SmoothingMode.AntiAlias;
                 int modY = e.CellBounds.Y + e.CellBounds.Height / 2;
                 if (e.ColumnIndex == 2) {
-                    using (var b = new SolidBrush(StateColor(mod.Enabled ? "active" : "disabled")))
+                    bool waits = ModWaits(mod);
+                    using (var b = new SolidBrush(StateColor(waits ? "restart" : mod.Enabled ? "active" : "disabled")))
                         mg.FillEllipse(b, e.CellBounds.X + 6, modY - 4, 8, 8);
-                    TextRenderer.DrawText(mg, mod.Enabled ? "On" : "Off", UI.F(9.5f, FontStyle.Regular),
+                    TextRenderer.DrawText(mg, waits ? "Restart Required" : mod.Enabled ? "On" : "Off", UI.F(9.5f, FontStyle.Regular),
                         new Rectangle(e.CellBounds.X + 20, e.CellBounds.Y, e.CellBounds.Width - 20, e.CellBounds.Height), UI.T.Fg,
                         TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
                 } else {
-                    Switch.Draw(mg, new Rectangle(e.CellBounds.X + 6, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), mod.Enabled);
+                    Switch.Draw(mg, new Rectangle(e.CellBounds.X + 6, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), ModWillBeOn(mod));
                 }
                 e.Handled = true;
                 return;

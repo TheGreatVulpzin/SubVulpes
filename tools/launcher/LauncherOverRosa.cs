@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using SubVulpes.Ui;
 
 namespace SubVulpes
 {
@@ -115,31 +116,177 @@ namespace SubVulpes
             }
         }
 
-        // Turns a mod on or off by moving its folder between overrosa/mods and overrosa/disabled. A move is
-        // atomic, and the server reads the folder at the next start.
-        void ToggleOverRosaMod(OverRosaMod mod)
+        // ------------------------------------------------------------ changes that wait for a start
+
+        // A mod folder never moves while the server runs: the server writes in it and reads it for each join, and
+        // a player gets a changed mod only when they join again. A change then waits in overrosa/pending-mods.txt,
+        // one line each: a verb (on, off or remove) and a folder name. It runs when the server stops.
+        readonly List<string[]> modChanges = new List<string[]>();
+        // The folders that an install added while the server ran.
+        readonly HashSet<string> freshMods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        string PendingModsFile { get { return Path.Combine(folder, "overrosa", "pending-mods.txt"); } }
+
+        // A folder name that the launcher moves or deletes: plain characters, no path.
+        static bool SafeModFolder(string name)
         {
-            if (server != null) { message.Text = "Stop the server before you turn a mod on or off."; return; }
-            string source = Path.Combine(mod.Enabled ? OverRosaModsFolder : OverRosaOffFolder, mod.Folder);
-            string targetFolder = mod.Enabled ? OverRosaOffFolder : OverRosaModsFolder;
-            string target = Path.Combine(targetFolder, mod.Folder);
-            if (!Directory.Exists(source)) {
-                message.Text = "The folder of " + mod.Name + " is gone.";
+            return name != null && System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$") &&
+                   !name.EndsWith(".", StringComparison.Ordinal) && !name.EndsWith(" ", StringComparison.Ordinal);
+        }
+
+        void LoadModChanges()
+        {
+            modChanges.Clear();
+            try {
+                if (!System.IO.File.Exists(PendingModsFile) || new FileInfo(PendingModsFile).Length > 65536) return;
+                foreach (string line in System.IO.File.ReadAllLines(PendingModsFile, Encoding.UTF8)) {
+                    string[] f = line.Split('\t');
+                    if (f.Length == 2 && (f[0] == "on" || f[0] == "off" || f[0] == "remove") && SafeModFolder(f[1])) modChanges.Add(f);
+                }
+            } catch (Exception) { modChanges.Clear(); }
+        }
+
+        void SaveModChanges()
+        {
+            try {
+                if (modChanges.Count == 0) { if (System.IO.File.Exists(PendingModsFile)) System.IO.File.Delete(PendingModsFile); return; }
+                Directory.CreateDirectory(Path.GetDirectoryName(PendingModsFile));
+                System.IO.File.WriteAllLines(PendingModsFile, modChanges.Select(c => c[0] + "\t" + c[1]).ToArray(), Encoding.UTF8);
+            } catch (Exception ex) { message.Text = "Cannot save the waiting changes: " + ex.Message; }
+        }
+
+        string[] ModChange(OverRosaMod mod)
+        {
+            return modChanges.LastOrDefault(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // True when the mod has a change that the server does not have yet.
+        bool ModWaits(OverRosaMod mod)
+        {
+            return ModChange(mod) != null || freshMods.Contains(mod.Folder);
+        }
+
+        // The state that the mod will have after the change: the switch shows it.
+        bool ModWillBeOn(OverRosaMod mod)
+        {
+            string[] change = ModChange(mod);
+            return change == null || change[0] == "remove" ? mod.Enabled : change[0] == "on";
+        }
+
+        // Does a change now when the server is stopped, or puts it in the waiting list when the server runs.
+        void RequestModChange(OverRosaMod mod, string verb)
+        {
+            if (!SafeModFolder(mod.Folder)) { message.Text = "The launcher does not touch the folder " + mod.Folder + "."; return; }
+            if (server == null) {
+                string problem = ApplyModChange(verb, mod.Folder);
+                if (problem != null) message.Text = problem;
                 ReadOverRosaMods();
                 RebuildPlugins();
                 return;
             }
-            if (Directory.Exists(target)) { message.Text = "A folder named " + mod.Folder + " is already in " + Path.GetFileName(targetFolder) + "."; return; }
+            modChanges.RemoveAll(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase));
+            bool same = (verb == "on" && mod.Enabled) || (verb == "off" && !mod.Enabled);
+            if (!same) modChanges.Add(new[] { verb, mod.Folder });
+            SaveModChanges();
+            message.Text = same ? "The change is cancelled." : "The change waits for the next start of the server.";
+            RebuildPlugins();
+        }
+
+        // One change on the disk. Returns a text for the problem, or null.
+        string ApplyModChange(string verb, string name)
+        {
+            if (!SafeModFolder(name)) return "The launcher does not touch the folder " + name + ".";
+            string on = Path.Combine(OverRosaModsFolder, name), off = Path.Combine(OverRosaOffFolder, name);
             try {
-                Directory.CreateDirectory(targetFolder);
-                Directory.Move(source, target);
+                if (verb == "remove") {
+                    string dir = Directory.Exists(on) ? on : Directory.Exists(off) ? off : null;
+                    return dir == null ? null : RemoveModFolder(dir);
+                }
+                string from = verb == "on" ? off : on, to = verb == "on" ? on : off;
+                if (!Directory.Exists(from)) return null;
+                if (Directory.Exists(to)) return "A folder named " + name + " is already in " + Path.GetFileName(Path.GetDirectoryName(to)) + ".";
+                Directory.CreateDirectory(Path.GetDirectoryName(to));
+                Directory.Move(from, to);
+                return null;
             } catch (Exception ex) {
-                message.Text = "Cannot move the mod: " + ex.Message;
-                return;
+                return "Cannot change the mod " + name + ": " + ex.Message;
             }
-            message.Text = mod.Name + " is " + (mod.Enabled ? "off" : "on") + " at the next start of the server.";
+        }
+
+        // Deletes a mod folder. It refuses a folder with a link inside: a delete must never follow a link out of the mods.
+        string RemoveModFolder(string dir)
+        {
+            string full = Path.GetFullPath(dir);
+            bool inside = new[] { OverRosaModsFolder, OverRosaOffFolder }.Any(root =>
+                string.Equals(Path.GetDirectoryName(full), Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase));
+            if (!inside) return "The folder " + dir + " is not inside the mods.";
+            var pending = new Stack<string>();
+            pending.Push(full);
+            while (pending.Count > 0) {
+                string at = pending.Pop();
+                if ((new DirectoryInfo(at).Attributes & FileAttributes.ReparsePoint) != 0) return "The folder " + Path.GetFileName(dir) + " has a link inside. Delete it by hand.";
+                foreach (string file in Directory.GetFiles(at))
+                    if ((System.IO.File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) return "The folder " + Path.GetFileName(dir) + " has a link inside. Delete it by hand.";
+                foreach (string sub in Directory.GetDirectories(at)) pending.Push(sub);
+            }
+            Directory.Delete(full, true);
+            return null;
+        }
+
+        // Runs the waiting changes. The server is stopped when this runs.
+        void ApplyPendingMods()
+        {
+            freshMods.Clear();
+            if (modChanges.Count == 0) return;
+            var work = modChanges.ToList();
+            modChanges.Clear();
+            SaveModChanges();
+            var problems = new List<string>();
+            foreach (string[] change in work) {
+                string problem = ApplyModChange(change[0], change[1]);
+                if (problem != null) problems.Add(problem);
+            }
             ReadOverRosaMods();
             RebuildPlugins();
+            if (problems.Count > 0) message.Text = problems[0];
+        }
+
+        // Turns a mod on or off. The server reads the folder at its next start.
+        void ToggleOverRosaMod(OverRosaMod mod)
+        {
+            RequestModChange(mod, ModWillBeOn(mod) ? "off" : "on");
+        }
+
+        // Deletes a mod after the owner confirms.
+        void UninstallOverRosaMod(OverRosaMod mod)
+        {
+            bool running = server != null;
+            string text = "Uninstall " + mod.Name + "? Its folder is deleted" + (running ? " at the next start of the server" : "") + ". This cannot be undone.";
+            if (MessageBox.Show(this, text, AppTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            RequestModChange(mod, "remove");
+            if (!running) message.Text = mod.Name + " is uninstalled.";
+        }
+
+        // Right click on a mod.
+        void ModRowMenu(OverRosaMod mod)
+        {
+            var menu = Dropdown.Menu();
+            var toggle = MenuItem(ModWillBeOn(mod) ? "Turn off" : "Turn on");
+            var copy = MenuItem("Copy ID");
+            var uninstall = MenuItem("Uninstall…");
+            toggle.Click += delegate { ToggleOverRosaMod(mod); };
+            copy.Click += delegate { Clipboard.SetText(mod.Id); message.Text = "Copied: " + mod.Id; };
+            uninstall.Click += delegate { UninstallOverRosaMod(mod); };
+            menu.Items.Add(toggle);
+            if (ModChange(mod) != null) {
+                var cancel = MenuItem("Cancel the Change");
+                cancel.Click += delegate { modChanges.RemoveAll(c => string.Equals(c[1], mod.Folder, StringComparison.OrdinalIgnoreCase)); SaveModChanges(); RebuildPlugins(); };
+                menu.Items.Add(cancel);
+            }
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(copy);
+            menu.Items.Add(uninstall);
+            menu.Show(Cursor.Position);
         }
 
         // The text of the install button. With OverRosa compatibility on, the same button takes a mod too.
@@ -168,17 +315,21 @@ namespace SubVulpes
         async Task InstallMod(string file)
         {
             if (pluginBusy || updating) return;
-            if (server != null) { message.Text = "Stop the server before you install a mod."; return; }
             pluginBusy = true;
             SetState(serverState);
             try {
                 message.Text = "Unpacking the mod...";
                 string selectedFolder = folder;
+                ReadOverRosaMods();
+                var before = new HashSet<string>(overRosaMods.Select(m => m.Folder), StringComparer.OrdinalIgnoreCase);
                 await Task.Run(() => RunPluginTool(selectedFolder, "--mod-unpack " + QuoteProcessArgument(file), 60000));
                 if (selectedFolder != folder) return;
                 ReadOverRosaMods();
+                // A new folder does not disturb a running server, and the server lists it at its next start.
+                if (server != null)
+                    foreach (var m in overRosaMods) if (!before.Contains(m.Folder)) freshMods.Add(m.Folder);
                 RebuildPlugins();
-                message.Text = "The mod is installed. Its switch in the list turns it on or off.";
+                message.Text = server != null ? "The mod is installed. The server lists it at its next start." : "The mod is installed. Its switch in the list turns it on or off.";
             } catch (Exception ex) {
                 message.Text = "Cannot install the mod: " + ex.Message;
             } finally {
