@@ -261,6 +261,8 @@ namespace SubVulpes
             foreach (var p in sorted)
                 if (term.Length == 0 || ItemMatches(p, term)) shown.Add(p);
             pluginGrid.Rows.Clear();
+            // The column of the switches is as wide as its gutter, the switch and a small margin.
+            pluginGrid.Columns[6].Width = SwitchGutter + 36 + 14;
             AddItemRows(sorted, shown, term);
             foreach (DataGridViewColumn col in pluginGrid.Columns)
                 col.HeaderCell.SortGlyphDirection = col.Index == sortColumn ? (sortAscending ? SortOrder.Ascending : SortOrder.Descending) : SortOrder.None;
@@ -974,7 +976,9 @@ namespace SubVulpes
                 // A click on a folder row opens or closes the folder. A right click shows its menu.
                 var folderRow = pluginGrid.Rows[e.RowIndex].Tag as FolderRow;
                 if (folderRow != null) {
-                    if (e.Button == MouseButtons.Left) SetFolderOpen(folderRow.Name, !folderRow.Open);
+                    // A click on the switch turns every item of the folder on or off. Anywhere else it opens or closes the folder.
+                    if (e.Button == MouseButtons.Left && e.ColumnIndex == 6 && e.X >= SwitchGutter - 4 && e.X <= SwitchGutter + 40) { var go = ToggleFolder(folderRow.Name); }
+                    else if (e.Button == MouseButtons.Left) SetFolderOpen(folderRow.Name, !folderRow.Open);
                     else if (e.Button == MouseButtons.Right) { pluginGrid.CurrentCell = pluginGrid.Rows[e.RowIndex].Cells[0]; FolderMenu(folderRow); }
                     return;
                 }

@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using SubVulpes.Ui;
 
@@ -216,6 +217,8 @@ namespace SubVulpes
             public string Name;
             public int Count;
             public bool Open;
+            // Every item of the folder is on. An empty folder is off.
+            public bool On;
         }
 
         // Where a dragged row lands. A line shows a place between rows, a frame shows a folder that takes the plugin.
@@ -318,7 +321,7 @@ namespace SubVulpes
                 if (searching && members.Count == 0 && !named) continue;
                 bool open = searching || folders.IsOpen(name);
                 int f = pluginGrid.Rows.Add(name, "", "", "", "", "", "", "");
-                pluginGrid.Rows[f].Tag = new FolderRow { Name = name, Count = members.Count, Open = open };
+                pluginGrid.Rows[f].Tag = new FolderRow { Name = name, Count = members.Count, Open = open, On = FolderOn(name) };
                 if (name == focusFolder) pluginGrid.CurrentCell = pluginGrid.Rows[f].Cells[0];
                 if (!open) continue;
                 foreach (var p in members) { folderMembers.Add(KeyOf(p)); AddItemRow(p, true); }
@@ -343,6 +346,50 @@ namespace SubVulpes
             // An item in a folder stands under the name of its folder, after the folder icon.
             if (inFolder) pluginGrid.Rows[r].Cells[0].Style.Padding = new Padding(28, 0, 0, 0);
             if (p != null && p.Id == selectedPluginId && focusFolder == null) pluginGrid.CurrentCell = pluginGrid.Rows[r].Cells[0];
+        }
+
+        // The items of a folder, whatever the filter and the search show.
+        List<object> FolderMembers(string name)
+        {
+            return FolderItems().Where(o => folders.FolderOf(KeyOf(o)) == name).ToList();
+        }
+
+        bool ItemOn(object item)
+        {
+            var p = item as PluginMetadata;
+            return p != null ? p.State != "disabled" : ModWillBeOn((OverRosaMod)item);
+        }
+
+        // The switch of a folder is on when every item in it is on.
+        bool FolderOn(string name)
+        {
+            var members = FolderMembers(name);
+            return members.Count > 0 && members.All(o => ItemOn(o));
+        }
+
+        // The left of the switches. With folders, a gutter holds the arrow and the line of a folder and the switches stand
+        // in one column at its right. Without a folder the switches stand near the edge.
+        int SwitchGutter { get { return folders.Names.Count > 0 ? GuideX + 12 : 8; } }
+
+        // Turns every item of a folder on, or off when every item is on already. A plugin that is required stays on.
+        // The changes go one after the other: the plugin tool runs one request at a time.
+        async Task ToggleFolder(string name)
+        {
+            var members = FolderMembers(name);
+            if (members.Count == 0) { message.Text = "The folder " + name + " is empty."; return; }
+            bool target = !members.All(o => ItemOn(o));
+            int changed = 0;
+            foreach (object item in members) {
+                if (ItemOn(item) == target) continue;
+                var p = item as PluginMetadata;
+                if (p != null) {
+                    if (p.Required == "1" && !target) continue;
+                    await ChangePlugin(p.Id, target);
+                } else RequestModChange((OverRosaMod)item, target ? "on" : "off");
+                changed++;
+            }
+            message.Text = changed == 0 ? "Nothing changed in the folder " + name + "." :
+                changed + (changed == 1 ? " item is " : " items are ") + (target ? "on" : "off") + " in the folder " + name + ".";
         }
 
         FolderRow CurrentFolderRow()
@@ -384,6 +431,9 @@ namespace SubVulpes
             int my = e.CellBounds.Y + e.CellBounds.Height / 2;
             if (e.ColumnIndex == 6) {
                 Icons.Draw(g, row.Open ? "chevron-down" : "chevron-right", e.CellBounds.X + GuideX - 8, my - 8, UI.T.AccentFg);
+                // The switch of the folder stands in the column of the switches of its items.
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                Switch.Draw(g, new Rectangle(e.CellBounds.X + SwitchGutter, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2, 36, 20), row.On);
                 // The line starts under the arrow of an open folder that has plugins.
                 if (row.Open && row.Count > 0)
                     using (var pen = new Pen(Icons.Blend(UI.T.Panel, UI.T.Accent, 0.6), 2f))
@@ -409,11 +459,11 @@ namespace SubVulpes
         // It returns the left of the switch, which moves to the right of the line.
         int PaintMemberCell(DataGridViewCellPaintingEventArgs e, string key)
         {
-            if (key == null || !folderMembers.Contains(key)) return 6;
+            if (key == null || !folderMembers.Contains(key)) return SwitchGutter;
             bool selected = (e.State & DataGridViewElementStates.Selected) != 0;
             e.CellStyle.BackColor = FolderTint(false);
             e.CellStyle.SelectionBackColor = FolderTint(true);
-            if (e.ColumnIndex != 6) return 6;
+            if (e.ColumnIndex != 6) return SwitchGutter;
             using (var b = new SolidBrush(FolderTint(selected))) e.Graphics.FillRectangle(b, e.CellBounds);
             e.Paint(e.ClipBounds, DataGridViewPaintParts.Border);
             string below = e.RowIndex + 1 >= pluginGrid.Rows.Count ? null : KeyOf(pluginGrid.Rows[e.RowIndex + 1].Tag);
@@ -422,7 +472,7 @@ namespace SubVulpes
             using (var pen = new Pen(Icons.Blend(UI.T.Panel, UI.T.Accent, 0.6), 2f)) {
                 DrawGuide(e.Graphics, pen, x, e.CellBounds.Y, last ? my : e.CellBounds.Bottom, my);
             }
-            return GuideX + 12;
+            return SwitchGutter;
         }
 
         static void DrawGuide(Graphics g, Pen pen, int x, int top, int bottom, int middle)

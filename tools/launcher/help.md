@@ -70,6 +70,7 @@ The switch of a mod moves its folder to `overrosa/disabled` and back, so the own
 Folders only arrange the list. A folder never turns a plugin or a mod on or off, never changes an approval and never changes `plugins\plugins.ini`, so the server runs the same plugins. A mod stays in its own folder under `overrosa/mods`.
 - **New Folder…** asks for a name and for the plugins and mods that go in the folder. An item is in one folder at most.
 - Select a folder row to open or close it. Space, Left and Right do the same with the keyboard.
+- The switch of a folder turns every plugin and mod in it on, or off when all of them are on. A required plugin stays on. The switch is on when every item is on.
 - Drag a plugin or a mod onto a folder to put it there. Drag it between two rows to change its place. Drag it among the rows without a folder, or below the last row, to take it out of its folder.
 - Drag a folder to change the order of the folders.
 - Right-click a folder to choose its items, rename it or delete it. A deleted folder leaves its plugins and mods installed, without a folder.
