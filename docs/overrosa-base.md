@@ -241,6 +241,8 @@ For the owner to decide later. No change was made in OverRosa.
 
 Nothing here is built. It follows the plan `docs/modular.md` of OverRosa (slices S1 to S7). Every call is a new table of the plugin API, named `SvOverRosa`, with its own capability `overrosa` and the danger level `high`.
 
+**A plugin that depends on OverRosa (decided 2026-12-08).** A plugin may use these calls even when it ships no mod, for example to play a sound or to show a widget. That plugin makes the server depend on OverRosa. This is allowed, and the docs of the plugin must say it: the manifest names the capability `overrosa`, and the page of the plugin says that OverRosa is required. With `overrosa_compat` off, the calls do nothing and return `SV_UNAVAILABLE`, so the plugin does not crash. A vanilla client gets no effect from the calls.
+
 ### 1. Names and calls
 
 A plugin names mod content as `<mod id>:<name>`, for example `demo-gun:rifle`. The host turns the name into a number (the order of the offer, the same on the server and on each client), so the plugin never sees the number of a registry.
