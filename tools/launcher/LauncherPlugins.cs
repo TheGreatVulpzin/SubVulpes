@@ -234,6 +234,13 @@ namespace SubVulpes
             }
             foreach (DataGridViewColumn col in pluginGrid.Columns)
                 col.HeaderCell.SortGlyphDirection = col.Index == sortColumn ? (sortAscending ? SortOrder.Ascending : SortOrder.Descending) : SortOrder.None;
+            // The list of mods was read again. The chosen mod is the new object of the same folder, and its row stays chosen.
+            if (selectedMod != null) {
+                string chosenFolder = selectedMod.Folder;
+                selectedMod = overRosaMods.FirstOrDefault(x => string.Equals(x.Folder, chosenFolder, StringComparison.OrdinalIgnoreCase));
+                DataGridViewRow chosenRow = selectedMod == null ? null : pluginGrid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => ReferenceEquals(r.Tag, selectedMod));
+                if (chosenRow != null) pluginGrid.CurrentCell = chosenRow.Cells[0];
+            }
             rebuilding = false;
             if (selectedMod == null && (selectedPluginId == null || FindPlugin(selectedPluginId) == null)) {
                 // The first plugin row of the table, which may stand under a folder row. Without a plugin, the first mod.
