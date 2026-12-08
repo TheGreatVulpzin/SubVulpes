@@ -102,6 +102,12 @@ def main():
         ("bad id", build([("mod.ini", b"id=Bad ID!\n"), ("a.txt", b"x")])),
         ("empty name", build([("", b"x")])),
         ("name too long", build([("mod.ini", b"id=demo.gun\n"), ("a" * 600 + ".txt", b"x")])),
+        ("device name", build([("mod.ini", b"id=demo.gun\n"), ("sound/NUL.wav", b"x")])),
+        ("device name COM1", build([("mod.ini", b"id=demo.gun\n"), ("com1", b"x")])),
+        ("trailing dot", build([("mod.ini", b"id=demo.gun\n"), ("a.txt.", b"x")])),
+        ("trailing space", build([("mod.ini", b"id=demo.gun\n"), ("a.txt ", b"x")])),
+        ("same name in another case", build(good_entries() + [("Texture/Desert01.png", b"y")])),
+        ("mod.ini in another case twice", build(good_entries() + [("MOD.INI", b"id=other.mod\n")])),
     ]
     for name, svmod in cases:
         folder = base / name.replace(" ", "_")
@@ -109,6 +115,21 @@ def main():
         code, out = unpack(folder, svmod)
         check(name, code != 0, out[-200:])
         check(name + " writes nothing", not (folder / "work/overrosa/mods").exists())
+
+    # A link at the staging path is removed and not followed: the files behind it stay.
+    folder = base / "junction"
+    (folder / "work/overrosa/mods").mkdir(parents=True)
+    outside = folder / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_bytes(b"keep")
+    link = folder / "work/overrosa/mods/svmod-staging"
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True, text=True)
+    if made.returncode == 0:
+        code, out = unpack(folder, build(good_entries()))
+        check("a junction at the staging path is not followed", (outside / "keep.txt").is_file(), out[-200:])
+        check("the mod unpacks after the junction", code == 0, out[-200:])
+    else:
+        print("SKIP the junction test (mklink failed)")
 
     print(f"{failures} checks failed" if failures else "svmod test passed")
     return 1 if failures else 0

@@ -942,7 +942,8 @@ static DWORD WINAPI watch_thread(void *unused)
 static int option_int(const char *want)
 {
     FILE *file = fopen(OPTION_FILE, "rb");
-    char text[128];
+    /* Room for comments and more keys: a key past the end of the buffer would be lost. */
+    char text[1024];
     size_t got;
     char *line, *next;
     int value_int = 0;

@@ -56,8 +56,31 @@ done:
     return ok;
 }
 
+/* A Windows device name ("CON", "NUL", "COM1" and so on), alone or before the first dot. Windows opens the
+ * device and not a file for such a name. */
+static int device_name(const unsigned char *part, size_t len)
+{
+    static const char *const names[] = {"CON", "PRN", "AUX", "NUL"};
+    size_t stem = 0, i;
+    char upper[8];
+
+    while (stem < len && part[stem] != '.')
+        stem++;
+    if (stem != 3 && stem != 4)
+        return 0;
+    for (i = 0; i < stem; i++)
+        upper[i] = (part[i] >= 'a' && part[i] <= 'z') ? (char)(part[i] - 'a' + 'A') : (char)part[i];
+    upper[stem] = 0;
+    for (i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (stem == 3 && strcmp(upper, names[i]) == 0)
+            return 1;
+    return stem == 4 && (memcmp(upper, "COM", 3) == 0 || memcmp(upper, "LPT", 3) == 0) && upper[3] >= '1' &&
+           upper[3] <= '9';
+}
+
 /* One part of a path: 1 to 64 bytes, starts with a letter or digit, then letters, digits, dot,
- * underscore, hyphen and space. */
+ * underscore, hyphen and space. It does not end in a dot or a space (Windows drops them, so two names
+ * could meet in one file) and it is not a device name. */
 static int part_ok(const unsigned char *part, size_t len)
 {
     size_t i;
@@ -74,7 +97,9 @@ static int part_ok(const unsigned char *part, size_t len)
               c == '_' || c == '-' || c == ' '))
             return 0;
     }
-    return 1;
+    if (part[len - 1] == '.' || part[len - 1] == ' ')
+        return 0;
+    return !device_name(part, len);
 }
 
 /* A relative path with forward slashes. No NUL, backslash, drive letter, empty part, dot part or
@@ -165,12 +190,16 @@ static int write_entry(const char *root, const Entry *entry)
     return 1;
 }
 
-/* Delete a folder tree that this reader wrote: plain files, at most a few levels deep, no reparse
- * point is followed. */
+/* Delete a folder tree that this reader wrote: plain files, at most a few levels deep. A link (a junction
+ * or a symbolic link) is removed itself and never followed, so a link that someone planted at the staging
+ * path cannot make this delete the files of another folder. */
 static void remove_tree(const char *path)
 {
     DWORD attributes = GetFileAttributesA(path);
-    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        if (!RemoveDirectoryA(path))
+            DeleteFileA(path);
+    } else if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
         char pattern[MAX_PATH];
         WIN32_FIND_DATAA found;
         HANDLE search;
@@ -272,7 +301,8 @@ int sv_mod_unpack(const char *path)
             break;
         }
         for (j = 0; j < i; j++)
-            if (entries[j].name_len == name_len && memcmp(entries[j].name, p, name_len) == 0) {
+            /* The case does not count: NTFS gives one file to "Mod.ini" and "mod.ini". */
+            if (entries[j].name_len == name_len && _memicmp(entries[j].name, p, name_len) == 0) {
                 sv_log("svmod: %s has the same name twice", path);
                 bad = 1;
                 break;
