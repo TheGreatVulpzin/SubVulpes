@@ -506,12 +506,12 @@ namespace SubVulpes
             using (var box = new RichTextBox()) {
                 LauncherForm.RenderVersionNotes(box, one, newest, "");
                 string text = box.Text;
-                if (!text.Contains("What changed in 0.3.0") || !text.Contains("Line one.") || !text.Contains("Change the game") ||
-                    !text.Contains("Runs inside the server with full access") || text.Contains("older version"))
+                if (!text.Contains("What changed in 0.3.0") || !text.Contains("Line one.") || !text.Contains("Write Game Data") ||
+                    !text.Contains("Run Native Code") || text.Contains("older version"))
                     Fail("The notes of the newest version are wrong: " + text);
                 LauncherForm.RenderVersionNotes(box, one, old, "0.3.0");
                 text = box.Text;
-                if (!text.Contains("This is an older version than 0.3.0") || !text.Contains("Read game data") || text.Contains("Change the game"))
+                if (!text.Contains("This is an older version than 0.3.0") || !text.Contains("Read Game Data") || text.Contains("Write Game Data"))
                     Fail("The notes of an older version are wrong: " + text);
                 var plain = new LauncherForm.StoreVersion { Version = "0.4.0" };
                 LauncherForm.RenderVersionNotes(box, new LauncherForm.CatalogEntry { Runtime = "lua" }, plain, "");

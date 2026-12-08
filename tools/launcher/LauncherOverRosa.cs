@@ -278,31 +278,61 @@ namespace SubVulpes
             System.IO.File.WriteAllLines(OverRosaMarksFile, lines.ToArray(), Encoding.Default);
         }
 
-        // What a mod brings, by the kind of its files. The Info tab lists it.
-        static List<string> ModContent(string root, bool map)
+        // What a mod brings, by the kind of its files. The Scope names the areas and their file types. Every other
+        // file type goes to Other, with no limit, so that a hidden file shows. A program or a script, a link and a
+        // folder that cannot be read are dangerous.
+        internal sealed class ModContentInfo
         {
-            bool models = false, textures = false, sounds = false;
+            public string Scope = "", Other = "";
+            public bool Dangerous;
+        }
+
+        static readonly HashSet<string> RiskyExtensions = new HashSet<string> {
+            ".dll", ".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".lua",
+            ".py", ".sh", ".jar", ".lnk", ".hta", ".cpl", ".reg" };
+
+        static ModContentInfo ModContent(string root)
+        {
+            var map = new SortedSet<string>(StringComparer.Ordinal);
+            var models = new SortedSet<string>(StringComparer.Ordinal);
+            var textures = new SortedSet<string>(StringComparer.Ordinal);
+            var sounds = new SortedSet<string>(StringComparer.Ordinal);
+            var other = new SortedSet<string>(StringComparer.Ordinal);
+            bool dangerous = false;
+            string basePath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
             var pending = new Stack<string>();
-            pending.Push(root);
+            pending.Push(basePath);
             while (pending.Count > 0) {
                 string dir = pending.Pop();
                 try {
                     foreach (string file in Directory.GetFiles(dir)) {
+                        string path = file.Substring(basePath.Length).TrimStart(Path.DirectorySeparatorChar).Replace('\\', '/').ToLowerInvariant();
+                        // The server writes urls.txt in the folder of a mod. The manifest is not a file of the game.
+                        if (path == "mod.ini" || path == "urls.txt") continue;
+                        if ((System.IO.File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) { other.Add("(link)"); dangerous = true; continue; }
                         string extension = Path.GetExtension(file).ToLowerInvariant();
-                        if (extension == ".csm") models = true;
-                        else if (extension == ".png" || extension == ".jpg" || extension == ".tga" || extension == ".bmp") textures = true;
-                        else if (extension == ".wav" || extension == ".ogg") sounds = true;
+                        if (path == "data/city.sbc" || (extension == ".sbb" && path.StartsWith("data/building/", StringComparison.Ordinal)) ||
+                            (extension == ".sbl" && path.StartsWith("data/block/", StringComparison.Ordinal))) map.Add(extension);
+                        else if (extension == ".csm") models.Add(extension);
+                        else if (extension == ".png") textures.Add(extension);
+                        else if (extension == ".wav" || extension == ".ogg") sounds.Add(extension);
+                        else {
+                            other.Add(extension.Length == 0 ? "(no extension)" : extension);
+                            if (extension.Length == 0 || RiskyExtensions.Contains(extension)) dangerous = true;
+                        }
                     }
-                    foreach (string sub in Directory.GetDirectories(dir))
+                    foreach (string sub in Directory.GetDirectories(dir)) {
                         if ((new DirectoryInfo(sub).Attributes & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
-                } catch (Exception) { }
+                        else { other.Add("(link)"); dangerous = true; }
+                    }
+                } catch (Exception) { other.Add("(unreadable)"); dangerous = true; }
             }
-            var result = new List<string>();
-            if (map) result.Add("Replace the map");
-            if (models) result.Add("Replace 3D models");
-            if (textures) result.Add("Replace textures");
-            if (sounds) result.Add("Replace sounds");
-            return result;
+            var parts = new List<string>();
+            if (map.Count > 0) parts.Add("Map (" + string.Join(", ", map.ToArray()) + ")");
+            if (models.Count > 0) parts.Add("3D models (" + string.Join(", ", models.ToArray()) + ")");
+            if (textures.Count > 0) parts.Add("Textures (" + string.Join(", ", textures.ToArray()) + ")");
+            if (sounds.Count > 0) parts.Add("Sounds (" + string.Join(", ", sounds.ToArray()) + ")");
+            return new ModContentInfo { Scope = string.Join(", ", parts.ToArray()), Other = string.Join(", ", other.ToArray()), Dangerous = dangerous };
         }
 
         // One change on the disk. Returns a text for the problem, or null.

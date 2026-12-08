@@ -578,17 +578,16 @@ namespace SubVulpes
                 NoteText(box, "This is an older version than " + have + ". The data of the plugin stays in user\\plugins.", PluginDangerColor("high"));
             }
             NoteText(box, "", UI.T.Fg);
-            NoteHeading(box, "What it can do");
+            NoteHeading(box, "Permissions");
             List<string> caps = v.Capabilities.Count > 0 ? v.Capabilities : c.Capabilities;
             if (caps.Count == 0) NoteText(box, "The Workshop does not list it. The launcher shows it again after the download.", UI.T.Muted);
             foreach (string cap in caps) {
-                string what;
-                if (!CapText.TryGetValue(cap, out what)) what = cap;
+                string what = PermissionName(cap);
                 bool low = cap == "read" || cap == "storage" || cap == "config";
                 NoteText(box, "•  " + what, low ? UI.T.Fg : PluginDangerColor("high"));
             }
             if (c.Runtime.Length == 0 || c.Runtime == "native")
-                NoteText(box, "•  Runs inside the server with full access", PluginDangerColor("highest"));
+                NoteText(box, "•  " + NativePermission.Name, PluginDangerColor("highest"));
             box.SelectionStart = 0;
             box.SelectionLength = 0;
         }

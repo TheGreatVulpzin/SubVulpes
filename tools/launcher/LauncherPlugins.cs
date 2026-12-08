@@ -37,13 +37,42 @@ namespace SubVulpes
         // The room at the left of a name for the icon of its kind.
         const int KindIconRoom = 28;
 
-        static readonly Dictionary<string, string> CapText =new Dictionary<string, string> {
-            { "read", "Read game data" }, { "write", "Change the game" }, { "storage", "Save its own files" }, { "props", "Change props and objects" },
-            { "config", "Read and change server settings" }, { "plugins", "Control other plugins" }, { "ai", "Control the AI characters" },
-            { "economy", "Change money" }, { "mission", "Control missions" }, { "settings", "Change the game rules" }, { "engine", "Change engine behavior" },
-            { "shop", "Change the shops" }, { "network", "Read the IP addresses of players" },
-            { "server_control", "Save the accounts and stop the server" }, { "console", "Run plugin commands as the server console" },
-            { "player_input", "Drive the input of real players" } };
+        // The permissions of a plugin, in the style of the permissions of a Discord role: a group, a name
+        // (a verb and a noun) and a tooltip. The groups give the Scope. The order of this list is the order of the groups.
+        sealed class Permission
+        {
+            public string Key, Group, Name, Tip;
+            public Permission(string key, string group, string name, string tip) { Key = key; Group = group; Name = name; Tip = tip; }
+        }
+
+        static readonly Permission[] Permissions = {
+            new Permission("read", "Game", "Read Game Data", "Read the state of the game."),
+            new Permission("write", "Game", "Write Game Data", "Change the state of the game."),
+            new Permission("props", "Game", "Change Props", "Change props and objects."),
+            new Permission("settings", "Game", "Change Game Rules", "Change the game rules."),
+            new Permission("engine", "Game", "Change Engine Behavior", "Change engine behavior."),
+            new Permission("economy", "Economy", "Manage Economy", "Change money."),
+            new Permission("shop", "Economy", "Manage Shops", "Change the shops."),
+            new Permission("mission", "Missions", "Manage Missions", "Control missions."),
+            new Permission("ai", "AI", "Manage AI", "Control the AI characters."),
+            new Permission("network", "Players", "View Player IPs", "Read the IP addresses of players."),
+            new Permission("player_input", "Players", "Control Player Input", "Drive the input of real players."),
+            new Permission("config", "Server", "Change Server Settings", "Read and change server settings."),
+            new Permission("server_control", "Server", "Manage Server", "Save the accounts and stop the server."),
+            new Permission("console", "Server", "Use Console", "Run plugin commands as the server console."),
+            new Permission("plugins", "Plugins", "Manage Other Plugins", "Control other plugins."),
+            new Permission("storage", "Storage", "Use Own Storage", "Save its own files.") };
+        // A native plugin has every permission, like the Administrator of a Discord role.
+        static readonly Permission NativePermission = new Permission("native", "Administrator", "Run Native Code", "Run inside the server with full access.");
+
+        static Permission PermissionOf(string key)
+        {
+            foreach (var p in Permissions) if (p.Key == key) return p;
+            return new Permission(key, "Other", key, "A permission that this launcher does not know.");
+        }
+
+        // The name of a permission, for the review window of an install.
+        static string PermissionName(string key) { return PermissionOf(key).Name; }
 
         // ------------------------------------------------------------ data
 
@@ -684,8 +713,13 @@ namespace SubVulpes
                 new[] { "ID", m.Id }, new[] { "Version", m.Version.Length > 0 ? m.Version : "Not stated" },
                 new[] { "Folder", m.Folder }, new[] { "Source", m.Address },
                 new[] { "Skippable", ModSkippableText(m) } });
-            var permissions = ModContent(Path.Combine(m.Enabled ? OverRosaModsFolder : OverRosaOffFolder, m.Folder), m.Map);
-            PermissionsSection(flow, ModSkippable(m) ? "Server and clients (optional)" : "Server and clients", permissions, "No map, model, texture or sound file");
+            ModContentInfo content = ModContent(Path.Combine(m.Enabled ? OverRosaModsFolder : OverRosaOffFolder, m.Folder));
+            var rows = new List<string[]> { new[] { "Scope", content.Scope.Length > 0 ? content.Scope : "None" } };
+            if (content.Other.Length > 0) rows.Add(new[] { "Other", content.Other });
+            var permissions = new List<Permission>();
+            if (content.Scope.Length > 0 || content.Other.Length > 0)
+                permissions.Add(new Permission("files", "Files", "Replace Game Files", "Replace files of the game with files of the mod."));
+            PermissionsSection(flow, rows.ToArray(), permissions, content.Dangerous ? new[] { 1 } : new int[0]);
         }
 
         // The setting of a mod: the owner decides if a player can join without it. A map, or Require All Mods, fixes the answer.
@@ -1230,50 +1264,57 @@ namespace SubVulpes
             InfoTable(flow, new[] {
                 new[] { "ID", p.Id }, new[] { "Version", p.Version }, new[] { "Author", AuthorOf(p).Length > 0 ? AuthorOf(p) : "Not stated" },
                 new[] { "Runtime", Capital(p.Runtime) }, new[] { "Risk", RiskText(RiskOf(p)) }, new[] { "Required", p.Required == "1" ? "Yes" : "No" } });
-            var permissions = new List<string>();
-            foreach (string c in p.Capabilities.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) {
-                string what;
-                if (!CapText.TryGetValue(c, out what)) what = c;
-                permissions.Add(what);
-            }
-            if (p.Runtime == "native") permissions.Add("Run inside the server with full access");
-            PermissionsSection(flow, "Server", permissions, "None beyond its own code");
+            var permissions = new List<Permission>();
+            var keys = new HashSet<string>(p.Capabilities.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+            foreach (var known in Permissions) if (keys.Remove(known.Key)) permissions.Add(known);
+            foreach (string unknown in keys) permissions.Add(PermissionOf(unknown));
+            if (p.Runtime == "native") permissions.Add(NativePermission);
+            // The Scope lists each group once, in the order of the permissions.
+            var groups = permissions.Select(x => x.Group).Distinct().ToArray();
+            PermissionsSection(flow, new[] { new[] { "Scope", groups.Length == 0 ? "None" : string.Join(", ", groups) } }, permissions);
         }
 
-        // The two-column table of the Info tab: a name and its value in each row.
-        void InfoTable(FlowLayoutPanel flow, string[][] info)
+        // The two-column table of the Info tab: a name and its value in each row. A long value wraps.
+        // A row of warn that is true shows its value in the color of a warning.
+        TableLayoutPanel InfoTable(FlowLayoutPanel flow, string[][] info, params int[] warn)
         {
             var tbl = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Tag = "panel", Margin = new Padding(0, 0, 0, 12) };
             tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
             tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
             foreach (var kv in info) {
                 int row = tbl.RowCount++;
-                tbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
                 var k = L(kv[0], false, true);
                 k.Anchor = AnchorStyles.Left;
                 tbl.Controls.Add(k, 0, row);
                 var v = L(kv[1], false, false);
                 v.Anchor = AnchorStyles.Left;
+                v.MaximumSize = new Size(230, 0);
+                if (Array.IndexOf(warn, row) >= 0) v.Tag = "warn";
                 tbl.Controls.Add(v, 1, row);
+                tbl.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(28, v.PreferredSize.Height + 10)));
             }
             flow.Controls.Add(tbl);
+            return tbl;
         }
 
-        // The last section of the Info tab, the same for a plugin and for a mod: where the item runs, and what it may do.
-        void PermissionsSection(FlowLayoutPanel flow, string scope, List<string> permissions, string none)
+        // The last section of the Info tab, the same for a plugin and for a mod: the Scope (the areas that the item
+        // changes) and the Permissions (what it may do), like the permissions of a role in Discord. A tooltip says more.
+        void PermissionsSection(FlowLayoutPanel flow, string[][] scopeRows, List<Permission> permissions, params int[] warn)
         {
             var heading = L("Permissions and Scope", true, false);
             heading.Margin = new Padding(0, 4, 0, 6);
             flow.Controls.Add(heading);
-            InfoTable(flow, new[] { new[] { "Scope", scope } });
+            InfoTable(flow, scopeRows, warn);
             var label = L("Permissions", false, true);
             label.Margin = new Padding(0, 0, 0, 4);
             flow.Controls.Add(label);
-            if (permissions.Count == 0) permissions = new List<string> { none };
-            foreach (string what in permissions) {
-                var line = L("•  " + what, false, false);
+            if (permissions.Count == 0) permissions = new List<Permission> { new Permission("none", "", "None", "") };
+            foreach (var permission in permissions) {
+                var line = L("•  " + permission.Name, false, false);
                 line.MaximumSize = new Size(330, 0);
                 line.Margin = new Padding(0, 0, 0, 3);
+                if (permission.Tip.Length > 0) UI.Tips.SetToolTip(line, permission.Tip);
+                if (permission.Group == "Administrator") line.Tag = "warn";
                 flow.Controls.Add(line);
             }
         }
