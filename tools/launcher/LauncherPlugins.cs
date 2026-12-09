@@ -375,7 +375,10 @@ namespace SubVulpes
         readonly Dictionary<string, Image> catalogPictures = new Dictionary<string, Image>();
         Panel catalogList, catalogDetail, catalogBar;
         SearchBox catalogSearch;
-        Dropdown catalogKind;
+        // Two filters. The first picks the seal (All, Official, Community). The second picks the kind (All, Plugins, Mods)
+        // and shows only with OverRosa compatibility on, like the filter of My Plugins & Mods.
+        Dropdown catalogSource, catalogType;
+        FlatButton catalogReload;
         string catalogProblem = "";
 
         static string CatalogText(Dictionary<string, object> d, string key, int maximum)
@@ -497,15 +500,21 @@ namespace SubVulpes
             var page = new Panel();
             catalogBar = new Panel { Dock = DockStyle.Top, Height = 46 };
             catalogSearch = new SearchBox(260) { Location = new Point(0, 6), Height = 34 };
-            catalogKind = new Dropdown(150) { Location = new Point(272, 6), Height = 34 };
-            ApplyCatalogKindItems(false);
+            catalogSource = new Dropdown(130) { Location = new Point(272, 6), Height = 34, AccessibleName = "Source" };
+            catalogSource.Items.AddRange(new object[] { "All", "Official", "Community" });
+            catalogSource.SelectedIndex = 0;
+            catalogType = new Dropdown(130) { Location = new Point(414, 6), Height = 34, Visible = false, AccessibleName = "Show" };
+            catalogType.Items.AddRange(new object[] { "All", "Plugins", "Mods" });
+            catalogType.SelectedIndex = 0;
             catalogSearch.TextChanged += delegate { RenderCatalog(); };
-            catalogKind.SelectedIndexChanged += delegate { RenderCatalog(); };
-            var reload = new FlatButton("Refresh") { Glyph = "refresh", Location = new Point(434, 6) };
-            reload.Click += async delegate { await RefreshStore(); };
+            catalogSource.SelectedIndexChanged += delegate { RenderCatalog(); };
+            catalogType.SelectedIndexChanged += delegate { RenderCatalog(); };
+            catalogReload = new FlatButton("Refresh") { Glyph = "refresh", Location = new Point(414, 6) };
+            catalogReload.Click += async delegate { await RefreshStore(); };
             catalogBar.Controls.Add(catalogSearch);
-            catalogBar.Controls.Add(catalogKind);
-            catalogBar.Controls.Add(reload);
+            catalogBar.Controls.Add(catalogSource);
+            catalogBar.Controls.Add(catalogType);
+            catalogBar.Controls.Add(catalogReload);
             catalogList = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             catalogDetail = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
             page.Controls.Add(catalogList);
@@ -516,17 +525,13 @@ namespace SubVulpes
             return page;
         }
 
-        // True when the filter of the Workshop picks the kind (All, Plugins, Mods), like the filter of My Plugins & Mods.
-        // That is so with OverRosa compatibility on. Without it the filter picks the seal (All plugins, Official, Community).
-        bool catalogByKind;
-
-        void ApplyCatalogKindItems(bool byKind)
+        // The kind filter shows with mods in the catalog. Without OverRosa it hides and the list shows plugins alone.
+        void ApplyCatalogType(bool on)
         {
-            if (catalogKind == null || (catalogKind.Items.Count > 0 && catalogByKind == byKind)) return;
-            catalogByKind = byKind;
-            catalogKind.Items.Clear();
-            catalogKind.Items.AddRange(byKind ? new object[] { "All", "Plugins", "Mods" } : new object[] { "All plugins", "Official", "Community" });
-            catalogKind.SelectedIndex = 0;
+            if (catalogType == null) return;
+            catalogType.Visible = on;
+            catalogReload.Location = new Point(on ? 556 : 414, 6);
+            if (!on) catalogType.SelectedIndex = 0;
         }
 
         void RenderCatalog()
@@ -539,9 +544,9 @@ namespace SubVulpes
             catalogList.SuspendLayout();
             catalogList.Controls.Clear();
             string term = catalogSearch.Text.Trim();
-            int pick = catalogKind.SelectedIndex;
-            string kind = catalogByKind ? (pick == 1 ? "plugin" : pick == 2 ? "mod" : null) : null;
-            string source = catalogByKind ? null : (pick == 1 ? "Official" : pick == 2 ? "Community" : null);
+            int fromSource = catalogSource.SelectedIndex, fromType = catalogType.SelectedIndex;
+            string source = fromSource == 1 ? "Official" : fromSource == 2 ? "Community" : null;
+            string kind = fromType == 1 ? "plugin" : fromType == 2 ? "mod" : null;
             var shown = catalog.Where(c => (source == null || c.Source == source) && (kind == null || c.Kind == kind) &&
                 (term.Length == 0 || c.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 || c.Description.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             if (shown.Count == 0) catalogList.Controls.Add(EmptyCatalog());
