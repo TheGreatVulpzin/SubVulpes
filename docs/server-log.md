@@ -83,7 +83,8 @@ because that is the password. A player that a ban or a plugin dropped at once gi
 The launcher reads `status.json` once a second. The numbers and the status bar change each second. The graph shows the last 5 minutes,
 one value for each second, and moves left as time goes on.
 
-The Filter button of the log hides groups of lines: Chat, Joins and leaves, Deaths, Rounds, Commands and Plugins.
+The funnel icon of the log (with the copy and save icons) opens the filter menu. It has the levels (all, info, warnings, errors)
+and the groups of lines to hide: Chat, Joins and leaves, Deaths, Rounds, Commands and Plugins. A dot on the icon shows that a filter is on.
 The launcher knows the group from the form of the line. A chat line always starts with `<name>`, so a player cannot write a line of another group.
 The choice is saved in `log_hidden` of the launcher settings.
 

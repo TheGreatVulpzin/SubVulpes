@@ -18,13 +18,12 @@ namespace SubVulpes
         Control statsRow;
         TableLayoutPanel serverLayout;
         FlatButton restartButton, killButton;
-        Dropdown levelBox;
         SearchBox consoleSearch;
         TextField commandBox;
         string levelFilter = "all";
         // The groups of log lines that the Filter menu hides. The names are in LogGroups.
         readonly HashSet<string> hiddenGroups = new HashSet<string>();
-        FlatButton filterButton;
+        IconButton filterButton;
         bool consoleExpanded;
         int dashHeight = 196, dashWidth = 290, errorCount, warnCount;
         bool graphShown = true;
@@ -42,7 +41,7 @@ namespace SubVulpes
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, dashHeight));
-            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
             page.Controls.Add(ServerToolbar(), 0, 0);
@@ -190,27 +189,18 @@ namespace SubVulpes
 
         Control ConsoleBar()
         {
-            var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 6, 0, 4) };
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+            var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 6, 0, 8) };
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            levelBox = new Dropdown(138) { Anchor = AnchorStyles.Left, Height = 34 };
-            levelBox.Items.AddRange(new object[] { "All levels", "Info", "Warnings", "Errors" });
-            string[] keys = { "all", "i", "w", "e" };
-            levelBox.SelectedIndex = 0;
-            levelBox.SelectedIndexChanged += delegate { levelFilter = keys[levelBox.SelectedIndex]; RenderConsole(); };
-            UI.Tips.SetToolTip(levelBox, "Filter by log level.");
             consoleSearch = new SearchBox(240) { Height = 34 };
             UI.Tips.SetToolTip(consoleSearch, "Filter the log by text.");
             consoleSearch.TextChanged += delegate { RenderConsole(); };
-            filterButton = new FlatButton("Filter") { Anchor = AnchorStyles.Left, Margin = new Padding(8, 0, 0, 0) };
+            filterButton = new IconButton("filter");
             foreach (string name in settings.Get("log_hidden", "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
                 if (Array.IndexOf(LogGroups, name) >= 0) hiddenGroups.Add(name);
             filterButton.Click += delegate { FilterMenu(); };
             UpdateFilterButton();
-            bar.Controls.Add(levelBox, 0, 0);
-            bar.Controls.Add(consoleSearch, 1, 0);
-            bar.Controls.Add(filterButton, 2, 0);
+            bar.Controls.Add(consoleSearch, 0, 0);
             return bar;
         }
 
@@ -238,7 +228,7 @@ namespace SubVulpes
                 expand.Glyph = consoleExpanded ? "collapse" : "expand";
                 expand.Invalidate();
             };
-            IconButton[] icons = { expand, copy, clear, save };
+            IconButton[] icons = { filterButton, expand, copy, clear, save };
             // The icons float in the top right corner, the same distance from the top and from the right edge.
             foreach (var icon in icons) { holder.Controls.Add(icon); icon.BringToFront(); }
             holder.Resize += delegate
@@ -303,6 +293,15 @@ namespace SubVulpes
         {
             var menu = Dropdown.Menu();
             menu.ShowCheckMargin = true;
+            string[] levelNames = { "All levels", "Info", "Warnings", "Errors" };
+            string[] levelKeys = { "all", "i", "w", "e" };
+            for (int i = 0; i < levelNames.Length; i++) {
+                string key = levelKeys[i];
+                var item = new ToolStripMenuItem(levelNames[i]) { Checked = levelFilter == key, ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+                item.Click += delegate { levelFilter = key; UpdateFilterButton(); RenderConsole(); };
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new ToolStripSeparator());
             foreach (string group in LogGroups) {
                 string name = group;
                 var item = new ToolStripMenuItem(name) { Checked = !hiddenGroups.Contains(name), ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
@@ -320,8 +319,8 @@ namespace SubVulpes
 
         void UpdateFilterButton()
         {
-            filterButton.Text = hiddenGroups.Count == 0 ? "Filter" : "Filter (" + hiddenGroups.Count + " hidden)";
-            filterButton.Width = TextRenderer.MeasureText(filterButton.Text, filterButton.Font).Width + 32;
+            filterButton.Active = hiddenGroups.Count > 0 || levelFilter != "all";
+            filterButton.Caption = filterButton.Active ? "Filter the log. A filter is on." : "Filter the log by level and by group.";
             filterButton.Invalidate();
         }
 
