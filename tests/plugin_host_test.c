@@ -16,14 +16,36 @@ SvResult sv_game_api(uint32_t capability, uint32_t version, const void **api)
     return SV_NOT_FOUND;
 }
 
+/* The tests read the plain text of a line, so the three levels write the same. */
+static void test_log_line(const char *format, va_list args)
+{
+    vprintf(format, args);
+    putchar('\n');
+    fflush(stdout);
+}
+
 void sv_log(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    vprintf(format, args);
+    test_log_line(format, args);
     va_end(args);
-    putchar('\n');
-    fflush(stdout);
+}
+
+void sv_warn(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    test_log_line(format, args);
+    va_end(args);
+}
+
+void sv_error(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    test_log_line(format, args);
+    va_end(args);
 }
 
 void sv_game_status(SvStatus *status)

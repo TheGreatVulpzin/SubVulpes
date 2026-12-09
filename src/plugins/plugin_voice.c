@@ -268,7 +268,7 @@ SvResult SV_CALL sv_voice_play(SvOwner owner, SvEntity source, const void *file,
         static int warned;
         if (!sr_option.voicechat && !warned) {
             warned = 1;
-            sv_log("WARNING: A plugin plays a voice sound, but voicechat is off. Add voicechat=1 to config.txt so players can hear it.");
+            sv_warn("A plugin plays a voice sound, but voicechat is off");
         }
     }
     for (i = 0; i < PLAY_MAX; ++i)
@@ -351,7 +351,7 @@ static void play_ready(Play *p)
     if (p->done != 1) {
         free(p->result);
         p->result = NULL;
-        sv_log("A voice clip could not be made from the WAV file.");
+        sv_error("Can't make a voice clip from the WAV file");
         play_free(p);
         return;
     }
@@ -409,7 +409,7 @@ void sv_voice_note_sent(int source)
         int match = source >= SR_MAX_PLAYER ? (p->is_item && i == source - SR_MAX_PLAYER) : (!p->is_item && p->index == source);
         if (p->owner && p->clip && !p->noted && match) {
             p->noted = 1;
-            sv_log("Voice sound: the first packet with the frames of the %s %d goes to a player.", p->is_item ? "item" : "bot", (int)p->index);
+            sv_log("Voice sound: the first packet of the %s %d goes to a player", p->is_item ? "item" : "bot", (int)p->index);
         }
     }
 }

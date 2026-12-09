@@ -175,7 +175,7 @@ SvResult SV_CALL sv_train_create(SvOwner owner, uint32_t piece, uint32_t station
     if (made < 0)
         return SV_FAILED;
     sr_objects[made].track_target = to;
-    sv_log("A plugin made a train: object %d on track piece %u, going to piece %d.", made, piece, to);
+    sv_log("Train made: object %d on track piece %u, going to piece %d", made, piece, to);
     contact_tick[made] = (uint32_t)sr_game.ticks + 1u; /* A train that is made off the track counts from now. */
     *locomotive = sv_entity_at(SV_ENTITY_OBJECT, (uint32_t)made);
     return SV_OK;

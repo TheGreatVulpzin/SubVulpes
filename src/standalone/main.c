@@ -18,6 +18,7 @@
 #include "sr_math.h"
 #include "plugin_host.h"
 #include "server_version.h"
+#include "server_log.h"
 
 
 void __cdecl sr_getpaths(void);
@@ -27,61 +28,12 @@ void sv_plugin_dev_stop(void);
 
 /* ------------------------------------------------------------ console and log */
 
-/* SV_LOG=<file>: copy console output to disk immediately, including the last line before a crash. */
-static FILE *g_log;
+/* The log, the status file and the banner are in server_log.c and server_status.c. */
 static HANDLE g_stop_event;
 
 int sv_stop_requested(void)
 {
     return g_stop_event && WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0;
-}
-
-static void sv_out(const char *s)
-{
-    fputs(s, stdout);
-    fflush(stdout);
-    if (g_log) {
-        fputs(s, g_log);
-        fflush(g_log);
-    }
-}
-
-void sv_log(const char *fmt, ...)
-{
-    char line[1024];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(line, sizeof line - 1, fmt, ap);
-    va_end(ap);
-    strcat(line, "\n");
-    sv_out(line);
-}
-
-/* The printf of the game (port, socketenabled, master server). It replaces the printf of
- * MSVCR100, which writes to its own stdout and cannot copy the text to the log. */
-static int __cdecl sv_vprintf(const char *fmt, va_list ap)
-{
-    char text[1024];
-    int n = vsnprintf(text, sizeof text, fmt, ap);
-    sv_out(text);
-    return n;
-}
-
-int __cdecl sv_printf(const char *fmt, ...)
-{
-    int n;
-    va_list ap;
-    va_start(ap, fmt);
-    n = sv_vprintf(fmt, ap);
-    va_end(ap);
-    return n;
-}
-
-static void open_log(void)
-{
-    const char *path = getenv("SV_LOG");
-    if (path && !(g_log = fopen(path, "w")))
-        sv_log("Cannot open the log file %s", path);
 }
 
 /* ------------------------------------------------------------ packet capture */
@@ -132,14 +84,14 @@ static void open_packets(void)
     if (!path)
         return;
     if (!(g_packets = fopen(path, "wb"))) {
-        sv_log("Cannot open the packet file %s", path);
+        sv_error("Can't open the packet file %s", path);
         return;
     }
     fwrite("SVPK", 4, 1, g_packets);
     fwrite(&version, 4, 1, g_packets);
     fwrite(&base, 4, 1, g_packets);
     g_packets_start = GetTickCount();
-    sv_log("Packet capture: %s", path);
+    sv_log("Packet capture writes to %s", path);
 }
 
 /* SV_TIMERS prints each timer's cycles from the last tick. */
@@ -154,7 +106,7 @@ void sv_profile_report(void)
         if (!t->name[0])
             continue;
         last = ((uint64_t)(uint32_t)t->total_hi << 32) | (uint32_t)t->total_lo;
-        sv_log("  Timer %-24.40s %8.2f Mcycles in the last tick", t->name, last / 1e6);
+        sv_log("[Timer] %s: %.2f Mcycles in the last tick", t->name, last / 1e6);
     }
 }
 
@@ -196,7 +148,7 @@ static void start_sampler(void)
                     DUPLICATE_SAME_ACCESS);
     fprintf(g_samples, "base %08lx\n", (unsigned long)(uintptr_t)GetModuleHandleA(NULL));
     g_sampler = CreateThread(NULL, 0, sampler, NULL, 0, NULL);
-    sv_log("Sampling profiler: %s", path);
+    sv_log("Profiler samples write to %s", path);
 }
 
 /* SV_DUMP=<file>: a minidump at a crash. SV_DUMP_TYPE=full adds all game storage.
@@ -212,7 +164,7 @@ static void write_dump(EXCEPTION_POINTERS *ep)
         return;
     f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) {
-        sv_log("CRASH: Cannot write the dump %s", path);
+        sv_error("Can't write the crash dump %s", path);
         return;
     }
     info.ThreadId = GetCurrentThreadId();
@@ -225,7 +177,10 @@ static void write_dump(EXCEPTION_POINTERS *ep)
                                                       MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules),
                            &info, NULL, NULL);
     CloseHandle(f);
-    sv_log(ok ? "CRASH: %s dump in %s" : "CRASH: the %s dump failed (%s)", full ? "full" : "small", path);
+    if (ok)
+        sv_log("Crash dump saved to %s", path);
+    else
+        sv_error("Can't write the crash dump %s", path);
 }
 
 /* Report the module and offset of a crash for the map file and debugger. */
@@ -238,9 +193,10 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *ep)
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            (const char *)at, &m))
         GetModuleFileNameA(m, name, sizeof name);
-    sv_log("CRASH: Exception %08lx at %s+0x%x. Data address %08x", er->ExceptionCode,
-           strrchr(name, '\\') ? strrchr(name, '\\') + 1 : name, (unsigned)(at - (uintptr_t)m),
-           er->NumberParameters >= 2 ? (unsigned)er->ExceptionInformation[1] : 0);
+    sv_status_state("crashed");
+    sv_error("Crash: exception %08lx at %s+0x%x, data address %08x", er->ExceptionCode,
+             strrchr(name, '\\') ? strrchr(name, '\\') + 1 : name, (unsigned)(at - (uintptr_t)m),
+             er->NumberParameters >= 2 ? (unsigned)er->ExceptionInformation[1] : 0);
     if (g_packets)
         fflush(g_packets);
     if (g_samples)
@@ -261,9 +217,10 @@ static DWORD WINAPI test_crash(void *arg)
 int main(int argc, char **argv)
 {
     unsigned cw;
-    int cli, argument, native_bypass = 0, restart;
+    int cli, argument, native_bypass = 0, restart, exit_code;
     const char *dev_folder = NULL;
     const char *stop_name = getenv("SV_STOP_EVENT");
+    sv_log_init();
     for (argument = 1; argument < argc; ++argument) {
         if (!strcmp(argv[argument], "--dev-plugins")) {
             if (dev_folder || argument + 1 >= argc || !argv[argument + 1][0]) {
@@ -316,7 +273,11 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    open_log();
+    sv_log_open();
+    sv_log_banner(SV_SERVER_VERSION);
+    sv_log_stamp(1);
+    sv_status_open(SV_SERVER_VERSION);
+    sv_log("SubVulpes %s is starting", SV_SERVER_VERSION[0] ? SV_SERVER_VERSION : "development");
     SetUnhandledExceptionFilter(on_crash);
     /* Keep 53-bit x87 precision for game calculations. */
     _controlfp_s(&cw, _PC_53, _MCW_PC);
@@ -325,8 +286,8 @@ int main(int argc, char **argv)
         sv_plugins_stop();
         if (dev_folder)
             sv_plugin_dev_stop();
-        if (g_log)
-            fclose(g_log);
+        sv_status_state("stopped");
+        sv_log_close();
         if (g_stop_event)
             CloseHandle(g_stop_event);
         return 2;
@@ -349,15 +310,16 @@ int main(int argc, char **argv)
     }
     if (g_main_thread)
         CloseHandle(g_main_thread);
-    sv_log("Server stopped.");
+    /* Exit code 75 asks the launcher or a service wrapper to start the server again. */
+    exit_code = sv_plugins_failed() ? 2 : restart ? 75 : 0;
+    sv_log("Server stopped (Exit Code: %d)", exit_code);
+    sv_status_state("stopped");
     if (g_samples)
         fclose(g_samples);
     if (g_packets)
         fclose(g_packets);
-    if (g_log)
-        fclose(g_log);
+    sv_log_close();
     if (g_stop_event)
         CloseHandle(g_stop_event);
-    /* Exit code 75 asks the launcher or a service wrapper to start the server again. */
-    return sv_plugins_failed() ? 2 : restart ? 75 : 0;
+    return exit_code;
 }

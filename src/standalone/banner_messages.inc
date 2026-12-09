@@ -1,0 +1,16 @@
+/* The start lines of the banner. One line of text in quotes, then a comma. UTF-8.
+ * To add or change a line, edit this file and build the server. */
+"Basicamente o Subrosa de Theseus",
+"Usando a informação suculenta do parasita .dll no executavel do subrosa",
+"Por que subvulpes? Só honrando uma lore antiga minha... - Vulpzin",
+"Tudo isso começou por causa do Murilo querendo fazer um mod manager",
+"Valeu Claude",
+"Claude é legal, mas a quantidade de handholding é complicada.",
+"Isso é meio assustador, sabia",
+"Jamais deixe o Sqwimble em números negativos.",
+"Você sabia que trens são ótimos chapéus",
+"davy jones",
+"Faça uma call de faça um dirigivel no trem... Subrosa",
+"Maria vai com as outras",
+"Não faço ideia cara",
+"and now your host for this evening, the rolling stones",

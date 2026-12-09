@@ -513,7 +513,7 @@ static void street_skip(int road, const char *why)
     static int noted;
     if (noted < 3) {
         ++noted;
-        sv_log("The street scan skips road %d: %s.", road, why);
+        sv_warn("Can't scan road %d. %s", road, why);
     }
 }
 
@@ -857,7 +857,7 @@ static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot, ui
     {
         const char *why = possess_refusal(receiver, donor, old_body, body);
         if (why) {
-            sv_log("possess refused: %s.", why);
+            sv_warn("Can't possess. %s", why);
             return SV_STATE;
         }
     }

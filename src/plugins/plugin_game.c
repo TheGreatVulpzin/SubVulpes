@@ -72,13 +72,13 @@ void sv_systems_install(void)
     sv_ai_install();
     sv_mission_install();
     if (!sv_settings_install(SV_EVENT_SETTING, post_setting))
-        sv_log("Cannot set up the core settings system.");
+        sv_error("[Plugins] Can't set up the core settings system");
     if (!sv_engine_install(SV_ENGINE_OWNER_CLEANUP | SV_ENGINE_GLOBAL_CONSUMERS))
-        sv_log("Cannot set up the engine parameters system.");
+        sv_error("[Plugins] Can't set up the engine parameters system");
     /* The phone decisions wait for the next tick (sv_shop_poll), and the two purchase functions check their slots first. */
     if (!sv_shop_install(sv_plugins_decide, sv_plugins_write_context, SV_EVENT_PHONE_DIGIT, SV_EVENT_PHONE_CALL,
             SV_SHOP_SAFE_DECISIONS | SV_SHOP_SAFE_PURCHASES))
-        sv_log("Cannot set up the shop hook system.");
+        sv_error("[Plugins] Can't set up the shop hook system");
 }
 
 int sv_game_start(void)
@@ -153,13 +153,16 @@ uint32_t sv_game_control_poll(void)
     control_pending = control_owner = 0;
     if (!ready)
         return 0;
-    if (request == SV_SERVER_SAVE)
-        sv_log(sv_accounts_save() ? "Account save completed." : "Account save failed.");
-    else if (request == SV_SERVER_STOP)
+    if (request == SV_SERVER_SAVE) {
+        if (sv_accounts_save())
+            sv_log("Accounts saved");
+        else
+            sv_error("Can't save the accounts");
+    } else if (request == SV_SERVER_STOP)
         control_stopping = 1;
     else if (request == SV_SERVER_RESTART) {
         control_stopping = control_restarting = 1;
-        sv_log("Server restart requested.");
+        sv_log("Server restart requested");
     }
     return request;
 }

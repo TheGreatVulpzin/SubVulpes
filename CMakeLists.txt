@@ -23,7 +23,8 @@ if(EXISTS "${SV_SPEEX_DIR}/libspeex/speex.c")
     list(APPEND SV_GAME_SOURCES ${SV_SPEEX_SOURCES})
 endif()
 add_executable(subvulpes-server
-    src/standalone/main.c src/platform/x87_math.c
+    src/standalone/main.c src/standalone/banner.c src/standalone/server_log.c src/standalone/server_status.c
+    src/platform/x87_math.c
     ${SV_GAME_SOURCES})
 target_include_directories(subvulpes-server PRIVATE
     src/include src/platform src/common src/net src/game src/plugins)
@@ -45,6 +46,18 @@ if(SV_SPEEX_SOURCES)
     set_source_files_properties(src/plugins/voice_encode.c PROPERTIES
         COMPILE_DEFINITIONS "SV_HAVE_SPEEX;EXPORT="
         INCLUDE_DIRECTORIES "${SV_SPEEX_DIR}/include;${SV_SPEEX_GEN}")
+endif()
+# miniz packs the old logs into gzip files. tools/log/fetch_miniz.ps1 fetches it into third_party/miniz. Without it the server
+# builds, and an old log is renamed but not packed.
+set(SV_MINIZ_DIR "${CMAKE_SOURCE_DIR}/third_party/miniz")
+if(EXISTS "${SV_MINIZ_DIR}/miniz.c")
+    target_sources(subvulpes-server PRIVATE "${SV_MINIZ_DIR}/miniz.c")
+    set_source_files_properties("${SV_MINIZ_DIR}/miniz.c" PROPERTIES
+        COMPILE_DEFINITIONS "_CRT_SECURE_NO_WARNINGS"
+        COMPILE_OPTIONS "/W0;/WX-;/Z7")
+    set_source_files_properties(src/standalone/server_log.c PROPERTIES
+        COMPILE_DEFINITIONS "SV_HAVE_MINIZ"
+        INCLUDE_DIRECTORIES "${SV_MINIZ_DIR}")
 endif()
 
 set(SV_STORAGE_HEADERS)

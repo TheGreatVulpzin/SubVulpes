@@ -149,15 +149,38 @@ static void tick(void)
         bullettimetolive();
 }
 
+/* The slow-server check of the loop. The loop aims at one tick every 16 ms, which is 62.5 ticks per second. */
+#define STATUS_INTERVAL_MS 1000
+#define NOMINAL_RATE 62.5
+#define SLOW_RATE 50.0
+#define RECOVER_RATE 58.0
+#define SLOW_WARNING_LOST 2.0
+#define SLOW_WARNING_GAP_MS 30000
+
+static void count_players(int *players, int *bots)
+{
+    int p;
+    *players = *bots = 0;
+    for (p = 0; p < 256; p++) {
+        if (sr_players[p].active)
+            sr_players[p].is_bot ? ++*bots : ++*players;
+    }
+}
+
 /* Sets the server up from the settings, then runs the ticks. */
 void __cdecl sr_dedicatedserverloop(void)
 {
     uint32_t next, now, status_ms, game_seed;
     /* The game resets its own tick counter at each round, so the status line counts the ticks that this loop runs. */
     uint32_t ran = 0, status_ran = 0;
-    int i, hours, catchup;
+    int i, hours, catchup, players = 0, bots = 0;
+    uint32_t second_ms, second_ran = 0, slow_warned = 0;
+    double lost = 0;
 
-    os_printf(getmasterserverip() ? "connection successful\n" : "connection failed\n");
+    if (getmasterserverip())
+        sv_log("Connected to the master server");
+    else
+        sv_warn("Can't connect to the master server");
 
     if (sr_option.roundtime < 1)
         sr_option.roundtime = 1;
@@ -178,8 +201,6 @@ void __cdecl sr_dedicatedserverloop(void)
     disablesocket(0);
     sr_serverinfo.active = 1;
     sr_serverinfo.unused_08 = 1;
-    os_printf("port:%d\n", (unsigned)(uint16_t)sr_bsdsocket.port);
-    os_printf("socketenabled:%d\n", sr_bsdsocket.enabled[0]);
     game_seed = (uint32_t)os_time64(NULL);
     init_genrand(game_seed);
     sv_plugins_seed(game_seed);
@@ -204,30 +225,50 @@ void __cdecl sr_dedicatedserverloop(void)
      * third tick in a row, the schedule restarts from now instead of catching up. */
     next = systemtimer();
     status_ms = next;
-    if (SV_SERVER_VERSION[0])
-        sv_log("SubVulpes server %s.", SV_SERVER_VERSION);
-    sv_log("Server started on port %u.", (unsigned)(uint16_t)sr_bsdsocket.port);
+    second_ms = next;
+    slow_warned = next - SLOW_WARNING_GAP_MS;
+    sv_log("Server started on port %u", (unsigned)(uint16_t)sr_bsdsocket.port);
     if (overrosa_enabled())
         overrosa_server_start((uint16_t)sr_bsdsocket.port);
     for (;;) {
 #ifdef SR_STANDALONE
         if (sv_stop_requested() || sv_plugins_failed() || sv_game_control_stopping()) {
+            sv_log("Server stopping");
+            sv_status_state("stopping");
             overrosa_server_stop();
             return;
         }
 #endif
         os_sleep(1);
         now = systemtimer();
+#ifdef SR_STANDALONE
+        /* Once a second: the numbers for the status file, and the check for a slow server. A slow second adds the part of
+         * a second that the server lost. A fast stretch clears the sum. The warning needs a sum of two seconds, and it
+         * comes at most once every 30 seconds. */
+        if (now - second_ms >= STATUS_INTERVAL_MS) {
+            double rate = (ran - second_ran) * 1000.0 / (now - second_ms);
+            count_players(&players, &bots);
+            if (rate < SLOW_RATE)
+                lost += (NOMINAL_RATE - rate) / NOMINAL_RATE;
+            else if (rate >= RECOVER_RATE)
+                lost = 0;
+            if (lost >= SLOW_WARNING_LOST && now - slow_warned >= SLOW_WARNING_GAP_MS) {
+                sv_warn("The server is %d s behind (%.1f ticks/s)", (int)lost, rate);
+                slow_warned = now;
+                lost = 0;
+            }
+            sv_status_update(rate, players, bots, sr_option.maxnumofplayers, (int)(lost * 1000.0),
+                             (unsigned)(uint16_t)sr_bsdsocket.port);
+            second_ms = now;
+            second_ran = ran;
+        }
+#endif
         /* A status line every minute, so a log shows that this loop runs and how fast. */
         if (now - status_ms >= 60000) {
             uint32_t ms = now - status_ms;
-            int p, players = 0, bots = 0;
-            for (p = 0; p < 256; p++) {
-                if (sr_players[p].active)
-                    sr_players[p].is_bot ? bots++ : players++;
-            }
-            sv_log("Server status: %.1f ticks/s, %d players, %d bots",
-                   (ran - status_ran) * 1000.0 / ms, players, bots);
+            count_players(&players, &bots);
+            sv_log("Server status: %.1f ticks/s, %d player%s, %d bot%s", (ran - status_ran) * 1000.0 / ms, players,
+                   players == 1 ? "" : "s", bots, bots == 1 ? "" : "s");
             sv_profile_report();
             status_ms += ms;
             status_ran = ran;

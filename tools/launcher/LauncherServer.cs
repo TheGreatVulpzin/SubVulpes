@@ -259,11 +259,14 @@ namespace SubVulpes
 
         // ------------------------------------------------------------ console text
 
+        // The server writes "[12:34:56] [WARN]: text". The level comes from that tag. A line without it (the banner) is INFO.
+        static readonly Regex LevelTag = new Regex(@"^\[\d\d:\d\d:\d\d\] \[(INFO|WARN|ERROR)\]: ");
+
         static string LevelOf(string line)
         {
-            if (Regex.IsMatch(line, @"\b(ERROR|FATAL|CRASH)\b|[Ff]ailed|[Cc]annot")) return "e";
-            if (Regex.IsMatch(line, @"\bWARN(ING)?\b|[Ww]arning")) return "w";
-            return "i";
+            Match m = LevelTag.Match(line);
+            if (!m.Success) return "i";
+            return m.Groups[1].Value == "ERROR" ? "e" : m.Groups[1].Value == "WARN" ? "w" : "i";
         }
 
         bool ShowsLine(string[] line)
@@ -335,9 +338,11 @@ namespace SubVulpes
         void ShowSpeed(double ticks, int players, string bots)
         {
             stats.Set("Tick rate", ticks.ToString("0.0", CultureInfo.InvariantCulture) + " ticks/s");
-            stats.Set("Lowest minute", speeds.Min().ToString("0.0", CultureInfo.InvariantCulture));
-            chart.Values = speeds.Skip(Math.Max(0, speeds.Count - AreaChart.Slots)).ToArray();
-            chart.Invalidate();
+            if (speeds.Count > 0) {
+                stats.Set("Lowest minute", speeds.Min().ToString("0.0", CultureInfo.InvariantCulture));
+                chart.Values = speeds.Skip(Math.Max(0, speeds.Count - AreaChart.Slots)).ToArray();
+                chart.Invalidate();
+            }
             if (players < 0) return;
             stats.Set("Players", players.ToString() + (bots != "0" ? " (+" + bots + " bots)" : ""));
             stats.Set("Peak players", maxPlayers.ToString());
