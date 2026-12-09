@@ -5,7 +5,7 @@ OverRosa is a client that loads content from the server. Its host library runs i
 Status on 2026-12-08: steps 1, 2, 3 and 5 are done, and the world hash is in the key of the saved world.
 Step 4 is done for the core: the vendored host, the option, the glue, the packet filter, the policy, the mod list
 marks and the consent motd, icon and detail lines work. Steps 6 to 9 are done. The owner tested a real OverRosa
-client against the server and it worked. A test with the original game client is still open.
+client against the server and it worked. The owner also tested the original game client (2026-12-09).
 The address override (request 1) is built in OverRosa (pull request 17, `HostModOverride`), and the glue uses it since
 the pin of 2026-12-08 (OverRosa `39bc56e`). The files of a mod are never rewritten. The player list stays off by decision of the owner.
 See the table "Steps".

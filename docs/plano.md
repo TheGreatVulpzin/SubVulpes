@@ -80,6 +80,34 @@ The server package embeds `sv.permissions`, `sv.patchouli`, `sv.ayalog` and `sv.
 The core tests no longer compile the source of another official plugin.
 See [the completed move](plugin-store.md#the-source-of-the-official-plugins-moves-to-the-workshop-done-on-2026-11-09).
 
+### State on 2026-12-09
+
+The server `v0.4.1` (Kit) and the SDK `sdk-v0.4.1` are released (2026-12-03). The owner tested the original client with the server.
+The test room results are not written in this repository yet.
+
+OverRosa support is built (steps 1 to 9 of [OverRosa base](overrosa-base.md)). The server runs the OverRosa host behind `overrosa_compat`,
+loads map mods before the level, holds a vanilla client in a short game when the owner asks, and takes the mod marks and GitHub addresses from the owner.
+The vendored host is pinned to OverRosa `39bc56e`. The launcher has plugin folders, a mod list, one install button for a plugin and a mod,
+and two Workshop filters (the seal and the kind).
+
+Local `main` is ahead of `origin/main`. The owner pushes it when OverRosa is complete. The work is also on the branch `overrosa-base`.
+
+Decision of the owner: the official plugins `sv.bans` (needs an in-game test), `sv.chatadd`, `sv.motd` and `sv.auditlogs` wait.
+They stay open for later and do not block the OverRosa work.
+
+What is still open:
+
+1. **Lua (M3 and M4 of [the SDK plan](sdk-plan.md)).** M1 and M2 are done. No Lua code exists yet: WP6 (runtime adapter), WP7 (binding generator),
+   WP8 (Lua adapter), then WP10 (parity examples and limit tests) and WP11 (documents). WASM (WP9) stays deferred. Lua is a 1.x addition (decision 13).
+2. **Launcher progress.** The launcher does not show what is downloading. [The launcher audit](launcher-ux.md) records the gap:
+   the operator cannot tell a wait from a stalled operation. Plan it with the owner: one place for downloads and long operations, with the name, the progress and a cancel.
+3. **Permissions window and server panel** (see "Future: permissions and server panel").
+4. **Release candidate `v1.0.0-rc.1`.** Close the list of decision 13 first: the new manifest keys, the log format, the API items that change shapes,
+   `sv.bans` with the `sv.admcmd` fixes, and the launcher with the store working.
+5. **Close S3** with the four conditions of decision 5 of 2026-10-30.
+6. **OverRosa next steps.** The wide item table and protocol 2 (OverRosa S1 and S2), then S3 (guns and items) and a new pin in this repository.
+   The bridge for vanilla clients (S7) is an idea only.
+
 ### State on 2026-11-10
 
 The server `v0.3.0` (Kit) and the SDK `sdk-v0.3.0` are released. The version order of decision 13 still holds for 1.0.
