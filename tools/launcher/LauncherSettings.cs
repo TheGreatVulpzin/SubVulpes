@@ -517,6 +517,8 @@ namespace SubVulpes
                 mapTable.PerformLayout();
             }
             if (installButton != null) { installButton.Text = InstallLabel(); installButton.Glyph = "download"; }
+            // The Workshop filter picks the kind with mods in the catalog, and the seal without them.
+            ApplyCatalogKindItems(on);
             // The kind filter exists only with mods in the table. Without OverRosa the table shows plugins alone.
             if (pluginKind != null) {
                 pluginKind.Visible = on;

@@ -498,8 +498,7 @@ namespace SubVulpes
             catalogBar = new Panel { Dock = DockStyle.Top, Height = 46 };
             catalogSearch = new SearchBox(260) { Location = new Point(0, 6), Height = 34 };
             catalogKind = new Dropdown(150) { Location = new Point(272, 6), Height = 34 };
-            catalogKind.Items.AddRange(new object[] { "All plugins", "Official", "Community" });
-            catalogKind.SelectedIndex = 0;
+            ApplyCatalogKindItems(false);
             catalogSearch.TextChanged += delegate { RenderCatalog(); };
             catalogKind.SelectedIndexChanged += delegate { RenderCatalog(); };
             var reload = new FlatButton("Refresh") { Glyph = "refresh", Location = new Point(434, 6) };
@@ -517,6 +516,19 @@ namespace SubVulpes
             return page;
         }
 
+        // True when the filter of the Workshop picks the kind (All, Plugins, Mods), like the filter of My Plugins & Mods.
+        // That is so with OverRosa compatibility on. Without it the filter picks the seal (All plugins, Official, Community).
+        bool catalogByKind;
+
+        void ApplyCatalogKindItems(bool byKind)
+        {
+            if (catalogKind == null || (catalogKind.Items.Count > 0 && catalogByKind == byKind)) return;
+            catalogByKind = byKind;
+            catalogKind.Items.Clear();
+            catalogKind.Items.AddRange(byKind ? new object[] { "All", "Plugins", "Mods" } : new object[] { "All plugins", "Official", "Community" });
+            catalogKind.SelectedIndex = 0;
+        }
+
         void RenderCatalog()
         {
             if (catalogList == null) return;
@@ -527,8 +539,10 @@ namespace SubVulpes
             catalogList.SuspendLayout();
             catalogList.Controls.Clear();
             string term = catalogSearch.Text.Trim();
-            string kind = catalogKind.SelectedIndex == 1 ? "Official" : catalogKind.SelectedIndex == 2 ? "Community" : null;
-            var shown = catalog.Where(c => (kind == null || c.Source == kind) &&
+            int pick = catalogKind.SelectedIndex;
+            string kind = catalogByKind ? (pick == 1 ? "plugin" : pick == 2 ? "mod" : null) : null;
+            string source = catalogByKind ? null : (pick == 1 ? "Official" : pick == 2 ? "Community" : null);
+            var shown = catalog.Where(c => (source == null || c.Source == source) && (kind == null || c.Kind == kind) &&
                 (term.Length == 0 || c.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 || c.Description.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             if (shown.Count == 0) catalogList.Controls.Add(EmptyCatalog());
             // Each card docks at the top, so the first plugin is added last.
