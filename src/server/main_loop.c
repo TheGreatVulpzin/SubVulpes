@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef SR_STANDALONE
@@ -176,6 +177,8 @@ void __cdecl sr_dedicatedserverloop(void)
     int i, hours, catchup, players = 0, bots = 0;
     uint32_t second_ms, second_ran = 0, slow_warned = 0;
     double lost = 0;
+    /* The status line is off by default. The status file has the same numbers. */
+    int status_line = getenv("SV_STATUS_LINE") != NULL;
 
     if (getmasterserverip())
         sv_log("Connected to the master server");
@@ -263,12 +266,14 @@ void __cdecl sr_dedicatedserverloop(void)
             second_ran = ran;
         }
 #endif
-        /* A status line every minute, so a log shows that this loop runs and how fast. */
+        /* Every minute: the profile report, and the status line when SV_STATUS_LINE is set. */
         if (now - status_ms >= 60000) {
             uint32_t ms = now - status_ms;
-            count_players(&players, &bots);
-            sv_log("Server status: %.1f ticks/s, %d player%s, %d bot%s", (ran - status_ran) * 1000.0 / ms, players,
-                   players == 1 ? "" : "s", bots, bots == 1 ? "" : "s");
+            if (status_line) {
+                count_players(&players, &bots);
+                sv_log("Server status: %.1f ticks/s, %d player%s, %d bot%s", (ran - status_ran) * 1000.0 / ms, players,
+                       players == 1 ? "" : "s", bots, bots == 1 ? "" : "s");
+            }
             sv_profile_report();
             status_ms += ms;
             status_ran = ran;

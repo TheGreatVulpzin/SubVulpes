@@ -22,6 +22,9 @@ namespace SubVulpes
         SearchBox consoleSearch;
         TextField commandBox;
         string levelFilter = "all";
+        // The groups of log lines that the Filter menu hides. The names are in LogGroups.
+        readonly HashSet<string> hiddenGroups = new HashSet<string>();
+        FlatButton filterButton;
         bool consoleExpanded;
         int dashHeight = 196, dashWidth = 290, errorCount, warnCount;
         bool graphShown = true;
@@ -200,8 +203,14 @@ namespace SubVulpes
             consoleSearch = new SearchBox(240) { Height = 34 };
             UI.Tips.SetToolTip(consoleSearch, "Filter the log by text.");
             consoleSearch.TextChanged += delegate { RenderConsole(); };
+            filterButton = new FlatButton("Filter") { Anchor = AnchorStyles.Left, Margin = new Padding(8, 0, 0, 0) };
+            foreach (string name in settings.Get("log_hidden", "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                if (Array.IndexOf(LogGroups, name) >= 0) hiddenGroups.Add(name);
+            filterButton.Click += delegate { FilterMenu(); };
+            UpdateFilterButton();
             bar.Controls.Add(levelBox, 0, 0);
             bar.Controls.Add(consoleSearch, 1, 0);
+            bar.Controls.Add(filterButton, 2, 0);
             return bar;
         }
 
@@ -269,8 +278,56 @@ namespace SubVulpes
             return m.Groups[1].Value == "ERROR" ? "e" : m.Groups[1].Value == "WARN" ? "w" : "i";
         }
 
+        // The groups for the Filter menu. The server writes these lines in fixed forms, so the form tells the group.
+        static readonly string[] LogGroups = { "Chat", "Joins and leaves", "Deaths", "Rounds", "Commands", "Plugins" };
+        static readonly Regex ChatLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: (\[Phone\] |\[Dead\] )?<[^>]*> ");
+        static readonly Regex JoinLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .* (joined the game from \d+\.\d+\.\d+\.\d+|left the game)$");
+        static readonly Regex DeathLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .*( died| was killed by .*)$");
+        static readonly Regex RoundLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: Round \d+ (started|ended)$");
+        static readonly Regex CommandLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .* issued command: /");
+        static readonly Regex PluginLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[(INFO|WARN|ERROR)\]: \[(Plugins|[a-z0-9_]+(\.[a-z0-9_]+)+)\] ");
+
+        // A chat line starts with the name in angle brackets, so a player cannot write a line of another group.
+        static string GroupOf(string line)
+        {
+            if (ChatLine.IsMatch(line)) return "Chat";
+            if (CommandLine.IsMatch(line)) return "Commands";
+            if (JoinLine.IsMatch(line)) return "Joins and leaves";
+            if (DeathLine.IsMatch(line)) return "Deaths";
+            if (RoundLine.IsMatch(line)) return "Rounds";
+            if (PluginLine.IsMatch(line)) return "Plugins";
+            return "";
+        }
+
+        void FilterMenu()
+        {
+            var menu = Dropdown.Menu();
+            menu.ShowCheckMargin = true;
+            foreach (string group in LogGroups) {
+                string name = group;
+                var item = new ToolStripMenuItem(name) { Checked = !hiddenGroups.Contains(name), ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+                item.Click += delegate {
+                    if (!hiddenGroups.Remove(name)) hiddenGroups.Add(name);
+                    settings.Set("log_hidden", string.Join("|", hiddenGroups.ToArray()));
+                    settings.Save();
+                    UpdateFilterButton();
+                    RenderConsole();
+                };
+                menu.Items.Add(item);
+            }
+            menu.Show(filterButton, new Point(0, filterButton.Height));
+        }
+
+        void UpdateFilterButton()
+        {
+            filterButton.Text = hiddenGroups.Count == 0 ? "Filter" : "Filter (" + hiddenGroups.Count + " hidden)";
+            filterButton.Width = TextRenderer.MeasureText(filterButton.Text, filterButton.Font).Width + 32;
+            filterButton.Invalidate();
+        }
+
         bool ShowsLine(string[] line)
         {
+            if (hiddenGroups.Count > 0 && line.Length > 2 && line[2].Length > 0 && hiddenGroups.Contains(line[2])) return false;
             if (levelFilter != "all" && line[0] != levelFilter) return false;
             string term = consoleSearch == null ? "" : consoleSearch.Text.Trim();
             return term.Length == 0 || line[1].IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -306,7 +363,7 @@ namespace SubVulpes
             // The plugin list lines are for the table, not for people.
             if (line.StartsWith("PLUGIN\t", StringComparison.Ordinal) || line.StartsWith("SETTING\t", StringComparison.Ordinal)) return;
             string shown = RedactLog(line, config.Get("serverpassword", ""));
-            var entry = new[] { LevelOf(shown), shown };
+            var entry = new[] { LevelOf(shown), shown, GroupOf(shown) };
             if (entry[0] == "e") { errorCount++; stats.Set("Errors", errorCount.ToString()); }
             else if (entry[0] == "w") { warnCount++; stats.Set("Warnings", warnCount.ToString()); }
             logLines.Add(entry);
@@ -338,11 +395,13 @@ namespace SubVulpes
         void ShowSpeed(double ticks, int players, string bots)
         {
             stats.Set("Tick rate", ticks.ToString("0.0", CultureInfo.InvariantCulture) + " ticks/s");
-            if (speeds.Count > 0) {
+            if (speeds.Count > 0)
                 stats.Set("Lowest minute", speeds.Min().ToString("0.0", CultureInfo.InvariantCulture));
-                chart.Values = speeds.Skip(Math.Max(0, speeds.Count - AreaChart.Slots)).ToArray();
-                chart.Invalidate();
-            }
+            // The graph gets one value for each second.
+            rates.Add(ticks);
+            if (rates.Count > AreaChart.Slots) rates.RemoveAt(0);
+            chart.Values = rates.ToArray();
+            chart.Invalidate();
             if (players < 0) return;
             stats.Set("Players", players.ToString() + (bots != "0" ? " (+" + bots + " bots)" : ""));
             stats.Set("Peak players", maxPlayers.ToString());

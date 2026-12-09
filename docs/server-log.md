@@ -58,3 +58,33 @@ It writes this at most once every 30 seconds.
 The server shows a fox, the name and the version, and one short message at each start.
 A console gets it with colors. The log file and the launcher get the plain text.
 The messages are in `src/standalone/banner_messages.inc`. One function (`pick_message`) chooses a message, so a network source can replace it later.
+
+## Game events
+
+The server writes what the players do. A bot gives no line. A name or a text from a client shows each control character as `?`.
+
+| Line | Level |
+|---|---|
+| `Alex joined the game from 1.2.3.4` | INFO |
+| `Alex left the game` | INFO |
+| `<Alex> hello` (local), `[Phone] <Alex> hello`, `[Dead] <Alex> hello` | INFO |
+| `Alex died`, `Alex was killed by Bia` | INFO |
+| `Round 3 started`, `Round 3 ended` | INFO |
+| `Alex issued command: /kick Bob` | INFO |
+| `Alex logged in as an admin` | INFO |
+| `Alex failed an admin login` | WARN |
+| `Bob was kicked` | INFO |
+
+A command of a plugin shows only its name, because its arguments can hold a secret. The command `/admin` never shows its argument,
+because that is the password. A player that a ban or a plugin dropped at once gives no `left the game` line.
+
+## Launcher
+
+The launcher reads `status.json` once a second. The numbers and the status bar change each second. The graph shows the last 5 minutes,
+one value for each second, and moves left as time goes on.
+
+The Filter button of the log hides groups of lines: Chat, Joins and leaves, Deaths, Rounds, Commands and Plugins.
+The launcher knows the group from the form of the line. A chat line always starts with `<name>`, so a player cannot write a line of another group.
+The choice is saved in `log_hidden` of the launcher settings.
+
+The line `Server status: ...` of each minute is off by default. Set `SV_STATUS_LINE=1` (or `status_line=1` in the launcher settings) to turn it on.

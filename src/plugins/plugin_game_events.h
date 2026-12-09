@@ -34,4 +34,17 @@ int sv_game_chat_denied(int player, char *text);
 /* 1 when a plugin dropped a new player. The player and its account are made. */
 int sv_game_join_denied(int player);
 
+/* Lines for the server log. A bot gives none. A name or a text becomes safe for a log line: no control character.
+ * A player joined from this IP address (the first byte is the highest one). */
+void sv_game_log_join(int player, uint32_t ip);
+/* An admin login worked (success 1) or did not work. The password is never in the line. */
+void sv_game_log_admin(int player, int success);
+/* A player with this name was put on the kick list. */
+void sv_game_log_kick(const char *name);
+/* A chat text that the game sends on to the players, and the channel that it takes. */
+enum { SV_CHAT_LOCAL = 0, SV_CHAT_PHONE = 1, SV_CHAT_DEAD = 2 };
+void sv_game_log_chat(int player, const char *text, int channel);
+/* A command that a player typed. A plugin command (plugin_command 1) shows only its name. */
+void sv_game_log_command(int player, const char *text, int plugin_command);
+
 #endif

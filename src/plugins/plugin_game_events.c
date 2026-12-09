@@ -15,6 +15,83 @@ static uint32_t now(void)
     return (uint32_t)sr_game.ticks;
 }
 
+/* ------------------------------------------------------------ the server log
+ * The log shows what the players do. A name or a chat text comes from a client, so each control character becomes "?":
+ * a text cannot start a new line or fake a data line with a tab. A bot gives no line, because the bots are many. */
+
+enum { CLEAN_MAX = 80 };
+
+static const char *clean(char *out, const char *text, size_t size)
+{
+    size_t i = 0;
+    for (; i + 1 < size && text[i]; ++i)
+        out[i] = (unsigned char)text[i] < 0x20 || (unsigned char)text[i] == 0x7f ? '?' : text[i];
+    out[i] = 0;
+    return out;
+}
+
+static int logged(int player)
+{
+    return player >= 0 && player < SR_MAX_PLAYER && sr_players[player].active && !sr_players[player].is_bot;
+}
+
+/* The players that the log said joined. A player that a ban or a plugin dropped at once did not join, so it does not leave. */
+static unsigned char joined[SR_MAX_PLAYER];
+
+void sv_game_log_join(int player, uint32_t ip)
+{
+    char name[CLEAN_MAX];
+    if (!logged(player))
+        return;
+    joined[player] = 1;
+    sv_log("%s joined the game from %u.%u.%u.%u", clean(name, sr_players[player].name, sizeof name), (unsigned)(ip >> 24),
+        (unsigned)((ip >> 16) & 0xff), (unsigned)((ip >> 8) & 0xff), (unsigned)(ip & 0xff));
+}
+
+void sv_game_log_admin(int player, int success)
+{
+    char name[CLEAN_MAX];
+    if (!logged(player))
+        return;
+    clean(name, sr_players[player].name, sizeof name);
+    if (success)
+        sv_log("%s logged in as an admin", name);
+    else
+        sv_warn("%s failed an admin login", name);
+}
+
+/* A chat text that the game sends on. Local is for the people near the body, Phone also goes to the other end of a call,
+ * and Dead goes to all players. Local has no tag. */
+void sv_game_log_chat(int player, const char *text, int channel)
+{
+    char name[CLEAN_MAX], line[CLEAN_MAX];
+    static const char *const tag[] = { "", "[Phone] ", "[Dead] " };
+    if (!logged(player) || !text || channel < SV_CHAT_LOCAL || channel > SV_CHAT_DEAD)
+        return;
+    sv_log("%s<%s> %s", tag[channel], clean(name, sr_players[player].name, sizeof name), clean(line, text, sizeof line));
+}
+
+/* A command that a player typed. The arguments of a plugin command are not logged, because they can hold a secret.
+ * The login command shows no argument, because it holds the password. */
+void sv_game_log_command(int player, const char *text, int plugin_command)
+{
+    char name[CLEAN_MAX], line[CLEAN_MAX];
+    size_t word;
+    if (!logged(player) || !text)
+        return;
+    clean(line, text, sizeof line);
+    word = strcspn(line, " ");
+    if (plugin_command || (word == 6 && !strncmp(line, "/admin", 6)))
+        line[word] = 0;
+    sv_log("%s issued command: %s", clean(name, sr_players[player].name, sizeof name), line);
+}
+
+void sv_game_log_kick(const char *name)
+{
+    char text[CLEAN_MAX];
+    sv_log("%s was kicked", clean(text, name, sizeof text));
+}
+
 void sv_game_event_spawn(int player, int human)
 {
     if (human < 0 || human >= SR_MAX_HUMAN)
@@ -30,7 +107,7 @@ void sv_game_event_death(int human)
 {
     SvEntity killer = 0;
     int owner, player;
-    if (human < 0 || human >= SR_MAX_HUMAN || !sv_plugins_wants(SV_EVENT_DEATH))
+    if (human < 0 || human >= SR_MAX_HUMAN)
         return;
     player = sr_humans[human].player_id;
     owner = last_hit[human];
@@ -39,6 +116,16 @@ void sv_game_event_death(int human)
         if (body >= 0 && body < SR_MAX_HUMAN && body != human && sr_humans[body].active)
             killer = sv_entity_at(SV_ENTITY_HUMAN, body);
     }
+    if (logged(player)) {
+        char victim[CLEAN_MAX], by[CLEAN_MAX];
+        clean(victim, sr_players[player].name, sizeof victim);
+        if (killer && logged(owner))
+            sv_log("%s was killed by %s", victim, clean(by, sr_players[owner].name, sizeof by));
+        else
+            sv_log("%s died", victim);
+    }
+    if (!sv_plugins_wants(SV_EVENT_DEATH))
+        return;
     sv_events_post(SV_EVENT_DEATH, now(), player >= 0 && player < SR_MAX_PLAYER ? sv_entity_at(SV_ENTITY_PLAYER, player) : 0,
         sv_entity_at(SV_ENTITY_HUMAN, human), killer);
 }
@@ -47,6 +134,11 @@ void sv_game_event_leave(int player)
 {
     if (player < 0 || player >= SR_MAX_PLAYER)
         return;
+    if (joined[player]) {
+        char name[CLEAN_MAX];
+        joined[player] = 0;
+        sv_log("%s left the game", clean(name, sr_players[player].name, sizeof name));
+    }
     sv_events_post(SV_EVENT_LEAVE, now(), sv_entity_at(SV_ENTITY_PLAYER, player), 0, 0);
 }
 
@@ -139,6 +231,11 @@ void sv_game_event_poll(void)
     if (round_known && (round_state != sr_game.state || round_number != sr_game.round_number)) {
         round_state = sr_game.state;
         round_number = sr_game.round_number;
+        /* The states: 1 waiting, 2 playing, 3 ended. */
+        if (round_state == 2)
+            sv_log("Round %d started", round_number);
+        else if (round_state == 3)
+            sv_log("Round %d ended", round_number);
         if (sv_plugins_wants(SV_EVENT_ROUND))
             sv_events_post_ex(SV_EVENT_ROUND, now(), 0, 0, 0, 0, 0, round_state, round_number);
     }

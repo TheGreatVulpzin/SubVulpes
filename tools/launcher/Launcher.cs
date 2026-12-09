@@ -347,6 +347,7 @@ namespace SubVulpes
         bool stopping, crashed, frozen;
         int maxPlayers;
         readonly List<double> speeds = new List<double>();
+        readonly List<double> rates = new List<double>();
         readonly Timer clock = new Timer { Interval = 1000 };
 
         public LauncherForm(string folder)
@@ -1177,6 +1178,9 @@ namespace SubVulpes
                 statusFile = Path.Combine(testDir, "status.json");
                 env["SV_LOG"] = logFile;
                 env["SV_STATUS"] = statusFile;
+                // The minute line "Server status" is off unless the launcher setting status_line is 1.
+                env.Remove("SV_STATUS_LINE");
+                if (settings.Get("status_line", "0") == "1") env["SV_STATUS_LINE"] = "1";
                 env["SV_STOP_EVENT"] = eventName;
                 if (activeCaptures.Profile) env["SV_SAMPLE"] = Path.Combine(testDir, "profile.txt");
                 if (activeCaptures.Timers) env["SV_TIMERS"] = "1";
@@ -1202,6 +1206,7 @@ namespace SubVulpes
                 stopping = crashed = frozen = false;
                 maxPlayers = 0;
                 speeds.Clear();
+                rates.Clear();
                 ClearConsole();
                 ClearPlugins();
                 ResetStats();

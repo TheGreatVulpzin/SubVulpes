@@ -50,13 +50,16 @@ static void admin_login(int player, const char *text)
         return;
     if (++p->admin_tries >= MAX_ADMIN_TRIES)
         return;
-    if (strcmp(text + 7, sr_option.password) != 0)
+    if (strcmp(text + 7, sr_option.password) != 0) {
+        sv_game_log_admin(player, 0);
         return;
+    }
     for (i = 0; i < sr_numofconnections; i++) {
         if (sr_connections[i].player_id == player)
             found = i;
     }
     p->is_admin = 1;
+    sv_game_log_admin(player, 1);
     if (found != -1)
         sr_connections[found].is_admin = 1;
     event.base.kind = SV_EVENT_ADMIN_SUCCESS;
@@ -200,6 +203,7 @@ static void kick_player(const char *name)
             found = i;
     }
     if (found != -1 && sr_numofkicked < SR_MAX_KICKEDIP) {
+        sv_game_log_kick(name);
         sr_kickedip[sr_numofkicked] = sr_connections[found].ip;
         sr_numofkicked++;
         sr_connections[found].idle_ticks = 0x4b0;
@@ -330,8 +334,11 @@ int server_playermessage(int player, char *text)
     /* A plugin command comes first. An actor of zero is the local operator, so a player with no
      * reference never reaches the plugins. */
     actor = sv_entity_at(SV_ENTITY_PLAYER, player);
-    if (actor != 0 && sv_plugins_command(actor, text))
+    if (actor != 0 && sv_plugins_command(actor, text)) {
+        sv_game_log_command(player, text, 1);
         return 1;
+    }
+    sv_game_log_command(player, text, 0);
     decision = core_decision(actor, text);
     if (decision == SV_COMMAND_DENY)
         return 1;
