@@ -228,7 +228,7 @@ namespace SubVulpes
                 expand.Glyph = consoleExpanded ? "collapse" : "expand";
                 expand.Invalidate();
             };
-            IconButton[] icons = { filterButton, expand, copy, clear, save };
+            IconButton[] icons = { filterButton, expand, copy, save, clear };
             // The icons float in the top right corner, the same distance from the top and from the right edge.
             foreach (var icon in icons) { holder.Controls.Add(icon); icon.BringToFront(); }
             holder.Resize += delegate
