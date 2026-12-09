@@ -456,6 +456,12 @@ namespace SubVulpes
             LauncherForm.CatalogEntry one = list[0];
             if (!one.Remote || one.Size != 1234 || one.Sha256 != hash || one.Channel != "beta" || one.Source != "Official") Fail("An entry lost a field.");
             if (one.Icon != "C:\\cache\\icons\\sv.one.png" || one.Images.Count != 1 || one.ImageRemote[0] != "images/sv.one-1.png") Fail("The paths of the pictures are wrong.");
+            // A mod entry needs the kind mod and a .svmod package. The id is the folder of the mod.
+            string goodMod = good.Replace("sv.one", "sv.mod").Replace("\"plugin\"", "\"mod\"").Replace("-native.svplugin", ".svmod");
+            var mods = LauncherForm.ParseStoreIndex("{\"format\":1,\"plugins\":[" + goodMod + "," + good.Replace("sv.one", "sv.plug") + "," +
+                good.Replace("sv.one", "sv.badmod").Replace("\"plugin\"", "\"mod\"") + "]}", "C:\\cache");
+            if (mods.Count != 2 || mods[0].Id != "sv.mod" || mods[0].Kind != "mod" || !mods[0].PackageFile.EndsWith(".svmod") ||
+                mods[1].Id != "sv.plug" || mods[1].Kind != "plugin") Fail("The index handled the kind of an entry wrong: " + mods.Count + " entries.");
             foreach (string badIndex in new[] { "{\"format\":2,\"plugins\":[]}", "{\"plugins\":[]}", "[]", "{\"format\":1}" }) {
                 bool refused = false;
                 try { LauncherForm.ParseStoreIndex(badIndex, "C:\\cache"); } catch (Exception) { refused = true; }

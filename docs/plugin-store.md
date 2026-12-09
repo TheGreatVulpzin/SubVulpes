@@ -18,7 +18,7 @@ Status on 2026-11-03: planned, not started. The launcher already has the Worksho
 
 ## Scope
 
-Only plugins exist now. The format and the code accept `kind=mod` in the manifest since 2026-12-04 (see [OverRosa base](overrosa-base.md), step 2). `bundle` stays reserved so that it does not change later. The launcher lists the `plugin` kind only, until the first mod exists.
+Only plugins exist now. The format and the code accept `kind=mod` in the manifest since 2026-12-04 (see [OverRosa base](overrosa-base.md), step 2). `bundle` stays reserved so that it does not change later. The launcher lists the `mod` kind in the Workshop tab only with OverRosa compatibility on. A mod entry needs `kind=mod` and a `.svmod` package. Install and Update download the package to the cache, check it against the signed catalog (size and SHA-256), and open the install card of a mod (see Install card below). The package must hold the mod that the catalog names, or the launcher refuses it. The folder of an installed mod has the id of the mod, so the card shows Installed and Uninstall for it. A mod never installs by itself: the user reads the card first.
 A mod changes the client, and the client lives on the computer of each player. So the launcher cannot install a mod on the server. The card of a mod will offer Download. OverRosa will support downloading mods to the computer of the player.
 
 ## Custom mods and delivery to players (future)

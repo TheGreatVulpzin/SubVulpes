@@ -706,12 +706,17 @@ namespace SubVulpes
 
         // Installs a .svmod into overrosa/mods with the server tool. The card shows the content first. A package whose id
         // is the id of an installed mod replaces it, when the server is stopped.
-        async Task InstallMod(string file)
+        // A package from the Workshop names the mod that the catalog promised (expectedId). Another id is refused.
+        async Task InstallMod(string file, string expectedId = null)
         {
             if (pluginBusy || updating) return;
             ModPackage package;
             try { package = await Task.Run(() => ReadModPackage(file)); }
             catch (Exception ex) { message.Text = "Cannot read the mod: " + ex.Message; return; }
+            if (expectedId != null && !string.Equals(package.Id, expectedId, StringComparison.OrdinalIgnoreCase)) {
+                message.Text = "The package holds the mod " + package.Id + ", not " + expectedId + ". The launcher refuses it.";
+                return;
+            }
             ReadOverRosaMods();
             OverRosaMod existing = overRosaMods.FirstOrDefault(m => string.Equals(m.Folder, package.Id, StringComparison.OrdinalIgnoreCase));
             if (existing != null && server != null) { message.Text = "Stop the server to replace the mod " + existing.Name + "."; return; }

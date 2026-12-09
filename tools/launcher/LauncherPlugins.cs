@@ -351,6 +351,8 @@ namespace SubVulpes
         {
             public string Id = "", Name = "", Description = "", Author = "", Version = "", Source = "", File = "", Icon = "";
             public string Channel = "stable", License = "", PackageFile = "", Sha256 = "", IconRemote = "", Runtime = "";
+            // "plugin" or "mod". A mod entry shows only with OverRosa compatibility on.
+            public string Kind = "plugin";
             public long Size;
             public bool Remote;
             public readonly List<string> Images = new List<string>(), ImageRemote = new List<string>();
@@ -395,7 +397,7 @@ namespace SubVulpes
             ReadLocalCatalog();
             // The Workshop adds what the local file does not name. A beta or experimental plugin shows only with Include Beta Versions.
             foreach (CatalogEntry e in storeEntries)
-                if (catalog.All(c => c.Id != e.Id) && (e.Channel == "stable" || previewsBox.On)) catalog.Add(e);
+                if (catalog.All(c => c.Id != e.Id || c.Kind != e.Kind) && (e.Kind == "plugin" || overRosaMode) && (e.Channel == "stable" || previewsBox.On)) catalog.Add(e);
             if (catalogProblem.Length == 0) catalogProblem = storeProblem;
         }
 
@@ -559,6 +561,7 @@ namespace SubVulpes
         // The Install button, or the mark of a plugin that is installed already.
         Control CatalogAction(CatalogEntry c)
         {
+            if (c.Kind == "mod") return ModCatalogAction(c);
             PluginMetadata installed = plugins.FirstOrDefault(p => p.Id == c.Id);
             if (pendingInstalls.Any(x => x[3] == c.Id)) return L("Installs at the next start", false, true);
             StoreVersion best = BestVersion(c);
@@ -603,6 +606,49 @@ namespace SubVulpes
             return install;
         }
 
+        // The buttons of a mod of the Workshop. The folder of an installed mod has the id of the mod. Install and Update download the
+        // package and open the card of the mod install. Uninstall asks first, like the Uninstall of the mod page.
+        Control ModCatalogAction(CatalogEntry c)
+        {
+            OverRosaMod installed = overRosaMods.FirstOrDefault(m => string.Equals(m.Folder, c.Id, StringComparison.OrdinalIgnoreCase));
+            StoreVersion best = BestVersion(c);
+            if (installed == null) {
+                var get = new FlatButton("Install") { Glyph = "download", Width = ActionWidth, Enabled = best != null };
+                if (best == null) UI.Tips.SetToolTip(get, "No version of this mod runs on this server.");
+                get.Click += async delegate { await InstallModFromStore(c); ReshowCatalog(c); };
+                return get;
+            }
+            var row = new Panel { Tag = "panel" };
+            var uninstall = new FlatButton("Uninstall") { Width = ActionWidth };
+            OverRosaMod mod = installed;
+            uninstall.Click += delegate { UninstallOverRosaMod(mod); ReshowCatalog(c); };
+            int left;
+            if (best != null && NewerVersion(best.Version, installed.Version)) {
+                var update = new FlatButton("Update") { Glyph = "download", Location = new Point(0, 0), Width = ActionWidth };
+                update.Click += async delegate { await InstallModFromStore(c); ReshowCatalog(c); };
+                row.Controls.Add(update);
+                left = update.Width;
+            } else {
+                var done = L("✓ Installed", false, false);
+                done.Tag = "ok";
+                done.AutoSize = false;
+                done.Size = new Size(done.PreferredWidth + 14, done.PreferredHeight + 2);
+                done.Location = new Point(0, (uninstall.Height - done.Height) / 2 + 1);
+                row.Controls.Add(done);
+                left = done.Width;
+            }
+            uninstall.Location = new Point(left + 12, 0);
+            row.Controls.Add(uninstall);
+            row.Size = new Size(uninstall.Right, uninstall.Height);
+            return row;
+        }
+
+        // The small mark that tells a mod from a plugin in the Workshop list and on its page.
+        static Label ModChip()
+        {
+            return new Label { Text = "Mod", AutoSize = true, Padding = new Padding(8, 3, 8, 3), Font = UI.F(9f, FontStyle.Regular), Tag = "chip" };
+        }
+
         // The card or the page shows again, so that its button follows what was installed or uninstalled.
         void ReshowCatalog(CatalogEntry c)
         {
@@ -636,6 +682,12 @@ namespace SubVulpes
                 chip.Location = new Point(after, name.Top + (name.PreferredHeight - chip.PreferredSize.Height) / 2);
                 parts.Add(chip);
                 after += chip.PreferredSize.Width + 8;
+            }
+            if (c.Kind == "mod") {
+                var mark = ModChip();
+                mark.Location = new Point(after, name.Top + (name.PreferredHeight - mark.PreferredSize.Height) / 2);
+                parts.Add(mark);
+                after += mark.PreferredSize.Width + 8;
             }
             if (c.Version.Length > 0) {
                 var version = L("v" + c.Version, false, true);
@@ -811,6 +863,12 @@ namespace SubVulpes
                 parts.Add(chip);
                 after += chip.PreferredSize.Width + 8;
             }
+            if (c.Kind == "mod") {
+                var mark = ModChip();
+                mark.Location = new Point(after, 56);
+                parts.Add(mark);
+                after += mark.PreferredSize.Width + 8;
+            }
             if (c.Version.Length > 0) {
                 var version = L("v" + c.Version, false, true);
                 version.Location = new Point(after, 59);
@@ -824,7 +882,7 @@ namespace SubVulpes
             var pictures = new List<Image>();
             foreach (string given in c.Images) { Image picture = CatalogPicture(given); if (picture != null) pictures.Add(picture); }
             if (pictures.Count == 0) {
-                var none = L("This plugin has no pictures.", false, true);
+                var none = L("This " + c.Kind + " has no pictures.", false, true);
                 none.Location = new Point(0, y);
                 parts.Add(none);
             } else {

@@ -78,7 +78,7 @@ The launcher keeps the folders and your order in `plugin-folders.ini` next to `l
 ## Right-click a plugin or a mod
 The menu of a plugin turns it on or off, opens the approval review, moves it to a folder, copies the id and uninstalls it. The menu of a mod enables or disables it, moves it to a folder, copies the id and uninstalls it.
 ## Workshop
-The Workshop tab lists the plugins of the SubVulpes Workshop. The launcher checks the signature of the list, and keeps a saved copy for when you are offline. Select **Refresh** to read it again. Select **Install** to install a plugin, or select a card to see its page and its pictures. An official plugin installs at once. A plugin of the community shows its review first. When the server runs, the install waits and runs at the next start that you make. **Update** shows when the catalog has a newer version.
+The Workshop tab lists the plugins of the SubVulpes Workshop. The launcher checks the signature of the list, and keeps a saved copy for when you are offline. Select **Refresh** to read it again. Select **Install** to install a plugin, or select a card to see its page and its pictures. An official plugin installs at once. A plugin of the community shows its review first. When the server runs, the install waits and runs at the next start that you make. **Update** shows when the catalog has a newer version. With OverRosa compatibility on, the tab lists mods too. A mod card has a **Mod** mark. **Install** downloads the mod and shows what it holds before it installs.
 ## Uninstall
 **Uninstall…** deletes a plugin: its folder and its approval. The data that the plugin saved stays. Stop the server first. A required plugin, or a plugin that another plugin needs, stays.
 ## Install
