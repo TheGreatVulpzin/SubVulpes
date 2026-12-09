@@ -100,7 +100,9 @@ What is still open:
 1. **Lua (M3 and M4 of [the SDK plan](sdk-plan.md)).** M1 and M2 are done. No Lua code exists yet: WP6 (runtime adapter), WP7 (binding generator),
    WP8 (Lua adapter), then WP10 (parity examples and limit tests) and WP11 (documents). WASM (WP9) stays deferred. Lua is a 1.x addition (decision 13).
 2. **Launcher progress.** The launcher does not show what is downloading. [The launcher audit](launcher-ux.md) records the gap:
-   the operator cannot tell a wait from a stalled operation. Plan it with the owner: one place for downloads and long operations, with the name, the progress and a cancel.
+   the operator cannot tell a wait from a stalled operation. Idea of the owner (2026-12-09): the item that downloads stays in the list, grayed out,
+   with the status "Downloading". A very small progress bar sits under its name, as the save dialog of Word does, and it updates while the file comes.
+   Plan the rest with the owner: the same view for updates and installs, and a cancel.
 3. **Permissions window and server panel** (see "Future: permissions and server panel").
 4. **Release candidate `v1.0.0-rc.1`.** Close the list of decision 13 first: the new manifest keys, the log format, the API items that change shapes,
    `sv.bans` with the `sv.admcmd` fixes, and the launcher with the store working.
