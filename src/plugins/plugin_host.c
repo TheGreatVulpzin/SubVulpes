@@ -779,7 +779,8 @@ void sv_plugins_list(void)
             sv_log("[Plugins] %s: %llu callbacks, %llu us total", module->id,
                    (unsigned long long)module->calls, (unsigned long long)module->elapsed_us);
     }
-    sv_log("[Plugins] %u configured", module_count);
+    if (module_count)
+        sv_log("[Plugins] %u configured", module_count);
 }
 
 int sv_plugins_start(void)

@@ -1170,6 +1170,7 @@ namespace SubVulpes
                 var start = new ProcessStartInfo(exe) {
                     WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
                     Arguments = nativeBypass.On ? "--allow-unapproved-native" : ""
                 };
                 var env = start.EnvironmentVariables;

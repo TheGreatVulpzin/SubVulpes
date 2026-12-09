@@ -67,6 +67,14 @@ void sv_control_poll(void)
         head = (head + 1) % 16;
         --count;
         LeaveCriticalSection(&mutex);
+        {
+            char shown[301];
+            size_t k;
+            for (k = 0; line[k]; ++k)
+                shown[k] = (unsigned char)line[k] < 32 || line[k] == 127 ? '?' : line[k];
+            shown[k] = 0;
+            sv_log("Console issued command: %s", shown);
+        }
         if (!sv_plugins_command(0, line))
             sv_warn("Unknown command");
     }

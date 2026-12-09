@@ -277,7 +277,7 @@ int main(int argc, char **argv)
     sv_log_banner(SV_SERVER_VERSION);
     sv_log_stamp(1);
     sv_status_open(SV_SERVER_VERSION);
-    sv_log("SubVulpes %s is starting", SV_SERVER_VERSION[0] ? SV_SERVER_VERSION : "development");
+    sv_log("SubVulpes Server is starting");
     SetUnhandledExceptionFilter(on_crash);
     /* Keep 53-bit x87 precision for game calculations. */
     _controlfp_s(&cw, _PC_53, _MCW_PC);

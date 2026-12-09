@@ -180,10 +180,8 @@ void __cdecl sr_dedicatedserverloop(void)
     /* The status line is off by default. The status file has the same numbers. */
     int status_line = getenv("SV_STATUS_LINE") != NULL;
 
-    if (getmasterserverip())
-        sv_log("Connected to the master server");
-    else
-        sv_warn("Can't connect to the master server");
+    /* The master server list is gone, so the result is not worth a log line. */
+    (void)getmasterserverip();
 
     if (sr_option.roundtime < 1)
         sr_option.roundtime = 1;

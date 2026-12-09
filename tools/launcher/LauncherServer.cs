@@ -43,7 +43,7 @@ namespace SubVulpes
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, dashHeight));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
             page.Controls.Add(ServerToolbar(), 0, 0);
             page.Controls.Add(StatsPanel(), 0, 1);
             page.Controls.Add(ConsoleBar(), 0, 2);
@@ -241,7 +241,7 @@ namespace SubVulpes
 
         Control CommandRow()
         {
-            var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 8, 0, 0) };
+            var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 8, 0, 12) };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88));
             commandBox = new TextField(200, false) { Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 8, 0), Height = 34 };

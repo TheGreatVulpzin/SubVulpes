@@ -111,7 +111,8 @@ size_t sv_banner_text(char *out, size_t size, const char *version, int width, in
     if (!size)
         return 0;
     out[0] = 0;
-    snprintf(tail, sizeof tail, "Sub Rosa server %s", version && version[0] ? version : "development");
+    (void)version;
+    snprintf(tail, sizeof tail, "Advanced SubRosa Server Base");
     rows = width >= 52 ? 9 : 3;
     put(&o, "\n");
     for (i = 0; i < rows; i++) {
