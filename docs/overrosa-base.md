@@ -245,6 +245,8 @@ Nothing here is built. It follows the plan `docs/modular.md` of OverRosa (slices
 
 **A bridge to remove the dependency (idea, 2026-12-08).** A bridge plugin, like ViaVersion in Minecraft, can translate each call for a client that has no OverRosa: a sound becomes a base sound, a widget becomes a chat line, a new item becomes its stand-in. A call with no vanilla equivalent is dropped. The plugin then names `overrosa=optional` and the server runs without OverRosa. The vanilla client sees a picture of the effect, not the effect. The design is in OverRosa `docs/modular.md` (section 7). It is not built.
 
+**Widened limits in the existing calls (decided 2026-12-09).** The existing calls of the plugin API stay as they are, and they grow with OverRosa. When `overrosa_compat` is on, a call that has a fixed numeric limit today (for example the item type number of the item and shop calls) takes the larger limit of OverRosa. When it is off, the limit and the error are the same as today. A new table is for what is genuinely new (names of mod content, client state, sound and widget calls). A plugin that only needs bigger numbers uses the old calls and needs no new capability. This does not break the ABI: a table or a record only grows at its end, and a limit is not a field. Every limit and table size sits in one file of OverRosa (`limits.h`), so a test can change it. OverRosa builds and tests the larger tables first. SVS follows, with the list in OverRosa `docs/svs-followups.md`.
+
 ### 1. Names and calls
 
 A plugin names mod content as `<mod id>:<name>`, for example `demo-gun:rifle`. The host turns the name into a number (the order of the offer, the same on the server and on each client), so the plugin never sees the number of a registry.
