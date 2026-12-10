@@ -245,7 +245,7 @@ int sv_mod_unpack(const char *path)
 
     file = fopen(path, "rb");
     if (file == NULL) {
-        sv_log("svmod: cannot open %s", path);
+        sv_error("[svmod] Can't open %s", path);
         return 1;
     }
     if (fseek(file, 0, SEEK_END) != 0)
@@ -262,7 +262,7 @@ int sv_mod_unpack(const char *path)
     }
     fclose(file);
     if (bad) {
-        sv_log("svmod: %s cannot be read, is too small or too big", path);
+        sv_error("[svmod] Can't read %s. It is too small or too big", path);
         free(data);
         return 1;
     }
@@ -272,7 +272,7 @@ int sv_mod_unpack(const char *path)
     count = read_u32(data + 8);
     reserved = read_u32(data + 12);
     if (magic != SVMD_MAGIC || version != SVMD_VERSION || reserved != 0 || count < 1 || count > SVMD_MAX_ENTRIES) {
-        sv_log("svmod: %s has a bad header", path);
+        sv_error("[svmod] Can't use %s. It has a bad header", path);
         free(data);
         return 1;
     }
@@ -296,14 +296,14 @@ int sv_mod_unpack(const char *path)
         p += 4;
         if (name_len < 1 || name_len > SVMD_MAX_NAME || p + name_len + 4 + 32 > data + size ||
             !name_ok(p, name_len)) {
-            sv_log("svmod: %s has a bad name in the table", path);
+            sv_error("[svmod] Can't use %s. It has a bad name in the table", path);
             bad = 1;
             break;
         }
         for (j = 0; j < i; j++)
             /* The case does not count: NTFS gives one file to "Mod.ini" and "mod.ini". */
             if (entries[j].name_len == name_len && _memicmp(entries[j].name, p, name_len) == 0) {
-                sv_log("svmod: %s has the same name twice", path);
+                sv_error("[svmod] Can't use %s. It has the same name twice", path);
                 bad = 1;
                 break;
             }
@@ -315,13 +315,13 @@ int sv_mod_unpack(const char *path)
         fsize = read_u32(p);
         p += 4;
         if (fsize > SVMD_MAX_FILE) {
-            sv_log("svmod: %s has a file above 16 MiB", path);
+            sv_error("[svmod] Can't use %s. It has a file above 16 MiB", path);
             bad = 1;
             break;
         }
         total += fsize;
         if (total > SVMD_MAX_TOTAL) {
-            sv_log("svmod: %s is above 256 MiB", path);
+            sv_error("[svmod] Can't use %s. It is above 256 MiB", path);
             bad = 1;
             break;
         }
@@ -330,11 +330,11 @@ int sv_mod_unpack(const char *path)
         p += 32;
     }
     if (!bad && p != data + size - total) {
-        sv_log("svmod: %s has bytes after the data section or a short file", path);
+        sv_error("[svmod] Can't use %s. It has bytes after the data section, or it is short", path);
         bad = 1;
     }
     if (!bad && ini_index < 0) {
-        sv_log("svmod: %s has no mod.ini", path);
+        sv_error("[svmod] Can't use %s. It has no mod.ini", path);
         bad = 1;
     }
     if (bad) {
@@ -355,7 +355,7 @@ int sv_mod_unpack(const char *path)
     /* Pass 2: hash each file and verify it. */
     for (i = 0; i < count && !bad; i++) {
         if (!sha256_buffer(entries[i].data, entries[i].size, digest) || memcmp(digest, entries[i].sha, 32) != 0) {
-            sv_log("svmod: %s has a file whose hash does not match", path);
+            sv_error("[svmod] Can't use %s. A file hash does not match", path);
             bad = 1;
         }
     }
@@ -367,7 +367,7 @@ int sv_mod_unpack(const char *path)
 
     mod_id(entries[ini_index].data, entries[ini_index].size, id);
     if (!sv_plugin_id(id)) {
-        sv_log("svmod: %s has a bad mod id", path);
+        sv_error("[svmod] Can't use %s. It has a bad mod id", path);
         free(entries);
         free(data);
         return 1;
@@ -377,20 +377,20 @@ int sv_mod_unpack(const char *path)
     remove_tree(SVMD_STAGING);
     if ((!CreateDirectoryA("overrosa", NULL) && GetLastError() != ERROR_ALREADY_EXISTS) ||
         (!CreateDirectoryA(SVMD_MODS, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)) {
-        sv_log("svmod: cannot make " SVMD_MODS);
+        sv_error("[svmod] Can't make " SVMD_MODS);
         free(entries);
         free(data);
         return 1;
     }
     if (!CreateDirectoryA(SVMD_STAGING, NULL)) {
-        sv_log("svmod: cannot make the staging folder");
+        sv_error("[svmod] Can't make the staging folder");
         free(entries);
         free(data);
         return 1;
     }
     for (i = 0; i < count && !bad; i++)
         if (!write_entry(SVMD_STAGING, &entries[i])) {
-            sv_log("svmod: cannot write %.*s of %s", (int)entries[i].name_len, (const char *)entries[i].name, path);
+            sv_error("[svmod] Can't write %.*s of %s", (int)entries[i].name_len, (const char *)entries[i].name, path);
             bad = 1;
         }
     if (!bad) {
@@ -398,10 +398,10 @@ int sv_mod_unpack(const char *path)
         if (length < 0 || (size_t)length >= sizeof target) {
             bad = 1;
         } else if (GetFileAttributesA(target) != INVALID_FILE_ATTRIBUTES) {
-            sv_log("svmod: overrosa\\mods\\%s already exists, it is not replaced", id);
+            sv_warn("[svmod] overrosa\\mods\\%s already exists. It is not replaced", id);
             bad = 1;
         } else if (!MoveFileA(SVMD_STAGING, target)) {
-            sv_log("svmod: cannot move the staging folder into overrosa\\mods");
+            sv_error("[svmod] Can't move the staging folder into overrosa\\mods");
             bad = 1;
         }
     }

@@ -1,6 +1,6 @@
 # The status plugin writes one line with the tick and the players when the operator types "status".
 seed 1
-expect log "Plugin active: sv.status"
+expect log "[Plugins] sv.status"
 expect no-failure
 spawn player Ana team=1
 spawn player Bo team=2 admin=1

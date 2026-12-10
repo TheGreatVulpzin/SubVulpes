@@ -462,6 +462,7 @@ static void handle_join(uint32_t *ver)
     createevent_updateplayer(p);
     createevent_updateplayer_finance(p);
     announce(&players[p], " Joined");
+    sv_game_log_join(p, sender_ip(), sender_port());
     add_connection(p, sr_numofconnections);
 }
 

@@ -25,6 +25,7 @@
 #include "host_net.h"
 #include "overrosa_glue.h"
 #include "packet.h"
+#include "plugin_game_events.h"
 #include "server.h"
 #include "sr_os.h"
 #include "sr_runtime.h"
@@ -140,7 +141,7 @@ static void policy_read(Policy *policy)
             continue;
         equal = strchr(key, '=');
         if (equal == NULL) {
-            sv_log("OverRosa: " POLICY_FILE ": a line has no \"=\" and is left out");
+            sv_warn(POLICY_FILE ": a line has no \"=\" and is left out");
             continue;
         }
         *equal = 0;
@@ -161,24 +162,24 @@ static void policy_read(Policy *policy)
             else if (word_is(value, "refuse"))
                 policy->overrosa = HOST_REFUSE;
             else
-                sv_log("OverRosa: " POLICY_FILE ": overrosa must be accept, ignore or refuse, kept the default");
+                sv_warn(POLICY_FILE ": overrosa must be accept, ignore or refuse. The default stays");
         } else if (word_is(key, "vanilla")) {
             if (word_is(value, "accept"))
                 policy->vanilla = HOST_ACCEPT;
             else if (word_is(value, "refuse"))
                 policy->vanilla = HOST_REFUSE;
             else
-                sv_log("OverRosa: " POLICY_FILE ": vanilla must be accept or refuse, kept the default");
+                sv_warn(POLICY_FILE ": vanilla must be accept or refuse. The default stays");
         } else if (word_is(key, "holding")) {
             if (word_is(value, "0") || word_is(value, "1"))
                 policy->holding = atoi(value);
             else
-                sv_log("OverRosa: " POLICY_FILE ": holding must be 0 or 1, kept the default");
+                sv_warn(POLICY_FILE ": holding must be 0 or 1. The default stays");
         } else if (word_is(key, "holding_text")) {
             if (value[0] != 0 && strlen(value) < sizeof policy->holding_text && host_text_ok(value))
                 strcpy(policy->holding_text, value);
             else
-                sv_log("OverRosa: " POLICY_FILE ": holding_text is empty, too long or not plain text, kept the default");
+                sv_warn(POLICY_FILE ": holding_text is empty, too long or not plain text. The default stays");
         } else if (word_is(key, "connections") || word_is(key, "connections_per_ip")) {
             int number = atoi(value);
             int *field = word_is(key, "connections") ? &policy->connections : &policy->per_ip;
@@ -186,14 +187,14 @@ static void policy_read(Policy *policy)
             if (number >= 1 && number <= HOST_NET_SLOTS)
                 *field = number;
             else
-                sv_log("OverRosa: " POLICY_FILE ": %s must be from 1 to %d, kept the default", key, HOST_NET_SLOTS);
+                sv_warn(POLICY_FILE ": %s must be from 1 to %d. The default stays", key, HOST_NET_SLOTS);
         } else if (word_is(key, "refusal")) {
             if (value[0] != 0 && strlen(value) < sizeof policy->refusal && host_text_ok(value))
                 strcpy(policy->refusal, value);
             else
-                sv_log("OverRosa: " POLICY_FILE ": refusal is empty, too long or not plain text, kept the default");
+                sv_warn(POLICY_FILE ": refusal is empty, too long or not plain text. The default stays");
         } else {
-            sv_log("OverRosa: " POLICY_FILE ": unknown key %s, left out", key);
+            sv_warn(POLICY_FILE ": unknown key %s is left out", key);
         }
     }
 }
@@ -302,7 +303,7 @@ static void hold_kick(const Hold *hold, int player)
 
     if (i >= 0)
         sr_connections[i].idle_ticks = 0x4b0;
-    sv_log("OverRosa: the holding game kicks %s.", sr_players[player].name);
+    sv_log("%s was kicked from the holding game", sr_players[player].name);
 }
 
 /* Send a text as chat lines of at most 63 characters. The game cuts a longer text, so the glue wraps
@@ -365,7 +366,7 @@ void overrosa_server_tick(void)
             hold->player = player;
             hold->joined_ms = now;
             hold_unlink_human(player);
-            sv_log("OverRosa: the vanilla client %u.%u.%u.%u:%u joins a holding game.",
+            sv_log("Vanilla client %u.%u.%u.%u:%u joined the holding game",
                    hold->ip >> 24, (hold->ip >> 16) & 0xff, (hold->ip >> 8) & 0xff, hold->ip & 0xff,
                    (unsigned)hold->port);
         } else {
@@ -418,11 +419,16 @@ static HostDecision policy(void *user, const HostClient *client, char reason[HOS
     } else {
         decision = HOST_REFUSE;
     }
-    sv_log("OverRosa: %s client %u.%u.%u.%u:%u -> %s", client->overrosa ? "OverRosa" : "vanilla",
-           client->address.ip[0], client->address.ip[1], client->address.ip[2], client->address.ip[3],
-           (unsigned)client->address.port,
-           held ? "hold"
-                : decision == HOST_ACCEPT ? "accept" : decision == HOST_IGNORE ? "ignore" : "refuse");
+    if (client->address.ip_length == 4)
+        sv_game_note_client((uint32_t)client->address.ip[0] << 24 | (uint32_t)client->address.ip[1] << 16 |
+                                (uint32_t)client->address.ip[2] << 8 | client->address.ip[3],
+                            client->address.port, client->overrosa);
+    /* An accepted client gets its line when it joins, with its name. */
+    if (held || decision != HOST_ACCEPT)
+        sv_log("%s client %u.%u.%u.%u:%u was %s", client->overrosa ? "OverRosa" : "Vanilla",
+               client->address.ip[0], client->address.ip[1], client->address.ip[2], client->address.ip[3],
+               (unsigned)client->address.port,
+               held ? "sent to the holding game" : decision == HOST_IGNORE ? "ignored" : "refused");
     snprintf(reason, HOST_REASON_SIZE, "%s",
              cannot_load || held ? g_policy.holding_text : g_policy.refusal);
     return decision;
@@ -561,7 +567,7 @@ static void marks_read(void)
             continue;
         equal = strchr(key, '=');
         if (equal == NULL) {
-            sv_log("OverRosa: " MODS_INI ": a line has no \"=\" and is left out");
+            sv_warn(MODS_INI ": a line has no \"=\" and is left out");
             continue;
         }
         *equal = 0;
@@ -579,12 +585,12 @@ static void marks_read(void)
 
             if (space == NULL || g_github_count >= GITHUB_MAX || space - value >= (int)sizeof g_github_id[0] ||
                 strlen(space + 1) >= sizeof g_github_base[0]) {
-                sv_log("OverRosa: " MODS_INI ": a github line needs <id> <base>, left out");
+                sv_warn(MODS_INI ": a github line needs <id> <base>. It is left out");
                 continue;
             }
             if (strncmp(space + 1, "https://raw.githubusercontent.com/", 34) != 0 &&
                 strncmp(space + 1, "https://github.com/", 19) != 0) {
-                sv_log("OverRosa: " MODS_INI ": the github base must be a GitHub address, left out");
+                sv_warn(MODS_INI ": the github base must be a GitHub address. It is left out");
                 continue;
             }
             *space = 0;
@@ -602,7 +608,7 @@ static void marks_read(void)
         else if (word_is(key, "optional"))
             required = 0;
         else {
-            sv_log("OverRosa: " MODS_INI ": unknown key %s, left out", key);
+            sv_warn(MODS_INI ": unknown key %s is left out", key);
             continue;
         }
         if (value[0] != 0 && strlen(value) < sizeof g_marks[0].id && g_mark_count < MARKS_MAX) {
@@ -610,7 +616,7 @@ static void marks_read(void)
             g_marks[g_mark_count].required = required;
             g_mark_count++;
         } else {
-            sv_log("OverRosa: " MODS_INI ": a mod id is empty or too long, left out");
+            sv_warn(MODS_INI ": a mod id is empty or too long. It is left out");
         }
     }
 }
@@ -795,13 +801,12 @@ void overrosa_server_prepare_world(void)
     for (i = 0; i < catalog->mod_count; i++)
         if (catalog->mods[i].sim) {
             g_world_mods = 1;
-            sv_log("OverRosa: the mod %s brings map files, and the server loads them.", catalog->mods[i].id);
+            sv_log("Mod %s brings map files. The server loads them", catalog->mods[i].id);
         }
     if (g_world_mods) {
         sr_world_key_hook = world_key;
-        sv_log("[OverRosa] The map has its own world key, so a map change gives a new world.");
+        sv_log("The map has its own world key, so a map change gives a new world");
     }
-    sv_log("OverRosa: %d mods are active in the game of the server.", count);
     host_scan_free(scan);
 }
 
@@ -874,13 +879,13 @@ static void reload(void)
     scan_config(&config, motd);
     scan = host_scan(&config);
     if (scan == NULL) {
-        sv_log("[OverRosa] The reload has ran out of memory, settings kept.");
+        sv_error("Can't reload the mods. Out of memory. The settings stay");
         return;
     }
     /* The mods do not change while the server runs: a mod that changed needs a restart. */
     if (catalog_signature(host_scan_catalog(scan)) != g_catalog_sig) {
         host_scan_free(scan);
-        sv_log("[OverRosa] A mod has been changed. Waiting restart to reapply it.");
+        sv_log("A mod changed. It applies at the next restart");
         return;
     }
     lock_module(NULL);
@@ -888,7 +893,6 @@ static void reload(void)
     host_net_pool_limits(g_pool, g_policy.connections, g_policy.per_ip);
     host_apply(g_host, scan);
     catalog = host_catalog(g_host);
-    sv_log("OverRosa: the settings changed, %d mods stay in " MODS_FOLDER ".", catalog->mod_count);
     unlock_module(NULL);
 }
 
@@ -984,7 +988,7 @@ int overrosa_server_start(uint16_t port)
     if (g_host != NULL)
         return 1;
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        sv_log("[OverRosa] No folder " MODS_FOLDER ", the host is off.");
+        sv_log("No " MODS_FOLDER " folder. Mods are disabled");
         return 0;
     }
     memset(&g_config, 0, sizeof g_config);
@@ -1018,14 +1022,13 @@ int overrosa_server_start(uint16_t port)
     g_config.motd = NULL;
     g_config.icon_path = NULL;
     if (g_host == NULL) {
-        sv_log("[OverRosa] Cannot start the host module.");
+        sv_error("[OverRosa] Can't start the host module");
         return 0;
     }
     catalog = host_catalog(g_host);
     g_catalog_sig = catalog_signature(catalog);
-    sv_log("OverRosa: %d mods in " MODS_FOLDER ".", catalog->mod_count);
     for (i = 0; i < catalog->issue_count; i++)
-        sv_log("OverRosa: left out: %s", catalog->issues[i]);
+        sv_warn("Mod left out: %s", catalog->issues[i]);
 
     /* The HTTP service has its own socket on the game port (TCP and UDP can share a number). */
     g_tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -1035,7 +1038,7 @@ int overrosa_server_start(uint16_t port)
     bind_address.sin_port = htons(port);
     if (g_tcp == INVALID_SOCKET || bind(g_tcp, (struct sockaddr *)&bind_address, sizeof bind_address) != 0 ||
         listen(g_tcp, 128) != 0) {
-        sv_log("OverRosa: cannot open TCP port %u for the offer and the files, the host is off.", (unsigned)port);
+        sv_error("[OverRosa] Can't open TCP port %u. The host is disabled", (unsigned)port);
         if (g_tcp != INVALID_SOCKET)
             closesocket(g_tcp);
         g_tcp = INVALID_SOCKET;
@@ -1055,7 +1058,7 @@ int overrosa_server_start(uint16_t port)
         host_net_pool_limits(g_pool, g_policy.connections, g_policy.per_ip);
     g_thread = g_pool != NULL ? CreateThread(NULL, 0, http_thread, NULL, 0, NULL) : NULL;
     if (g_thread == NULL) {
-        sv_log("[OverRosa] Cannot start the HTTP thread.");
+        sv_error("[OverRosa] Can't start the HTTP thread");
         if (g_pool != NULL)
             host_net_pool_close(g_pool, 0);
         g_pool = NULL;
@@ -1068,8 +1071,7 @@ int overrosa_server_start(uint16_t port)
     sr_packet_filter = filter;
     g_watcher = CreateThread(NULL, 0, watch_thread, NULL, 0, NULL);
     if (g_watcher == NULL)
-        sv_log("[OverRosa] Cannot start the folder watcher.");
-    sv_log("OverRosa: the host runs on port %u (UDP and TCP).", (unsigned)port);
+        sv_error("[OverRosa] Can't start the folder watcher");
     return 1;
 }
 

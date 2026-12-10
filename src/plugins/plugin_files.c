@@ -820,12 +820,12 @@ SvResult sv_plugin_load(SvModule *module)
     }
     if (!sv_plugin_approved(module) && !native_bypass) {
         strcpy(module->reason, "Native approval required. Inspect and approve this exact SHA-256 before loading.");
-        sv_log("Plugin %s needs approval: %s", module->id, module->hash);
+        sv_warn("[Plugins] %s needs approval: %s", module->id, module->hash);
         sv_plugin_unload(module);
         return SV_DENIED;
     }
     if (native_bypass)
-        sv_log("WARNING: %s is running without approval. Plugin approval bypass is enabled.", module->id);
+        sv_warn("[Plugins] %s runs without approval. Approval bypass is enabled", module->id);
     /* Adjacent helper DLLs have no content approval in this ABI. */
     module->library = LoadLibraryExA(module->path, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!module->library) {

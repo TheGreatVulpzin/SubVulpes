@@ -16,7 +16,13 @@
 extern "C" {
 #endif
 
+/* Log lines. A server run writes "[12:34:56] [INFO]: text". sv_log is INFO. A line with a tab is a data line and stays plain. */
 void sv_log(const char *fmt, ...);
+void sv_warn(const char *fmt, ...);
+void sv_error(const char *fmt, ...);
+/* The status file that the launcher reads (SV_STATUS). Without the variable, these calls do nothing. */
+void sv_status_state(const char *state);
+void sv_status_update(double ticks_per_second, int players, int bots, int max_players, int behind_ms, unsigned port);
 void sv_profile_report(void);
 
 #define sr_server       sr_data_server.active

@@ -117,6 +117,7 @@ namespace SubVulpes.Ui
             { "sliders", new[] { "p:M10 5H3", "p:M12 19H3", "p:M14 3v4", "p:M16 17v4", "p:M21 12h-9", "p:M21 19h-5", "p:M21 5h-7", "p:M8 10v4", "p:M8 12H3" } },
             { "folder", new[] { "p:M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" } },
             { "folder-plus", new[] { "p:M12 10v6", "p:M9 13h6", "p:M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" } },
+            { "filter", new[] { "p:M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z" } },
             { "chevron-down", new[] { "p:m6 9 6 6 6-6" } },
             { "chevron-right", new[] { "p:m9 18 6-6-6-6" } },
             { "search", new[] { "p:m21 21-4.34-4.34", "c:11,11,8" } },
@@ -734,6 +735,8 @@ namespace SubVulpes.Ui
     class IconButton : Control
     {
         public string Glyph; bool hot;
+        // A lit icon tells that the button has a setting on.
+        public bool Active;
         public IconButton(string glyph)
         {
             Glyph = glyph; Size = new Size(28, 28); Cursor = Cursors.Hand; SetStyle(UI.Paint | ControlStyles.Selectable, true); TabStop = true;
@@ -755,7 +758,8 @@ namespace SubVulpes.Ui
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(UI.T.Console);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (var path = UI.Round(r, UI.Radius)) using (var b = new SolidBrush(Color.FromArgb(hot ? 55 : 20, UI.T.ConsoleFg))) using (var p = new Pen(Color.FromArgb(hot ? 110 : 60, UI.T.ConsoleFg))) { g.FillPath(b, path); g.DrawPath(p, path); }
-            Svg.Draw(g, Glyph, new RectangleF(6, 6, 16, 16), Color.FromArgb(hot ? 255 : 190, UI.T.ConsoleFg));
+            Svg.Draw(g, Glyph, new RectangleF(6, 6, 16, 16), Color.FromArgb(hot || Active ? 255 : 190, UI.T.ConsoleFg));
+            if (Active) using (var dot = new SolidBrush(UI.T.Accent)) g.FillEllipse(dot, Width - 9, 3, 6, 6);
             if (Focused && ShowFocusCues) UI.FocusRing(g, new Rectangle(2, 2, Width - 5, Height - 5));
         }
     }
@@ -783,12 +787,12 @@ namespace SubVulpes.Ui
         }
     }
 
-    // The speed of the server for the last 20 minutes. A line on even grid lines, and the current value as text in the corner.
+    // The speed of the server for the last 5 minutes, one value for each second. A line on even grid lines, and the current value as text in the corner.
     class AreaChart : Card
     {
-        public const int Slots = 20;
+        public const int Slots = 300;
         public double[] Values = new double[0];
-        public AreaChart() : base("Tick rate", "", "") { Margin = new Padding(0); AccessibleRole = AccessibleRole.Graphic; AccessibleName = "Tick rate of the last 20 minutes"; }
+        public AreaChart() : base("Tick rate", "", "") { Margin = new Padding(0); AccessibleRole = AccessibleRole.Graphic; AccessibleName = "Tick rate of the last 5 minutes"; }
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Frame(g, Width, Height, Parent);
@@ -817,17 +821,19 @@ namespace SubVulpes.Ui
                 TextRenderer.DrawText(g, m.ToString("0", CultureInfo.InvariantCulture), UI.F(8f, FontStyle.Regular), new Rectangle(8, y - 8, left - 14, 16), UI.T.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
             if (n < 2) return;
-            // One slot for each minute, newest on the right. A short history grows from the right and does not stretch.
+            // One slot for each second, newest on the right. The line moves left as time goes on. A short history grows from the right and does not stretch.
             var pts = new PointF[n];
             for (int i = 0; i < n; i++) pts[i] = new PointF(right - (n - 1 - i) * (right - left) / (float)(Slots - 1), bottom - (float)((Values[i] - lo) / (hi - lo)) * (bottom - top));
-            // The curve may overshoot between points. The clip keeps it inside the plot.
             g.SetClip(new Rectangle(left - 4, top - 3, right - left + 8, bottom - top + 6));
-            using (var pen = new Pen(UI.T.Accent, 2f) { LineJoin = LineJoin.Round }) g.DrawCurve(pen, pts, 0.3f);
+            // A soft fill under the line, then the line itself. No marks on the points.
+            var area = new PointF[n + 2];
+            Array.Copy(pts, area, n);
+            area[n] = new PointF(pts[n - 1].X, bottom);
+            area[n + 1] = new PointF(pts[0].X, bottom);
+            using (var b = new SolidBrush(Color.FromArgb(36, UI.T.Accent))) g.FillPolygon(b, area);
+            using (var pen = new Pen(UI.T.Accent, 1.6f) { LineJoin = LineJoin.Round }) g.DrawLines(pen, pts);
             g.ResetClip();
-            var last = pts[n - 1];
-            using (var b = new SolidBrush(UI.T.Panel)) g.FillEllipse(b, last.X - 5, last.Y - 5, 10, 10);
-            using (var b = new SolidBrush(UI.T.Accent)) g.FillEllipse(b, last.X - 3.5f, last.Y - 3.5f, 7, 7);
-            TextRenderer.DrawText(g, "20 min ago", UI.F(8f, FontStyle.Regular), new Point(left, bottom + 10), UI.T.Muted, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "5 min ago", UI.F(8f, FontStyle.Regular), new Point(left, bottom + 10), UI.T.Muted, TextFormatFlags.NoPadding);
             TextRenderer.DrawText(g, "now", UI.F(8f, FontStyle.Regular), new Rectangle(right - 40, bottom + 10, 40, 14), UI.T.Muted, TextFormatFlags.Right | TextFormatFlags.NoPadding);
         }
     }

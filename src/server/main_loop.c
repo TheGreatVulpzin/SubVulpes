@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef SR_STANDALONE
@@ -149,15 +150,124 @@ static void tick(void)
         bullettimetolive();
 }
 
+/* The slow-server check of the loop. The loop aims at one tick every 16 ms, which is 62.5 ticks per second. */
+#define STATUS_INTERVAL_MS 1000
+#define NOMINAL_RATE 62.5
+#define SLOW_RATE 50.0
+#define RECOVER_RATE 58.0
+#define SLOW_WARNING_LOST 2.0
+#define SLOW_WARNING_GAP_MS 30000
+
+static void count_players(int *players, int *bots)
+{
+    int p;
+    *players = *bots = 0;
+    for (p = 0; p < 256; p++) {
+        if (sr_players[p].active)
+            sr_players[p].is_bot ? ++*bots : ++*players;
+    }
+}
+
+#define SERVER_INI "user/server.ini"
+#define MASTER_DEFAULT_PORT 27590
+
+/* The text after "key=" in the server settings file, trimmed. An empty text when the key or the file is missing. */
+static void server_option(const char *want, char *out, size_t size)
+{
+    char text[1024];
+    FILE *file = fopen(SERVER_INI, "rb");
+    char *line, *next;
+    size_t got, want_length = strlen(want);
+
+    out[0] = 0;
+    if (file == NULL)
+        return;
+    got = fread(text, 1, sizeof text - 1, file);
+    fclose(file);
+    text[got] = 0;
+    for (line = text; line != NULL && *line != 0; line = next) {
+        char *value, *end;
+
+        next = strchr(line, '\n');
+        if (next != NULL)
+            *next++ = 0;
+        while (*line == ' ' || *line == '\t')
+            line++;
+        if (_strnicmp(line, want, want_length) != 0)
+            continue;
+        value = line + want_length;
+        while (*value == ' ' || *value == '\t')
+            value++;
+        if (*value != '=')
+            continue;
+        value++;
+        while (*value == ' ' || *value == '\t')
+            value++;
+        end = value + strlen(value);
+        while (end > value && (end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
+            *--end = 0;
+        snprintf(out, size, "%s", value);
+    }
+}
+
+/* master_server in user/server.ini: off (the default), cryptic (ask the Cryptic Sea site), or the address of a server
+ * list as "1.2.3.4" or "1.2.3.4:27590". Returns 1 when the server must send its heartbeat. */
+static int master_setup(void)
+{
+    char value[64], address[64];
+    unsigned long port = MASTER_DEFAULT_PORT;
+    char *colon, *end;
+    uint32_t ip;
+
+    server_option("master_server", value, sizeof value);
+    if (!value[0] || !_stricmp(value, "off") || !strcmp(value, "0"))
+        return 0;
+    if (!_stricmp(value, "cryptic")) {
+        if (!getmasterserverip()) {
+            sv_warn("Can't reach the Cryptic Sea master server. The server list stays off");
+            return 0;
+        }
+        sv_log("Master server: Cryptic Sea");
+        return 1;
+    }
+    snprintf(address, sizeof address, "%s", value);
+    colon = strchr(address, ':');
+    if (colon) {
+        *colon++ = 0;
+        port = strtoul(colon, &end, 10);
+        if (*end || port < 1 || port > 65535)
+            ip = 0xffffffffu;
+        else
+            ip = _byteswap_ulong(os_inet_addr(address));
+    } else {
+        ip = _byteswap_ulong(os_inet_addr(address));
+    }
+    if (ip == 0xffffffffu || ip == 0) {
+        sv_warn("Can't use master_server %s. Write off, cryptic or an address like 1.2.3.4:27590. The server list stays off", value);
+        return 0;
+    }
+    sr_masterserver.ip = ip;
+    sr_masterserver.port = (int16_t)port;
+    sv_log("Master server: %u.%u.%u.%u:%lu", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xff),
+           (unsigned)((ip >> 8) & 0xff), (unsigned)(ip & 0xff), port);
+    return 1;
+}
+
 /* Sets the server up from the settings, then runs the ticks. */
 void __cdecl sr_dedicatedserverloop(void)
 {
     uint32_t next, now, status_ms, game_seed;
     /* The game resets its own tick counter at each round, so the status line counts the ticks that this loop runs. */
     uint32_t ran = 0, status_ran = 0;
-    int i, hours, catchup;
+    int i, hours, catchup, players = 0, bots = 0;
+    uint32_t second_ms, second_ran = 0, slow_warned = 0;
+    double lost = 0;
+    /* The status line is off by default. The status file has the same numbers. */
+    int status_line = getenv("SV_STATUS_LINE") != NULL;
+    int master_on;
 
-    os_printf(getmasterserverip() ? "connection successful\n" : "connection failed\n");
+    /* The Cryptic Sea master server is gone, so the server list is off unless the settings name one. */
+    master_on = master_setup();
 
     if (sr_option.roundtime < 1)
         sr_option.roundtime = 1;
@@ -174,12 +284,10 @@ void __cdecl sr_dedicatedserverloop(void)
     sr_game.wait_time = 3600;
     sr_game.end_time = 1260;
     sr_option.net_on = 1;
-    sr_option.master_on = 1;
+    sr_option.master_on = master_on;
     disablesocket(0);
     sr_serverinfo.active = 1;
     sr_serverinfo.unused_08 = 1;
-    os_printf("port:%d\n", (unsigned)(uint16_t)sr_bsdsocket.port);
-    os_printf("socketenabled:%d\n", sr_bsdsocket.enabled[0]);
     game_seed = (uint32_t)os_time64(NULL);
     init_genrand(game_seed);
     sv_plugins_seed(game_seed);
@@ -204,30 +312,52 @@ void __cdecl sr_dedicatedserverloop(void)
      * third tick in a row, the schedule restarts from now instead of catching up. */
     next = systemtimer();
     status_ms = next;
-    if (SV_SERVER_VERSION[0])
-        sv_log("SubVulpes server %s.", SV_SERVER_VERSION);
-    sv_log("Server started on port %u.", (unsigned)(uint16_t)sr_bsdsocket.port);
+    second_ms = next;
+    slow_warned = next - SLOW_WARNING_GAP_MS;
+    sv_log("Server started on port %u", (unsigned)(uint16_t)sr_bsdsocket.port);
     if (overrosa_enabled())
         overrosa_server_start((uint16_t)sr_bsdsocket.port);
     for (;;) {
 #ifdef SR_STANDALONE
         if (sv_stop_requested() || sv_plugins_failed() || sv_game_control_stopping()) {
+            sv_log("Server stopping");
+            sv_status_state("stopping");
             overrosa_server_stop();
             return;
         }
 #endif
         os_sleep(1);
         now = systemtimer();
-        /* A status line every minute, so a log shows that this loop runs and how fast. */
+#ifdef SR_STANDALONE
+        /* Once a second: the numbers for the status file, and the check for a slow server. A slow second adds the part of
+         * a second that the server lost. A fast stretch clears the sum. The warning needs a sum of two seconds, and it
+         * comes at most once every 30 seconds. */
+        if (now - second_ms >= STATUS_INTERVAL_MS) {
+            double rate = (ran - second_ran) * 1000.0 / (now - second_ms);
+            count_players(&players, &bots);
+            if (rate < SLOW_RATE)
+                lost += (NOMINAL_RATE - rate) / NOMINAL_RATE;
+            else if (rate >= RECOVER_RATE)
+                lost = 0;
+            if (lost >= SLOW_WARNING_LOST && now - slow_warned >= SLOW_WARNING_GAP_MS) {
+                sv_warn("The server is %d s behind (%.1f ticks/s)", (int)lost, rate);
+                slow_warned = now;
+                lost = 0;
+            }
+            sv_status_update(rate, players, bots, sr_option.maxnumofplayers, (int)(lost * 1000.0),
+                             (unsigned)(uint16_t)sr_bsdsocket.port);
+            second_ms = now;
+            second_ran = ran;
+        }
+#endif
+        /* Every minute: the profile report, and the status line when SV_STATUS_LINE is set. */
         if (now - status_ms >= 60000) {
             uint32_t ms = now - status_ms;
-            int p, players = 0, bots = 0;
-            for (p = 0; p < 256; p++) {
-                if (sr_players[p].active)
-                    sr_players[p].is_bot ? bots++ : players++;
+            if (status_line) {
+                count_players(&players, &bots);
+                sv_log("Server status: %.1f ticks/s, %d player%s, %d bot%s", (ran - status_ran) * 1000.0 / ms, players,
+                       players == 1 ? "" : "s", bots, bots == 1 ? "" : "s");
             }
-            sv_log("Server status: %.1f ticks/s, %d players, %d bots",
-                   (ran - status_ran) * 1000.0 / ms, players, bots);
             sv_profile_report();
             status_ms += ms;
             status_ran = ran;
