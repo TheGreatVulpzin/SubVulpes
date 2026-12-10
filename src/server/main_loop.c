@@ -168,6 +168,91 @@ static void count_players(int *players, int *bots)
     }
 }
 
+#define SERVER_INI "user/server.ini"
+#define MASTER_DEFAULT_PORT 27590
+
+/* The text after "key=" in the server settings file, trimmed. An empty text when the key or the file is missing. */
+static void server_option(const char *want, char *out, size_t size)
+{
+    char text[1024];
+    FILE *file = fopen(SERVER_INI, "rb");
+    char *line, *next;
+    size_t got, want_length = strlen(want);
+
+    out[0] = 0;
+    if (file == NULL)
+        return;
+    got = fread(text, 1, sizeof text - 1, file);
+    fclose(file);
+    text[got] = 0;
+    for (line = text; line != NULL && *line != 0; line = next) {
+        char *value, *end;
+
+        next = strchr(line, '\n');
+        if (next != NULL)
+            *next++ = 0;
+        while (*line == ' ' || *line == '\t')
+            line++;
+        if (_strnicmp(line, want, want_length) != 0)
+            continue;
+        value = line + want_length;
+        while (*value == ' ' || *value == '\t')
+            value++;
+        if (*value != '=')
+            continue;
+        value++;
+        while (*value == ' ' || *value == '\t')
+            value++;
+        end = value + strlen(value);
+        while (end > value && (end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
+            *--end = 0;
+        snprintf(out, size, "%s", value);
+    }
+}
+
+/* master_server in user/server.ini: off (the default), cryptic (ask the Cryptic Sea site), or the address of a server
+ * list as "1.2.3.4" or "1.2.3.4:27590". Returns 1 when the server must send its heartbeat. */
+static int master_setup(void)
+{
+    char value[64], address[64];
+    unsigned long port = MASTER_DEFAULT_PORT;
+    char *colon, *end;
+    uint32_t ip;
+
+    server_option("master_server", value, sizeof value);
+    if (!value[0] || !_stricmp(value, "off") || !strcmp(value, "0"))
+        return 0;
+    if (!_stricmp(value, "cryptic")) {
+        if (!getmasterserverip()) {
+            sv_warn("Can't reach the Cryptic Sea master server. The server list stays off");
+            return 0;
+        }
+        sv_log("Master server: Cryptic Sea");
+        return 1;
+    }
+    snprintf(address, sizeof address, "%s", value);
+    colon = strchr(address, ':');
+    if (colon) {
+        *colon++ = 0;
+        port = strtoul(colon, &end, 10);
+        if (*end || port < 1 || port > 65535)
+            ip = 0xffffffffu;
+        else
+            ip = _byteswap_ulong(os_inet_addr(address));
+    } else {
+        ip = _byteswap_ulong(os_inet_addr(address));
+    }
+    if (ip == 0xffffffffu || ip == 0) {
+        sv_warn("Can't use master_server %s. Write off, cryptic or an address like 1.2.3.4:27590. The server list stays off", value);
+        return 0;
+    }
+    sr_masterserver.ip = ip;
+    sr_masterserver.port = (int16_t)port;
+    sv_log("Master server: %u.%u.%u.%u:%lu", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xff),
+           (unsigned)((ip >> 8) & 0xff), (unsigned)(ip & 0xff), port);
+    return 1;
+}
+
 /* Sets the server up from the settings, then runs the ticks. */
 void __cdecl sr_dedicatedserverloop(void)
 {
@@ -179,9 +264,10 @@ void __cdecl sr_dedicatedserverloop(void)
     double lost = 0;
     /* The status line is off by default. The status file has the same numbers. */
     int status_line = getenv("SV_STATUS_LINE") != NULL;
+    int master_on;
 
-    /* The master server list is gone, so the result is not worth a log line. */
-    (void)getmasterserverip();
+    /* The Cryptic Sea master server is gone, so the server list is off unless the settings name one. */
+    master_on = master_setup();
 
     if (sr_option.roundtime < 1)
         sr_option.roundtime = 1;
@@ -198,7 +284,7 @@ void __cdecl sr_dedicatedserverloop(void)
     sr_game.wait_time = 3600;
     sr_game.end_time = 1260;
     sr_option.net_on = 1;
-    sr_option.master_on = 1;
+    sr_option.master_on = master_on;
     disablesocket(0);
     sr_serverinfo.active = 1;
     sr_serverinfo.unused_08 = 1;
