@@ -53,3 +53,34 @@ sv.command("luaapi", "local", function(actor, args)
   ok, err = pcall(function() return sv.read.line({x=0/0,y=0,z=0}, {x=1,y=1,z=1}, 7, 0) end)
   sv.log("nan: " .. tostring(ok) .. " " .. tostring(err))
 end)
+
+sv.command("luapat", "local", function() sv.log("find: " .. tostring(string.find(("a"):rep(40), ("a*"):rep(20) .. "b"))) end)
+sv.command("luapcall", "local", function() while true do pcall(function() end) end end)
+sv.command("luarep", "local", function() for i = 1, 1000000 do local s = ("x"):rep(4000000) end end)
+sv.command("luaeq", "local", function()
+  local a, b = ("x"):rep(1500000), ("x"):rep(1500000)
+  for i = 1, 10000000 do local _ = (a == b) end
+end)
+sv.command("luaco", "local", function()
+  local co = coroutine.create(function() while true do end end)
+  while true do coroutine.resume(co) end
+end)
+sv.command("luaco2", "local", function() coroutine.wrap(function() while true do end end)() end)
+sv.command("luaxpcall", "local", function() while true do xpcall(function() error("x") end, function(m) return m end) end end)
+sv.command("luaok", "local", function()
+  sv.log("gsub: " .. string.gsub("hello world", "o", "0") .. " find: " .. tostring(string.find("hello world", "wor")) ..
+    " match: " .. tostring(string.match("key=value", "(%w+)=(%w+)")))
+  local ok, err = pcall(error, "caught")
+  sv.log("pcall: " .. tostring(ok) .. " " .. tostring(err))
+end)
+sv.command("luaevents", "local", function()
+  local names = { "tick", "stop", "lost", "spawn", "death", "leave", "chat", "join", "phone_digit", "phone_call", "damage",
+    "config", "round", "vehicle", "shot", "object_gone", "item", "setting", "account_save", "core_command", "admin_login",
+    "admin_success" }
+  local out = {}
+  for _, n in ipairs(names) do
+    local ok, err = pcall(sv.on, n, function(ev) return nil end)
+    out[#out + 1] = n .. "=" .. (ok and "ok" or ("no(" .. tostring(err):gsub("^.-:%d+: ", "") .. ")"))
+  end
+  sv.log(table.concat(out, " "))
+end)

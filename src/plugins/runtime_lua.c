@@ -53,7 +53,13 @@ int sv_lua_check(const char *path, char *problem, size_t size)
 #include "lua.h"
 #include "lualib.h"
 
-#define HOOK_STEP 1000
+#define HOOK_STEP 250
+/* The work that a call may do is a number of instructions. One instruction is about 13 ns. The wall clock limit is the same
+ * budget at 4000 instructions for each millisecond. It catches the slow things that the instruction count cannot see, such as
+ * the comparison of two long strings. */
+#define INSTRUCTIONS_PER_MS 4000
+#define IDLE_BUDGET 0x3fffffff
+#define ALLOCATION_UNIT 128
 #define LOG_LINE_MAX 400
 #define ERROR_WINDOW_MS 60000u
 #define REASON_MAX 95
@@ -69,22 +75,36 @@ typedef struct {
     const char *name;
     uint32_t kind;
     uint64_t bit;
+    long budget;   /* Instructions for one call. A damage decision runs inside the simulation, so it gets a small budget. */
 } EventDef;
 
-/* The events that a script can ask for. The record of each one is in sv_game_events.h. */
+#define DAMAGE_INSTRUCTIONS 5000
+
+/* The events that a script can ask for. The record of each one is in sv_game_events.h and the headers of the API. A numbered
+ * event (account_save and the ones after it) has a kind and a bit that come from its number. */
 static const EventDef events[] = {
-    { "tick", SV_EVENT_TICK, SV_EVENT_TICK },
-    { "stop", SV_EVENT_STOP, SV_EVENT_STOP },
-    { "spawn", SV_EVENT_SPAWN, SV_EVENT_SPAWN },
-    { "death", SV_EVENT_DEATH, SV_EVENT_DEATH },
-    { "leave", SV_EVENT_LEAVE, SV_EVENT_LEAVE },
-    { "chat", SV_EVENT_CHAT, SV_EVENT_CHAT },
-    { "join", SV_EVENT_JOIN, SV_EVENT_JOIN },
-    { "round", SV_EVENT_ROUND, SV_EVENT_ROUND },
-    { "vehicle", SV_EVENT_VEHICLE, SV_EVENT_VEHICLE },
-    { "shot", SV_EVENT_SHOT, SV_EVENT_SHOT },
-    { "object_gone", SV_EVENT_OBJECT_GONE, SV_EVENT_OBJECT_GONE },
-    { "item", SV_EVENT_ITEM, SV_EVENT_ITEM },
+    { "tick", SV_EVENT_TICK, SV_EVENT_TICK, SV_LUA_CALL_INSTRUCTIONS },
+    { "stop", SV_EVENT_STOP, SV_EVENT_STOP, SV_LUA_CALL_INSTRUCTIONS },
+    { "lost", SV_EVENT_LOST, SV_EVENT_LOST, SV_LUA_CALL_INSTRUCTIONS },
+    { "spawn", SV_EVENT_SPAWN, SV_EVENT_SPAWN, SV_LUA_CALL_INSTRUCTIONS },
+    { "death", SV_EVENT_DEATH, SV_EVENT_DEATH, SV_LUA_CALL_INSTRUCTIONS },
+    { "leave", SV_EVENT_LEAVE, SV_EVENT_LEAVE, SV_LUA_CALL_INSTRUCTIONS },
+    { "chat", SV_EVENT_CHAT, SV_EVENT_CHAT, SV_LUA_CALL_INSTRUCTIONS },
+    { "join", SV_EVENT_JOIN, SV_EVENT_JOIN, SV_LUA_CALL_INSTRUCTIONS },
+    { "phone_digit", SV_EVENT_PHONE_DIGIT, SV_EVENT_PHONE_DIGIT, SV_LUA_CALL_INSTRUCTIONS },
+    { "phone_call", SV_EVENT_PHONE_CALL, SV_EVENT_PHONE_CALL, SV_LUA_CALL_INSTRUCTIONS },
+    { "damage", SV_EVENT_DAMAGE, SV_EVENT_DAMAGE, DAMAGE_INSTRUCTIONS },
+    { "config", SV_EVENT_CONFIG, SV_EVENT_CONFIG, SV_LUA_CALL_INSTRUCTIONS },
+    { "round", SV_EVENT_ROUND, SV_EVENT_ROUND, SV_LUA_CALL_INSTRUCTIONS },
+    { "vehicle", SV_EVENT_VEHICLE, SV_EVENT_VEHICLE, SV_LUA_CALL_INSTRUCTIONS },
+    { "shot", SV_EVENT_SHOT, SV_EVENT_SHOT, SV_LUA_CALL_INSTRUCTIONS },
+    { "object_gone", SV_EVENT_OBJECT_GONE, SV_EVENT_OBJECT_GONE, SV_LUA_CALL_INSTRUCTIONS },
+    { "item", SV_EVENT_ITEM, SV_EVENT_ITEM, SV_LUA_CALL_INSTRUCTIONS },
+    { "setting", SV_EVENT_SETTING, SV_EVENT_SETTING, SV_LUA_CALL_INSTRUCTIONS },
+    { "account_save", SV_EVENT_ACCOUNT_SAVE, SV_EVENT_EXT_BIT(0), SV_LUA_CALL_INSTRUCTIONS },
+    { "core_command", SV_EVENT_CORE_COMMAND, SV_EVENT_EXT_BIT(2), SV_LUA_CALL_INSTRUCTIONS },
+    { "admin_login", SV_EVENT_ADMIN_LOGIN, SV_EVENT_EXT_BIT(3), SV_LUA_CALL_INSTRUCTIONS },
+    { "admin_success", SV_EVENT_ADMIN_SUCCESS, SV_EVENT_EXT_BIT(4), SV_LUA_CALL_INSTRUCTIONS },
 };
 #define EVENT_COUNT (sizeof events / sizeof events[0])
 
@@ -93,7 +113,6 @@ typedef struct {
     const SvHost *host;
     SvOwner owner;
     size_t used;
-    long instructions;
     unsigned errors;
     uint64_t error_start;
     int dead;
@@ -118,6 +137,21 @@ static LuaPlugin *plugin_of(SvOwner owner)
 
 /* ------------------------------------------------------------ memory and instruction caps */
 
+/* What is left for the call that runs now. The string library of the Lua that the build fetches spends from it too (the pattern
+ * matcher, see tools/sdk/fetch_runtimes.py). Outside a call it holds a large number, and nothing charges it. A script that
+ * goes past it gets the error "work limit", and a pcall of the script cannot hide it: see guarded. */
+long sv_lua_budget = IDLE_BUDGET;
+static int in_call;
+static long long deadline_ticks;
+static long long ticks_per_ms;
+
+static long long clock_ticks(void)
+{
+    LARGE_INTEGER value;
+    QueryPerformanceCounter(&value);
+    return value.QuadPart;
+}
+
 static void *allocate(void *user, void *pointer, size_t old, size_t size)
 {
     LuaPlugin *plugin = user;
@@ -131,6 +165,15 @@ static void *allocate(void *user, void *pointer, size_t old, size_t size)
     }
     if (size > SV_LUA_MEMORY_LIMIT - (plugin->used - old))
         return NULL;
+    /* A big allocation is work: Lua fills it. A call that has no work left gets no more memory. */
+    if (in_call && size > old) {
+        long cost = (long)((size - old + ALLOCATION_UNIT - 1) / ALLOCATION_UNIT);
+        if (cost > sv_lua_budget) {
+            sv_lua_budget = 0;
+            return NULL;
+        }
+        sv_lua_budget -= cost;
+    }
     next = realloc(pointer, size);
     if (next)
         plugin->used = plugin->used - old + size;
@@ -139,11 +182,12 @@ static void *allocate(void *user, void *pointer, size_t old, size_t size)
 
 static void count_hook(lua_State *state, lua_Debug *debug)
 {
-    LuaPlugin *plugin = *(LuaPlugin **)lua_getextraspace(state);
     (void)debug;
-    plugin->instructions -= HOOK_STEP;
-    if (plugin->instructions <= 0)
-        luaL_error(state, "instruction limit");
+    sv_lua_budget -= HOOK_STEP;
+    if (sv_lua_budget > 0 && clock_ticks() > deadline_ticks)
+        sv_lua_budget = 0;
+    if (sv_lua_budget <= 0)
+        luaL_error(state, "work limit");
 }
 
 /* A text for the log: no control character, and a length limit. */
@@ -161,12 +205,28 @@ static int protected_call(LuaPlugin *plugin, int arguments, int results, long bu
 {
     char text[LOG_LINE_MAX];
     const char *message;
-    int status;
-    plugin->instructions = budget;
+    int status, exhausted;
+    long saved_budget = sv_lua_budget;
+    long long saved_deadline = deadline_ticks;
+    int saved_in_call = in_call;
+    if (!ticks_per_ms) {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        ticks_per_ms = frequency.QuadPart / 1000;
+        if (ticks_per_ms < 1)
+            ticks_per_ms = 1;
+    }
+    sv_lua_budget = budget;
+    deadline_ticks = clock_ticks() + (long long)(budget / INSTRUCTIONS_PER_MS + 1) * ticks_per_ms;
+    in_call = 1;
     status = lua_pcall(plugin->state, arguments, results, 0);
+    exhausted = sv_lua_budget <= 0;
+    sv_lua_budget = saved_budget;
+    deadline_ticks = saved_deadline;
+    in_call = saved_in_call;
     if (status == LUA_OK)
         return 1;
-    message = lua_tostring(plugin->state, -1);
+    message = exhausted ? "work limit" : lua_tostring(plugin->state, -1);
     clean_text(message ? message : "(the error is not a text)", text, sizeof text);
     sv_warn("[%s] %s", sv_plugins_module_id(plugin->owner), text);
     lua_pop(plugin->state, 1);
@@ -539,19 +599,98 @@ static void set_integer(lua_State *state, const char *key, lua_Integer value)
     lua_setfield(state, -2, key);
 }
 
-/* The table that a handler gets. The fields of a game record are the references and the two numbers of the event. */
+static void set_text(lua_State *state, const char *key, const char *text, size_t size)
+{
+    lua_pushlstring(state, text, strnlen(text, size));
+    lua_setfield(state, -2, key);
+}
+
+static void set_boolean(lua_State *state, const char *key, int value)
+{
+    lua_pushboolean(state, value);
+    lua_setfield(state, -2, key);
+}
+
+/* The table that a handler gets. A game record gives its references and its two numbers. The other records give their own fields.
+ * A record that is too short for its kind gives only kind and tick. */
 static void push_event(lua_State *state, const EventDef *def, const SvEvent *event)
 {
     lua_createtable(state, 0, 10);
     lua_pushstring(state, def->name);
     lua_setfield(state, -2, "kind");
     set_integer(state, "tick", event->tick);
-    if (def->kind == SV_EVENT_CHAT && event->size >= sizeof(SvChatEvent)) {
-        const SvChatEvent *chat = (const SvChatEvent *)event;
-        set_integer(state, "player", (lua_Integer)chat->player);
-        lua_pushlstring(state, chat->text, strnlen(chat->text, sizeof chat->text));
-        lua_setfield(state, -2, "text");
-    } else if (event->size >= sizeof(SvGameEvent)) {
+    switch (def->kind) {
+    case SV_EVENT_CHAT:
+        if (event->size >= sizeof(SvChatEvent)) {
+            const SvChatEvent *chat = (const SvChatEvent *)event;
+            set_integer(state, "player", (lua_Integer)chat->player);
+            set_text(state, "text", chat->text, sizeof chat->text);
+        }
+        return;
+    case SV_EVENT_PHONE_DIGIT:
+    case SV_EVENT_PHONE_CALL:
+        if (event->size >= sizeof(SvPhoneEvent)) {
+            const SvPhoneEvent *phone = (const SvPhoneEvent *)event;
+            set_integer(state, "phone", (lua_Integer)phone->phone);
+            set_integer(state, "number", phone->number);
+            set_integer(state, "human", (lua_Integer)phone->human);
+        }
+        return;
+    case SV_EVENT_DAMAGE:
+        if (event->size >= sizeof(SvDamageEvent)) {
+            const SvDamageEvent *damage = (const SvDamageEvent *)event;
+            set_integer(state, "attacker", (lua_Integer)damage->attacker);
+            set_integer(state, "human", (lua_Integer)damage->human);
+            set_integer(state, "object", (lua_Integer)damage->object);
+            set_integer(state, "source", damage->source);
+            set_integer(state, "amount", damage->amount);
+        }
+        return;
+    case SV_EVENT_CONFIG:
+        if (event->size >= sizeof(SvConfigEvent)) {
+            const SvConfigEvent *config = (const SvConfigEvent *)event;
+            set_text(state, "key", config->key, sizeof config->key);
+            set_text(state, "old_value", config->old_value, sizeof config->old_value);
+            set_text(state, "new_value", config->new_value, sizeof config->new_value);
+        }
+        return;
+    case SV_EVENT_SETTING:
+        if (event->size >= sizeof(SvSettingEvent)) {
+            const SvSettingEvent *setting = (const SvSettingEvent *)event;
+            set_text(state, "name", setting->name, sizeof setting->name);
+            set_integer(state, "plugin", setting->owner);
+            set_integer(state, "type", setting->type);
+            set_integer(state, "before", setting->before);
+            set_integer(state, "after", setting->after);
+        }
+        return;
+    case SV_EVENT_ACCOUNT_SAVE:
+        if (event->size >= sizeof(SvAccountSaveEvent)) {
+            const SvAccountSaveEvent *save = (const SvAccountSaveEvent *)event;
+            set_integer(state, "account", (lua_Integer)save->account);
+            set_integer(state, "reason", save->reason);
+        }
+        return;
+    case SV_EVENT_CORE_COMMAND:
+        if (event->size >= sizeof(SvCoreCommandEvent)) {
+            const SvCoreCommandEvent *command = (const SvCoreCommandEvent *)event;
+            set_integer(state, "player", (lua_Integer)command->player);
+            set_text(state, "name", command->name, sizeof command->name);
+            set_text(state, "arguments", command->arguments, sizeof command->arguments);
+            set_text(state, "builtin", command->builtin, sizeof command->builtin);
+        }
+        return;
+    case SV_EVENT_ADMIN_LOGIN:
+    case SV_EVENT_ADMIN_SUCCESS:
+        if (event->size >= sizeof(SvAdminLoginEvent)) {
+            const SvAdminLoginEvent *login = (const SvAdminLoginEvent *)event;
+            set_integer(state, "player", (lua_Integer)login->player);
+        }
+        return;
+    default:
+        break;
+    }
+    if (event->size >= sizeof(SvGameEvent)) {
         const SvGameEvent *game = (const SvGameEvent *)event;
         set_integer(state, "player", (lua_Integer)game->player);
         set_integer(state, "human", (lua_Integer)game->human);
@@ -561,6 +700,8 @@ static void push_event(lua_State *state, const EventDef *def, const SvEvent *eve
         set_integer(state, "object", (lua_Integer)game->object);
         set_integer(state, "value", game->value);
         set_integer(state, "extra", game->extra);
+        if (def->kind == SV_EVENT_LOST)
+            set_integer(state, "lost", game->lost);
     }
 }
 
@@ -582,6 +723,51 @@ static SvResult timer_event(LuaPlugin *plugin, const SvTimerEvent *timer)
     return SV_OK;
 }
 
+/* The answer of a handler, on the top of the stack. The events with a decision read it. false denies. The host passes a record as
+ * const, and the field that each record names as writable is the only one that is written here. */
+static SvResult decide(lua_State *state, const EventDef *def, const SvEvent *event)
+{
+    int top_is_false = lua_isboolean(state, -1) && !lua_toboolean(state, -1);
+    switch (def->kind) {
+    case SV_EVENT_JOIN:
+    case SV_EVENT_PHONE_DIGIT:
+    case SV_EVENT_PHONE_CALL:
+    case SV_EVENT_ADMIN_LOGIN:
+        return top_is_false ? SV_DENIED : SV_OK;
+    case SV_EVENT_CHAT:
+        if (top_is_false)
+            return SV_DENIED;
+        /* A text for the chat replaces the text of the player. */
+        if (lua_type(state, -1) == LUA_TSTRING && event->size >= sizeof(SvChatEvent)) {
+            size_t length;
+            const char *text = lua_tolstring(state, -1, &length);
+            SvChatEvent *chat = (SvChatEvent *)event;
+            if (length >= 1 && length < sizeof chat->replacement) {
+                memcpy(chat->replacement, text, length);
+                chat->replacement[length] = 0;
+            }
+        }
+        return SV_OK;
+    case SV_EVENT_DAMAGE:
+        if (top_is_false)
+            return SV_DENIED;
+        /* A number is the new amount. The host ignores an amount that is out of range. */
+        if (lua_type(state, -1) == LUA_TNUMBER && event->size >= sizeof(SvDamageEvent)) {
+            lua_Integer amount = lua_tointeger(state, -1);
+            if (amount >= 0 && amount <= SV_DAMAGE_MAX)
+                ((SvDamageEvent *)event)->new_amount = (int32_t)amount;
+        }
+        return SV_OK;
+    case SV_EVENT_CORE_COMMAND:
+        /* true allows the command, false denies it, and nothing keeps the default of the game. */
+        if (event->size >= sizeof(SvCoreCommandEvent) && lua_type(state, -1) == LUA_TBOOLEAN)
+            ((SvCoreCommandEvent *)event)->decision = lua_toboolean(state, -1) ? SV_COMMAND_ALLOW : SV_COMMAND_DENY;
+        return SV_OK;
+    default:
+        return SV_OK;
+    }
+}
+
 static SvResult SV_CALL event_function(SvOwner owner, const SvEvent *event)
 {
     LuaPlugin *plugin = plugin_of(owner);
@@ -598,24 +784,9 @@ static SvResult SV_CALL event_function(SvOwner owner, const SvEvent *event)
         return SV_OK;
     lua_rawgeti(plugin->state, LUA_REGISTRYINDEX, plugin->handler_ref[i]);
     push_event(plugin->state, &events[i], event);
-    if (!protected_call(plugin, 1, 1, SV_LUA_CALL_INSTRUCTIONS))
+    if (!protected_call(plugin, 1, 1, events[i].budget))
         return plugin->dead ? SV_FAILED : SV_OK;
-    /* The chat and the join are decisions. false drops them. A text for the chat replaces the text of the player. */
-    if (events[i].kind == SV_EVENT_CHAT || events[i].kind == SV_EVENT_JOIN) {
-        if (lua_isboolean(plugin->state, -1) && !lua_toboolean(plugin->state, -1)) {
-            answer = SV_DENIED;
-        } else if (events[i].kind == SV_EVENT_CHAT && lua_type(plugin->state, -1) == LUA_TSTRING &&
-                   event->size >= sizeof(SvChatEvent)) {
-            size_t length;
-            const char *text = lua_tolstring(plugin->state, -1, &length);
-            /* The host passes the record as const, and it says that this field is the one that a plugin may write. */
-            SvChatEvent *chat = (SvChatEvent *)event;
-            if (length >= 1 && length < sizeof chat->replacement) {
-                memcpy(chat->replacement, text, length);
-                chat->replacement[length] = 0;
-            }
-        }
-    }
+    answer = decide(plugin->state, &events[i], event);
     lua_pop(plugin->state, 1);
     return answer;
 }
@@ -639,6 +810,34 @@ static int safe_collectgarbage(lua_State *state)
 {
     lua_pushinteger(state, lua_gc(state, LUA_GCCOUNT));
     return 1;
+}
+
+/* The functions that catch an error (pcall, xpcall, coroutine.resume) would let a script go on after the work limit: the loop
+ * "while true do pcall(f) end" would never stop. These wrappers raise the error again when the call has no work left. */
+static int guarded_finish(lua_State *state, int status, lua_KContext context)
+{
+    (void)status;
+    (void)context;
+    if (sv_lua_budget <= 0)
+        return luaL_error(state, "work limit");
+    return lua_gettop(state);
+}
+
+static int guarded(lua_State *state)
+{
+    int count = lua_gettop(state);
+    lua_pushvalue(state, lua_upvalueindex(1));
+    lua_insert(state, 1);
+    lua_callk(state, count, LUA_MULTRET, 0, guarded_finish);
+    return guarded_finish(state, LUA_OK, 0);
+}
+
+/* Replaces field "name" of the table on the top of the stack by a guarded version of it. */
+static void guard_field(lua_State *state, const char *name)
+{
+    lua_getfield(state, -1, name);
+    lua_pushcclosure(state, guarded, 1);
+    lua_setfield(state, -2, name);
 }
 
 static void open_library(lua_State *state, const char *name, lua_CFunction opener)
@@ -671,6 +870,11 @@ static void open_safe(lua_State *state)
     lua_setfield(state, -2, "load");
     lua_pushcfunction(state, safe_collectgarbage);
     lua_setfield(state, -2, "collectgarbage");
+    guard_field(state, "pcall");
+    guard_field(state, "xpcall");
+    lua_pop(state, 1);
+    lua_getglobal(state, LUA_COLIBNAME);
+    guard_field(state, "resume");
     lua_pop(state, 1);
     lua_getglobal(state, LUA_STRLIBNAME);
     remove_field(state, -2, "dump");
