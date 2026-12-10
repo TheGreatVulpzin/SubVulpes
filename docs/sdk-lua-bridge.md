@@ -119,7 +119,8 @@ build of the library. The server does not change.
    functions of `lua_libraries` stay until step 3 is released. Done.
 2. `gen_bridge.py` in the SDK, with a test that builds a library from a header and calls it from Lua. Done.
 3. Patchouli and Ayalog in the Workshop get a bridge. Done on the branch `lua-bridge` of the Workshop (not released: it needs an SDK
-   release that has `gen_bridge.py` and `sv_add_lua_bridge`).
+   release that has `gen_bridge.py` and `sv_add_lua_bridge`). The SDK release waits for OverRosa: the owner will release the SDK,
+   the two libraries and the server together.
 4. The server removes `src/plugins/lua_libraries` and the generated library code.
 
 ## Rules of the adapter
