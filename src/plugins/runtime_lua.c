@@ -112,6 +112,11 @@ typedef struct {
     lua_State *state;
     const SvHost *host;
     SvOwner owner;
+    /* The owner that host calls use. It is the owner of the plugin, except in a service call that another plugin made: the host
+     * rule is that a function of a service runs with the owner of its caller. */
+    SvOwner host_owner;
+    SvOwner api_owner;   /* The owner that the API tables in "api" were taken for. */
+    int busy;            /* More than 0 while a call runs in this state. A service call into a busy state is refused. */
     size_t used;
     unsigned errors;
     uint64_t error_start;
@@ -201,6 +206,8 @@ static void clean_text(const char *text, char *out, size_t size)
 
 /* Runs the function on the stack with its arguments. It returns 1 when it worked, with the results on the stack. A failure
  * is logged and counted, and the stack is clean. */
+static unsigned callback_epoch;
+
 static int protected_call(LuaPlugin *plugin, int arguments, int results, long budget)
 {
     char text[LOG_LINE_MAX];
@@ -218,8 +225,12 @@ static int protected_call(LuaPlugin *plugin, int arguments, int results, long bu
     }
     sv_lua_budget = budget;
     deadline_ticks = clock_ticks() + (long long)(budget / INSTRUCTIONS_PER_MS + 1) * ticks_per_ms;
+    if (!saved_in_call && !++callback_epoch)
+        ++callback_epoch;
     in_call = 1;
+    ++plugin->busy;
     status = lua_pcall(plugin->state, arguments, results, 0);
+    --plugin->busy;
     exhausted = sv_lua_budget <= 0;
     sv_lua_budget = saved_budget;
     deadline_ticks = saved_deadline;
@@ -280,6 +291,15 @@ static const char *arg_string(lua_State *L, int index)
     if (length > 4096 || memchr(text, 0, length))
         luaL_error(L, "a text must have at most 4096 bytes and no zero byte");
     return text;
+}
+
+/* A text field of a record. The table that holds the text keeps it alive during the call. A number is not a text here: Lua would
+ * make a new string for it, and nothing would hold that string. */
+static const char *field_text(lua_State *L, int index, const char *field)
+{
+    if (lua_type(L, index) != LUA_TSTRING)
+        luaL_error(L, "the field %s must be a text", field);
+    return arg_string(L, index);
 }
 
 static void arg_text(lua_State *L, int index, char *out, size_t size)
@@ -349,9 +369,16 @@ static int fail(lua_State *L, SvResult result)
 static const void *api_table(lua_State *L, unsigned slot, uint32_t id, uint32_t version, const char *name)
 {
     LuaPlugin *plugin = self(L);
+    /* A table that the host gave for one owner is not for another. A service call changes the owner. */
+    if (plugin->api_owner != plugin->host_owner) {
+        size_t i;
+        for (i = 0; i < SV_LUA_API_MAX; ++i)
+            plugin->api[i] = NULL;
+        plugin->api_owner = plugin->host_owner;
+    }
     if (!plugin->api[slot]) {
         const void *table = NULL;
-        SvResult result = plugin->host->get_api(plugin->owner, id, version, &table);
+        SvResult result = plugin->host->get_api(plugin->host_owner, id, version, &table);
         if (result != SV_OK || !table)
             luaL_error(L, "this plugin has no access to sv.%s (%s)", name, result_name(result));
         plugin->api[slot] = table;
@@ -359,7 +386,22 @@ static const void *api_table(lua_State *L, unsigned slot, uint32_t id, uint32_t 
     return plugin->api[slot];
 }
 
+static void own_only(lua_State *state, const LuaPlugin *plugin);
+
+/* The table of a service that a library or another plugin offers. The function of the generated code holds the table. */
+static const void *library_table(lua_State *L, size_t needed)
+{
+    const uint32_t *table = lua_touserdata(L, lua_upvalueindex(1));
+    lua_Integer epoch = lua_tointeger(L, lua_upvalueindex(2));
+    if (epoch && (unsigned)epoch != callback_epoch)
+        luaL_error(L, "a borrowed service works only in the callback that borrowed it");
+    if (!table || table[0] < needed)
+        luaL_error(L, "this service is older than the function");
+    return table;
+}
+
 #include "runtime_lua_api.inc"
+#include "runtime_lua_services.inc"
 #include "runtime_lua_manual.inc"
 
 static const char *result_name(SvResult result)
@@ -395,7 +437,7 @@ static int sv_log_function(lua_State *state)
     LuaPlugin *plugin = self(state);
     char text[LOG_LINE_MAX];
     clean_text(luaL_checkstring(state, 1), text, sizeof text);
-    plugin->host->log(plugin->owner, text);
+    plugin->host->log(plugin->host_owner, text);
     return 0;
 }
 
@@ -412,7 +454,7 @@ static int sv_random_function(lua_State *state)
 {
     LuaPlugin *plugin = self(state);
     uint32_t value = 0;
-    if (plugin->host->random(plugin->owner, &value) != SV_OK)
+    if (plugin->host->random(plugin->host_owner, &value) != SV_OK)
         return luaL_error(state, "the random state is not ready");
     if (lua_isnoneornil(state, 1)) {
         lua_pushnumber(state, (double)value / 4294967296.0);
@@ -430,7 +472,7 @@ static int sv_status_function(lua_State *state)
     SvStatus status;
     memset(&status, 0, sizeof status);
     status.size = sizeof status;
-    if (plugin->host->status(plugin->owner, &status) != SV_OK)
+    if (plugin->host->status(plugin->host_owner, &status) != SV_OK)
         return luaL_error(state, "the status is not ready");
     lua_createtable(state, 0, 4);
     lua_pushinteger(state, status.tick);
@@ -478,6 +520,14 @@ static const SvCommandFn command_functions[SV_LUA_COMMAND_MAX] = {
     command_8, command_9, command_10, command_11, command_12, command_13, command_14, command_15
 };
 
+/* A command, an event handler and a timer belong to the plugin itself. A service call has the owner of its caller, so these
+ * calls are not allowed there. */
+static void own_only(lua_State *state, const LuaPlugin *plugin)
+{
+    if (plugin->host_owner != plugin->owner)
+        luaL_error(state, "this call is not allowed inside a service call");
+}
+
 static int sv_command_function(lua_State *state)
 {
     LuaPlugin *plugin = self(state);
@@ -496,6 +546,7 @@ static int sv_command_function(lua_State *state)
         return luaL_argerror(state, 2, "the permission must be public, admin or local");
     if (plugin->command_count >= SV_LUA_COMMAND_MAX)
         return luaL_error(state, "a plugin can have %d commands at most", (int)SV_LUA_COMMAND_MAX);
+    own_only(state, plugin);
     result = plugin->host->command(plugin->owner, name, level, command_functions[plugin->command_count]);
     if (result != SV_OK)
         return luaL_error(state, "the host refused the command (code %d)", (int)result);
@@ -517,6 +568,7 @@ static int sv_on_function(lua_State *state)
     const char *name = luaL_checkstring(state, 1);
     size_t i;
     luaL_checktype(state, 2, LUA_TFUNCTION);
+    own_only(state, plugin);
     for (i = 0; i < EVENT_COUNT; ++i)
         if (!strcmp(events[i].name, name))
             break;
@@ -545,6 +597,7 @@ static int timer_function(lua_State *state, int repeat)
     unsigned id;
     SvResult result;
     luaL_checktype(state, 2, LUA_TFUNCTION);
+    own_only(state, plugin);
     luaL_argcheck(state, ticks >= 1 && ticks <= 0x7fffffff, 1, "the delay must be from 1 to 2147483647 ticks");
     for (id = 0; id < SV_TIMER_MAX; ++id)
         if (plugin->timer_ref[id] == LUA_NOREF)
@@ -903,6 +956,7 @@ static void refuse(LuaPlugin *plugin, const char *message)
 
 static void free_plugin(LuaPlugin *plugin)
 {
+    services_release(plugin->owner);
     if (plugin->state)
         lua_close(plugin->state);
     memset(plugin, 0, sizeof *plugin);
@@ -920,6 +974,8 @@ static SvResult SV_CALL enable_function(const SvHost *host, SvOwner owner)
     free_plugin(plugin);
     plugin->host = host;
     plugin->owner = owner;
+    plugin->host_owner = owner;
+    plugin->api_owner = owner;
     state = lua_newstate(allocate, plugin);
     if (!state)
         return SV_LIMIT;

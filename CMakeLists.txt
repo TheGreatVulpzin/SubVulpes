@@ -162,6 +162,14 @@ if(BUILD_TESTING)
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     endforeach()
     target_compile_definitions(sv-plugin-library PRIVATE FIXTURE_LIBRARY)
+    add_library(sv-plugin-ayalog MODULE tests/plugin_ayalog_fixture.c)
+    target_include_directories(sv-plugin-ayalog PRIVATE src/plugins)
+    target_compile_definitions(sv-plugin-ayalog PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-plugin-ayalog PRIVATE /W4 /WX /utf-8)
+    target_link_options(sv-plugin-ayalog PRIVATE /EXPORT:sv_plugin_entry)
+    set_target_properties(sv-plugin-ayalog PROPERTIES PREFIX "" OUTPUT_NAME ayalog-fixture
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_library(sv-plugin-helper SHARED tests/plugin_dependency_helper.c)
     set_target_properties(sv-plugin-helper PROPERTIES PREFIX "" OUTPUT_NAME sv_test_helper_0e9b6
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
@@ -216,6 +224,8 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/tests/sdk/test_runtime_download.py")
     add_test(NAME plugin-lifecycle COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_plugins.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME lua-services COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/test_lua_services.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME plugin-inspect COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/sdk_inspect_test.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME plugin-trust COMMAND "${Python3_EXECUTABLE}"

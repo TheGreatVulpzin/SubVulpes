@@ -98,13 +98,56 @@ Some functions have a form that suits Lua better:
 | `ai.street_list(position, radius [, filter [, capacity]])` | A list of street positions. |
 | `write.voice_play(source, file, flags, range [, listener])` | `file` is a string with the bytes of a WAV file. |
 
-`plugins.provide`, `plugins.find` and `plugins.borrow` are not offered: a script cannot give or use a table of C functions.
+## Services between plugins
+
+The functions are `sv.plugins.provide(name, version, functions)`, `sv.plugins.find(name, version)` and
+`sv.plugins.borrow(name, version)`. They need the capability `plugins`. The host keeps its rules: the name is the ID of the plugin
+or the ID, a dot and a suffix, the version must be equal, a plugin that uses `find` lists the provider in `dependencies`, and the
+provider starts first and stops last. See [plugin libraries](plugin-libraries.md).
+
+```lua
+-- A provider (a library plugin works too). Call provide in the main chunk.
+sv.plugins.provide("my.lib", 1, { add = function(a, b) return a + b end })
+
+-- A user, with dependencies=my.lib in plugin.ini.
+local lib = sv.plugins.find("my.lib", 1)
+local sum = lib.add(1, 2)
+```
+
+`find` and `borrow` give a table of functions, or `nil, "<result name>", code`. A `borrow` handle works only in the callback that
+borrowed it, as the host says for every borrowed service. A `find` handle works while the caller is active.
+
+- **Values.** Arguments and results are copied between the two plugins, so they never share a table. A value is `nil`, a boolean, a
+  number, a string (65536 bytes at most) or a table of these with text or number keys. A table has at most 4 levels and 1024 values.
+  A function, a thread and userdata cannot go to the other plugin. A table with a cycle stops at the level limit.
+- **Owner.** A function of a service runs with the owner of its caller, as for a native service. The host calls that it makes
+  (`sv.log`, the API tables) use the owner and the capabilities of the caller. It cannot register commands, events or timers.
+- **Work.** The function runs in the work budget of the caller. A loop in a service stops the call of the caller with `work limit`.
+- **Errors.** An error in the function is raised again in the caller as a normal Lua error that `pcall` can catch.
+- **Busy provider.** A plugin that runs a call cannot be called again by a service (A calls B, and B calls A). The handle is refused
+  with `state`.
+
+### Native libraries
+
+A Lua plugin can use the service of a native library when this server has a binding for it. The bindings are generated from the
+headers of the libraries, which are copies in `src/plugins/lua_libraries`: Patchouli (`sv.patchouli`) and Ayalog (`sv.ayalog`).
+
+```lua
+local log = sv.plugins.borrow("sv.ayalog", 1)
+if log then
+  log.record({ action = "give", actor = player, target = other, result = 0 })
+end
+```
+
+The functions have the names of the C table. A record is a Lua table with the names of the fields, and a text field must be a string.
+The host owner is the Lua plugin, so the library reads the names with the capabilities of the plugin. A native service that has no
+binding gives `nil, "incompatible"`. `tools/sdk/check_bindings.py` compares each copy with the header in the Workshop.
 
 ## How the bindings are made
 
 `tools/sdk/gen_bindings.py` reads the API headers and writes `src/plugins/runtime_lua_api.inc`. A function that it cannot write goes in
 `tools/sdk/lua_manual.txt` and has code in `src/plugins/runtime_lua_manual.inc`. A function that a script does not get goes in
-`tools/sdk/lua_skip.txt`. `python -I tools/sdk/check_bindings.py` fails when a function of the API is in none of these, when a manual
+`tools/sdk/lua_skip.txt`. The generator also writes one table of functions for each native library (`lua_libraries`). `python -I tools/sdk/check_bindings.py` fails when a function of the API is in none of these, when a manual
 function has no code, or when the generated file is old. Run it after each change of an API header.
 
 ## Package and approval
@@ -116,9 +159,10 @@ record) still binds it: if the script changes after a review, the plugin needs a
 
 ## Not done yet
 
-- A Lua plugin cannot offer a service to other plugins, and it cannot use one (`plugins.provide`, `find` and `borrow`).
+- A native library of a third party has no Lua binding until its header is added to `LIBRARY_HEADERS` in `tools/sdk/gen_bindings.py`.
 - The answers of the event handlers (a denied join, a changed chat text, a new damage amount, a command decision) have no test with
   real players. The test plugin only registers the handlers.
 
 `tests/lua/` holds a test plugin. Copy `tests/lua/lua.test` to `plugins/` of a server folder, list it in `plugins/plugins.ini`, and run
 the commands `luaecho`, `luaboom`, `luastatus`, `luatimer`, `luaspin`, `luamem` and `luaapi` from the console.
+The test `lua-services` (`tests/test_lua_services.py`) runs `svc.lib`, `svc.user` and `lua.aya` with a native fixture that has the table of Ayalog.

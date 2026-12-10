@@ -1,4 +1,1 @@
-# Functions of the API that a Lua plugin does not get. A script cannot offer or use a table of C function pointers.
-plugins.provide
-plugins.find
-plugins.borrow
+# Functions of the API that a Lua plugin does not get.

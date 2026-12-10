@@ -5,6 +5,11 @@ It reads the API headers of src/plugins and writes src/plugins/runtime_lua_api.i
 API table, plus the constants. A function whose shape the generator does not handle goes in tools/sdk/lua_manual.txt, and
 src/plugins/runtime_lua_manual.inc holds its hand written code. tools/sdk/check_bindings.py fails when a function has neither.
 
+The libraries that other plugins offer (src/plugins/lua_libraries) get a binding too. A Lua plugin reaches one with plugins.find
+or plugins.borrow, and the generated functions call the table of the library with the owner of the Lua plugin. The headers there
+are copies of the headers of the libraries. tools/sdk/check_bindings.py compares them with the originals when the Workshop is
+next to this repository.
+
 Usage: python -I tools/sdk/gen_bindings.py [--check] [--report]
 """
 import os
@@ -22,7 +27,11 @@ HEADERS = ["sv_plugin.h", "sv_game.h", "sv_game_read.h", "sv_game_write.h", "sv_
            "sv_game_ai.h", "sv_game_economy.h", "sv_game_shop.h", "sv_game_mission.h", "sv_game_engine.h",
            "sv_game_settings.h", "sv_config.h", "sv_server.h", "sv_plugins_api.h"]
 
+LIBRARY_DIR = os.path.join(PLUGINS, "lua_libraries")
+LIBRARY_HEADERS = ["sv_patchouli.h", "sv_ayalog.h"]
+
 INT_TYPES = {
+    "SvResult": (-2147483648, 2147483647),
     "uint8_t": (0, 255), "uint16_t": (0, 65535), "uint32_t": (0, 4294967295),
     "int32_t": (-2147483648, 2147483647), "int16_t": (-32768, 32767), "int8_t": (-128, 127),
     "uint64_t": None, "SvEntity": None, "int64_t": None,
@@ -42,6 +51,7 @@ class Model:
         self.consts = {}      # name -> number
         self.structs = {}     # name -> {"fields": [(type, name, count|None)], "unsupported": reason|None}
         self.tables = []      # {"struct", "header", "api", "version", "functions": [...]}
+        self.libraries = []   # the same, for the tables that plugins offer: "api" is the name of the service
         self.result_names = []
 
     def value(self, expr):
@@ -73,9 +83,12 @@ def parse_headers():
     for name in HEADERS:
         with open(os.path.join(PLUGINS, name), encoding="utf-8") as handle:
             texts[name] = strip_comments(handle.read())
+    for name in LIBRARY_HEADERS:
+        with open(os.path.join(LIBRARY_DIR, name), encoding="utf-8") as handle:
+            texts[name] = strip_comments(handle.read())
     # Constants: defines first, then enums, in header order. Two passes let a later define feed an earlier use.
     for _ in range(2):
-        for name in HEADERS:
+        for name in HEADERS + LIBRARY_HEADERS:
             text = texts[name]
             for match in re.finditer(r"^[ \t]*#define[ \t]+(SV_\w+)[ \t]+([^\n]+)$", text, re.M):
                 value = model.value(match.group(2))
@@ -105,6 +118,8 @@ def parse_headers():
     model.result_names = [item.strip() for item in match.group(1).split(",") if item.strip()]
     for name in HEADERS[1:]:
         parse_structs(model, name, texts[name])
+    for name in LIBRARY_HEADERS:
+        parse_structs(model, name, texts[name], library=True)
     return model
 
 
@@ -148,7 +163,7 @@ def parse_param(text):
             "name": match.group(4), "array": match.group(5), "raw": text}
 
 
-def parse_structs(model, header, text):
+def parse_structs(model, header, text, library=False):
     api_macros = re.findall(r"#define\s+(SV_API_\w+)\s+\d+", text)
     tables = []
     for kind, body, name in find_typedefs(text):
@@ -164,6 +179,10 @@ def parse_structs(model, header, text):
                 continue
             if "{" in statement:
                 unsupported = "it has a nested union or struct"
+                continue
+            text_field = re.match(r"^(?:const\s+)?char\s*\*\s*(\w+)$", statement)
+            if text_field:
+                fields.append(("char*", text_field.group(1), None))
                 continue
             match = re.match(r"^(?:const\s+)?([A-Za-z_]\w*)\s+(.+)$", statement)
             if not match:
@@ -188,6 +207,17 @@ def parse_structs(model, header, text):
             tables.append({"struct": name, "header": header, "functions": functions})
         else:
             model.structs[name] = {"fields": fields, "unsupported": unsupported, "kind": kind}
+    if library:
+        api = re.search(r'#define\s+(SV_\w+_API)\s+"([\w.]+)"', text)
+        version = re.search(r"#define\s+(SV_\w+_VERSION)\s", text)
+        for table in tables:
+            if not api or not version:
+                raise SystemExit("%s: no service name or no version constant" % header)
+            table["api"] = api.group(2)
+            table["version"] = version.group(1)
+            table["namespace"] = api.group(2).split(".")[-1]
+            model.libraries.append(table)
+        return
     for index, table in enumerate(tables):
         if index >= len(api_macros):
             continue
@@ -226,7 +256,7 @@ def struct_supported(model, name, seen=None):
         return False
     seen = seen | {name}
     for type_name, _, _ in info["fields"]:
-        if scalar_kind(model, type_name) or type_name == "char":
+        if scalar_kind(model, type_name) or type_name in ("char", "char*"):
             continue
         if not struct_supported(model, type_name, seen):
             return False
@@ -319,6 +349,9 @@ class Writer:
         return "lua_pushinteger(L, (lua_Integer)%s);" % value
 
     def element_read(self, type_name, source, target):
+        if type_name == "char*":
+            # The table that holds the text keeps it alive for the whole call, and only a real string is taken.
+            return "%s = field_text(L, %s, \"%s\");" % (target, source, target.split("->")[-1].split("[")[0])
         if type_name == "SvVector":
             return "read_vector(L, %s, &%s);" % (source, target)
         if type_name in self.model.structs:
@@ -326,6 +359,8 @@ class Writer:
         return "%s = %s;" % (target, self.scalar_read(type_name, source))
 
     def element_push(self, type_name, value):
+        if type_name == "char*":
+            return "if (%s) lua_pushstring(L, %s); else lua_pushnil(L);" % (value, value)
         if type_name == "SvVector":
             return "push_vector(L, &%s);" % value
         if type_name in self.model.structs:
@@ -383,13 +418,20 @@ class Writer:
         return "\n".join(out)
 
     # -- function code
-    def function(self, table, function, plan):
+    def function(self, table, function, plan, library=False):
         ns = table["namespace"]
-        cname = "api_%s_%s" % (ns, function["name"])
-        lines = ["static int %s(lua_State *L)" % cname, "{",
-                 "    const %s *api = api_table(L, %d, %s, %s, \"%s\");" % (
-                     table["struct"], self.slot(table), table["api"], table["version"], ns),
-                 "    LuaPlugin *plugin = self(L);", "    SvResult result;"]
+        if library:
+            cname = "lib_%s_%s" % (ns, function["name"])
+            lines = ["static int %s(lua_State *L)" % cname, "{",
+                     "    const %s *api = library_table(L, offsetof(%s, %s) + sizeof api->%s);" % (
+                         table["struct"], table["struct"], function["name"], function["name"]),
+                     "    LuaPlugin *plugin = self(L);", "    SvResult result;"]
+        else:
+            cname = "api_%s_%s" % (ns, function["name"])
+            lines = ["static int %s(lua_State *L)" % cname, "{",
+                     "    const %s *api = api_table(L, %d, %s, %s, \"%s\");" % (
+                         table["struct"], self.slot(table), table["api"], table["version"], ns),
+                     "    LuaPlugin *plugin = self(L);", "    SvResult result;"]
         call, results, lua_index = [], [], 0
         post = []
         for step in plan:
@@ -468,7 +510,10 @@ class Writer:
                     lines.append("    %s.size = sizeof %s;" % (name, name))
                 call.append("&" + name)
                 results.append("push_%s(L, &%s);" % (type_name, name))
-        lines.append("    result = api->%s(%s);" % (function["name"], ", ".join(["plugin->owner"] + call)))
+        if library:
+            lines.append("    if (!api->%s)" % function["name"])
+            lines.append("        return fail(L, SV_INCOMPATIBLE);")
+        lines.append("    result = api->%s(%s);" % (function["name"], ", ".join(["plugin->host_owner"] + call)))
         lines.append("    if (result != SV_OK)")
         lines.append("        return fail(L, result);")
         for item in results:
@@ -552,6 +597,18 @@ def generate():
             bodies.append(code)
             registry[ns].append((function["name"], cname))
             generated.append(key)
+    library_registry = []
+    for table in model.libraries:
+        entries = []
+        for function in table["functions"]:
+            plan, reason = classify(model, table, function)
+            if plan is None:
+                problems.append("%s.%s: %s" % (table["api"], function["name"], reason))
+                continue
+            cname, code = writer.function(table, function, plan, library=True)
+            bodies.append(code)
+            entries.append((function["name"], cname))
+        library_registry.append((table, entries))
     for key in manual:
         if key not in manual_found:
             problems.append("%s: in lua_manual.txt but the API has no such function" % key)
@@ -559,6 +616,9 @@ def generate():
         if key not in skip_found:
             problems.append("%s: in lua_skip.txt but the API has no such function" % key)
     out = ["/* Generated by tools/sdk/gen_bindings.py from the API headers. Do not edit. */", ""]
+    for name in LIBRARY_HEADERS:
+        out.append("#include \"lua_libraries/%s\"" % name)
+    out.append("")
     out.append("#define SV_LUA_API_COUNT %d" % len(model.tables))
     out.append("typedef char lua_api_count_check[SV_LUA_API_COUNT <= SV_LUA_API_MAX ? 1 : -1];")
     for table in model.tables:
@@ -585,6 +645,19 @@ def generate():
             out.append("    { \"%s\", %s }," % (name, cname))
         out.append("    { NULL, NULL },")
         out.append("};")
+    out.append("")
+    for table, entries in library_registry:
+        out.append("static const luaL_Reg lib_%s_functions[] = {" % table["namespace"])
+        for name, cname in entries:
+            out.append("    { \"%s\", %s }," % (name, cname))
+        out.append("    { NULL, NULL },")
+        out.append("};")
+    out.append("")
+    out.append("/* The services of native libraries that a Lua plugin can use. */")
+    out.append("static const struct { const char *name; uint32_t version; const luaL_Reg *functions; } lua_libraries[] = {")
+    for table, entries in library_registry:
+        out.append("    { \"%s\", %s, lib_%s_functions }," % (table["api"], table["version"], table["namespace"]))
+    out.append("};")
     out.append("")
     out.append("static const struct { const char *name; const luaL_Reg *functions; } api_namespaces[] = {")
     for ns in registry:

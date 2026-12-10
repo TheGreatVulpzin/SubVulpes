@@ -28,7 +28,7 @@ static int manual_read_entities(lua_State *L)
     uint32_t kind = (uint32_t)arg_integer(L, 1, 0, UINT32_MAX);
     uint32_t cursor = lua_isnoneornil(L, 2) ? 0 : (uint32_t)arg_integer(L, 2, 0, UINT32_MAX);
     uint32_t count = 0, next = 0;
-    SvResult result = api->entities(self(L)->owner, kind, cursor, items, SV_ENTITY_PAGE_MAX, &count, &next);
+    SvResult result = api->entities(self(L)->host_owner, kind, cursor, items, SV_ENTITY_PAGE_MAX, &count, &next);
     if (result != SV_OK)
         return fail(L, result);
     if (count > SV_ENTITY_PAGE_MAX)
@@ -53,7 +53,7 @@ static int manual_read_within(lua_State *L)
     read_vector(L, 2, &center);
     radius = arg_float(L, 3);
     capacity = optional_capacity(L, 4, SV_ENTITY_PAGE_MAX);
-    result = api->within(self(L)->owner, kind, center, radius, items, distances, capacity, &count);
+    result = api->within(self(L)->host_owner, kind, center, radius, items, distances, capacity, &count);
     if (result != SV_OK && result != SV_LIMIT)
         return fail(L, result);
     if (count > capacity)
@@ -75,7 +75,7 @@ static int manual_read_headline(lua_State *L)
     uint32_t index = (uint32_t)arg_integer(L, 1, 0, UINT32_MAX);
     SvResult result;
     memset(text, 0, sizeof text);
-    result = api->headline(self(L)->owner, index, text, sizeof text);
+    result = api->headline(self(L)->host_owner, index, text, sizeof text);
     if (result != SV_OK)
         return fail(L, result);
     lua_pushlstring(L, text, strnlen(text, sizeof text));
@@ -95,7 +95,7 @@ static int manual_write_voice_play(lua_State *L)
     SvResult result;
     if (length > UINT32_MAX)
         return luaL_error(L, "the file is too long");
-    result = api->voice_play(self(L)->owner, source, file, (uint32_t)length, flags, range, listener);
+    result = api->voice_play(self(L)->host_owner, source, file, (uint32_t)length, flags, range, listener);
     if (result != SV_OK)
         return fail(L, result);
     lua_pushboolean(L, 1);
@@ -110,7 +110,7 @@ static int prop_type(lua_State *L, const SvGameProps *api, uint32_t id, uint32_t
     SvResult result;
     memset(&info, 0, sizeof info);
     info.size = sizeof info;
-    result = api->info(self(L)->owner, id, &info);
+    result = api->info(self(L)->host_owner, id, &info);
     *type = info.type;
     return result;
 }
@@ -138,7 +138,7 @@ static int manual_props_get(lua_State *L)
     if (result != SV_OK)
         return fail(L, result);
     memset(&value, 0, sizeof value);
-    result = api->get(self(L)->owner, id, entity, slot, &value);
+    result = api->get(self(L)->host_owner, id, entity, slot, &value);
     if (result != SV_OK)
         return fail(L, result);
     if (type == SV_PROP_INT)
@@ -162,7 +162,7 @@ static int manual_props_change(lua_State *L, int add)
     if (result != SV_OK)
         return fail(L, result);
     prop_read_value(L, 4, type, &value);
-    result = add ? api->add(self(L)->owner, id, entity, slot, value) : api->set(self(L)->owner, id, entity, slot, value);
+    result = add ? api->add(self(L)->host_owner, id, entity, slot, value) : api->set(self(L)->host_owner, id, entity, slot, value);
     if (result != SV_OK)
         return fail(L, result);
     lua_pushboolean(L, 1);
@@ -201,7 +201,7 @@ static int manual_ai_street_list(lua_State *L)
     memset(out, 0, sizeof out);
     for (i = 0; i < SV_AI_STREET_LIST_MAX; ++i)
         out[i].size = sizeof out[i];
-    result = api->street_list(self(L)->owner, position, radius, lua_isnoneornil(L, 3) ? NULL : &filter, out, capacity,
+    result = api->street_list(self(L)->host_owner, position, radius, lua_isnoneornil(L, 3) ? NULL : &filter, out, capacity,
         &count);
     if (result != SV_OK)
         return fail(L, result);
@@ -242,7 +242,7 @@ static int manual_engine_describe(lua_State *L)
     SvResult result;
     memset(&info, 0, sizeof info);
     info.size = sizeof info;
-    result = api->describe(self(L)->owner, index, object_type, &info);
+    result = api->describe(self(L)->host_owner, index, object_type, &info);
     if (result != SV_OK)
         return fail(L, result);
     lua_createtable(L, 0, 7);
@@ -271,7 +271,7 @@ static int manual_engine_get(lua_State *L)
     SvResult result;
     memset(&value, 0, sizeof value);
     value.size = sizeof value;
-    result = api->get(self(L)->owner, name, object_type, &value);
+    result = api->get(self(L)->host_owner, name, object_type, &value);
     if (result != SV_OK)
         return fail(L, result);
     push_engine_value(L, &value);
@@ -288,7 +288,7 @@ static int manual_engine_set(lua_State *L)
     /* The type of the parameter comes from the game. */
     memset(&value, 0, sizeof value);
     value.size = sizeof value;
-    result = api->get(self(L)->owner, name, object_type, &value);
+    result = api->get(self(L)->host_owner, name, object_type, &value);
     if (result != SV_OK)
         return fail(L, result);
     if (value.type == SV_ENGINE_FLOAT) {
@@ -298,7 +298,7 @@ static int manual_engine_set(lua_State *L)
     } else {
         value.value.integer = (int32_t)arg_integer(L, 2, INT32_MIN, INT32_MAX);
     }
-    result = api->set(self(L)->owner, name, object_type, &value);
+    result = api->set(self(L)->host_owner, name, object_type, &value);
     if (result != SV_OK)
         return fail(L, result);
     lua_pushboolean(L, 1);
@@ -314,7 +314,7 @@ static int manual_config_get_text(lua_State *L)
     char text[SV_CONFIG_TEXT_MAX + 1];
     SvResult result;
     memset(text, 0, sizeof text);
-    result = api->get_text(self(L)->owner, key, text, sizeof text);
+    result = api->get_text(self(L)->host_owner, key, text, sizeof text);
     if (result != SV_OK)
         return fail(L, result);
     lua_pushlstring(L, text, strnlen(text, sizeof text));
@@ -330,7 +330,7 @@ static int manual_console_execute(lua_State *L)
     uint32_t length = 0;
     SvResult result;
     memset(reply, 0, sizeof reply);
-    result = api->execute(self(L)->owner, line, reply, sizeof reply, &length);
+    result = api->execute(self(L)->host_owner, line, reply, sizeof reply, &length);
     if (result != SV_OK && result != SV_LIMIT)
         return fail(L, result);
     if (length >= sizeof reply)
@@ -370,7 +370,7 @@ static int manual_storage_get(lua_State *L)
     storage_key(L, &key, 1, 2, 3);
     memset(&value, 0, sizeof value);
     value.size = sizeof value;
-    result = api->get(self(L)->owner, &key, &value);
+    result = api->get(self(L)->host_owner, &key, &value);
     if (result != SV_OK)
         return fail(L, result);
     if (value.length > SV_STORAGE_VALUE_MAX)
@@ -395,7 +395,7 @@ static int manual_storage_put(lua_State *L)
     value.size = sizeof value;
     value.length = (uint32_t)length;
     memcpy(value.bytes, bytes, length);
-    result = api->put(self(L)->owner, &key, &value);
+    result = api->put(self(L)->host_owner, &key, &value);
     if (result != SV_OK)
         return fail(L, result);
     lua_pushboolean(L, 1);
@@ -409,9 +409,67 @@ static int manual_storage_erase(lua_State *L)
     SvStorageKey key;
     SvResult result;
     storage_key(L, &key, 1, 2, 3);
-    result = api->erase(self(L)->owner, &key);
+    result = api->erase(self(L)->host_owner, &key);
     if (result != SV_OK)
         return fail(L, result);
     lua_pushboolean(L, 1);
     return 1;
+}
+
+/* plugins.provide(name, version, functions): offers a table of functions to the plugins that depend on this one. */
+static int manual_plugins_provide(lua_State *L)
+{
+    const SvPlugins *api = LUA_API_plugins(L);
+    LuaPlugin *plugin = self(L);
+    const char *name = arg_string(L, 1);
+    uint32_t version = (uint32_t)arg_integer(L, 2, 1, 4294967295LL);
+    LuaService *service = NULL;
+    SvResult result;
+    int count = 0, ref;
+    size_t i;
+    luaL_checktype(L, 3, LUA_TTABLE);
+    own_only(L, plugin);
+    lua_pushnil(L);
+    while (lua_next(L, 3)) {
+        size_t length;
+        if (lua_type(L, -2) != LUA_TSTRING || lua_type(L, -1) != LUA_TFUNCTION)
+            luaL_error(L, "a service is a table with text names and functions");
+        lua_tolstring(L, -2, &length);
+        if (length >= SERVICE_NAME_MAX || ++count > SERVICE_FUNCTIONS_MAX)
+            luaL_error(L, "a service has at most %d functions, and a name has at most %d bytes", SERVICE_FUNCTIONS_MAX,
+                       SERVICE_NAME_MAX - 1);
+        lua_pop(L, 1);
+    }
+    for (i = 0; i < SV_PLUGINS_API_MAX && !service; ++i)
+        if (!services[i].used && !services[i].size)
+            service = &services[i];
+    if (!service)
+        return fail(L, SV_LIMIT);
+    lua_pushvalue(L, 3);
+    ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    service->size = sizeof *service;
+    service->version = version;
+    service->owner = plugin->owner;
+    service->ref = ref;
+    result = api->provide(plugin->owner, name, version, service);
+    if (result != SV_OK) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        memset(service, 0, sizeof *service);
+        return fail(L, result);
+    }
+    service->used = 1;
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+/* plugins.find(name, version): the service of a plugin that this plugin depends on. It stays valid while this plugin is active. */
+static int manual_plugins_find(lua_State *L)
+{
+    return lookup_service(L, 0);
+}
+
+/* plugins.borrow(name, version): an optional service, with no dependency. It is valid only in the same callback. */
+static int manual_plugins_borrow(lua_State *L)
+{
+    return lookup_service(L, 1);
 }

@@ -4,7 +4,8 @@
 It fails when:
   - a function of an API table is not generated, not in tools/sdk/lua_manual.txt and not in tools/sdk/lua_skip.txt;
   - a function of lua_manual.txt has no code in src/plugins/runtime_lua_manual.inc;
-  - src/plugins/runtime_lua_api.inc is older than the headers (run gen_bindings.py).
+  - src/plugins/runtime_lua_api.inc is older than the headers (run gen_bindings.py);
+  - a header in src/plugins/lua_libraries differs from the header of the library in the Workshop.
 
 Usage: python -I tools/sdk/check_bindings.py
 """
@@ -34,6 +35,18 @@ def main():
             head = name[len("manual_"):].split("_", 1)[0]
             if head in namespace_names and not name.startswith("manual_props_change"):
                 failures.append("%s: code without an entry in lua_manual.txt" % name)
+    # The headers of the libraries are copies. The originals are in the Workshop, when it is next to this repository.
+    for name in gen_bindings.LIBRARY_HEADERS:
+        original = os.path.join(gen_bindings.ROOT, "..", "SubVulpes-Workshop", "official", "plugins",
+                                "sv." + name[len("sv_"):-len(".h")], name)
+        if not os.path.exists(original):
+            continue
+        with open(original, encoding="utf-8", newline="") as handle:
+            theirs = handle.read().replace("\r\n", "\n")
+        with open(os.path.join(gen_bindings.LIBRARY_DIR, name), encoding="utf-8", newline="") as handle:
+            ours = handle.read().replace("\r\n", "\n")
+        if theirs != ours:
+            failures.append("lua_libraries/%s differs from the header in the Workshop: copy it again" % name)
     current = ""
     if os.path.exists(gen_bindings.OUTPUT):
         with open(gen_bindings.OUTPUT, encoding="utf-8", newline="") as handle:

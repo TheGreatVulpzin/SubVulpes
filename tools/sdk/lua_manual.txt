@@ -17,3 +17,6 @@ console.execute                # text out
 storage.get                    # values are Lua strings, scopes have names
 storage.put
 storage.erase
+plugins.provide
+plugins.find
+plugins.borrow

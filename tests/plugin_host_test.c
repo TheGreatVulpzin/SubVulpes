@@ -144,6 +144,20 @@ int main(int argc, char **argv)
         CHECK(sv_plugins_disable("test.consumer") == SV_OK);
         CHECK(!sv_plugins_command(0, "consumer"));
         CHECK(sv_plugins_disable("test.library") == SV_OK);
+    } else if (!strcmp(argv[1], "lua-services")) {
+        /* Lua plugins that offer and use services, and a Lua plugin that calls a native library. The script reads the log. */
+        CHECK(ok);
+        CHECK(sv_plugins_command(0, "svcuse"));
+        CHECK(sv_plugins_command(0, "svcmore"));
+        CHECK(sv_plugins_command(0, "svcwrong"));
+        CHECK(sv_plugins_command(0, "svcborrow"));
+        CHECK(sv_plugins_command(0, "svckept"));
+        CHECK(sv_plugins_command(0, "svcspin"));
+        CHECK(sv_plugins_command(0, "svcuse"));
+        CHECK(sv_plugins_command(0, "luaaya"));
+        CHECK(sv_plugins_disable("svc.lib") == SV_DEPENDENCY);
+        CHECK(sv_plugins_disable("svc.user") == SV_OK);
+        CHECK(sv_plugins_disable("svc.lib") == SV_OK);
     } else if (!strcmp(argv[1], "library-stop")) {
         /* The server stops with both active. The consumer stops first. */
         CHECK(ok && sv_plugins_command(0, "consumer"));
