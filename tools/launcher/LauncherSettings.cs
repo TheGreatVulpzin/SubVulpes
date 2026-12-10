@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using SubVulpes.Ui;
 
@@ -31,6 +32,13 @@ namespace SubVulpes
         TextField folderBox;
         FlatButton browseButton, checkUpdate;
         Switch previewsBox, debugModeBox, autoOfficialBox, voiceBox;
+
+        // Master server and log, on the Server Settings page
+        TextField masterBox;
+        Switch statusLineBox;
+        string ServerIniFile { get { return Path.Combine(folder, "user", "server.ini"); } }
+        // off, cryptic, or an address as 1.2.3.4 or 1.2.3.4:27590.
+        static readonly Regex MasterValue = new Regex(@"^(off|cryptic|\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?)$", RegexOptions.IgnoreCase);
 
         // OverRosa settings, on the Server Settings page
         Switch overRosaBox, publicPlayersBox, allowVanillaBox;
@@ -298,6 +306,14 @@ namespace SubVulpes
                 AddRow(t, "Max Players", null, playersBox, "Restart required");
                 AddRow(t, "Round Time", "Minutes in Round mode.", roundBox, null);
                 AddRow(t, "Voice Chat", null, voiceBox, "Restart required");
+                Section(t, "Server List and Log");
+                masterBox = new TextField(240, false);
+                masterBox.Box.MaxLength = 40;
+                masterBox.TextChanged += delegate { if (!loading) SetDirty(true); };
+                AddRow(t, "Master Server", "off, cryptic or an address like 1.2.3.4:27590. Applies at the next start.", masterBox, null);
+                statusLineBox = new Switch { AccessibleName = "Status Line in the Log" };
+                statusLineBox.Changed += delegate { if (!loading) SetDirty(true); };
+                AddRow(t, "Status Line in the Log", "A line with the tick rate and the players each minute. Applies at the next start.", statusLineBox, null);
                 Section(t, "OverRosa");
                 overRosaBox = new Switch { AccessibleName = "OverRosa Compatibility" };
                 overRosaBox.Changed += delegate { OverRosaChanged(); };
@@ -538,6 +554,21 @@ namespace SubVulpes
             overRosaExtra.PerformLayout();
         }
 
+        // An empty or wrong text means off. The server also warns about a wrong value, so a hand edit stays safe.
+        void SaveMasterServer()
+        {
+            string text = masterBox.Text.Trim();
+            if (text.Length == 0 || !MasterValue.IsMatch(text)) {
+                if (text.Length > 0) message.Text = "Master Server must be off, cryptic or an address like 1.2.3.4:27590. It is saved as off.";
+                text = "off";
+                masterBox.Text = text;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(ServerIniFile));
+            var file = new KeyFile(ServerIniFile);
+            file.Set("master_server", text.ToLowerInvariant());
+            file.Save();
+        }
+
         // Save writes both files. The option needs a restart; host.ini applies while the server runs.
         void SaveOverRosaFiles()
         {
@@ -715,6 +746,8 @@ namespace SubVulpes
             portBox.Value = Clamp(config.Get("port", "27584"), 27584, portBox);
             bytesBox.Value = Clamp(config.Get("servermaxbytespersecond", "100000"), 100000, bytesBox);
             voiceBox.On = config.Get("voicechat", "1") == "1";
+            masterBox.Text = new KeyFile(ServerIniFile).Get("master_server", "off");
+            statusLineBox.On = settings.Get("status_line", "0") == "1";
             overRosaMode = ReadOverRosaOption("overrosa_compat");
             overRosaBox.On = overRosaMode;
             publicPlayersBox.On = ReadOverRosaOption("show_players");
@@ -747,7 +780,10 @@ namespace SubVulpes
             config.Set("voicechat", voiceBox.On ? "1" : "0");
             config.Save();
             File.WriteAllText(Path.Combine(folder, "readme.txt"), welcomeBox.Text, Encoding.Default);
+            settings.Set("status_line", statusLineBox.On ? "1" : "0");
+            settings.Save();
             try {
+                SaveMasterServer();
                 SaveOverRosaFiles();
                 ApplyMapChoice();
                 overRosaMode = overRosaBox.On;

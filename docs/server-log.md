@@ -91,3 +91,4 @@ The launcher knows the group from the form of the line. A chat line always start
 The choice is saved in `log_hidden` of the launcher settings.
 
 The line `Server status: ...` of each minute is off by default. Set `SV_STATUS_LINE=1` (or `status_line=1` in the launcher settings) to turn it on.
+The launcher has this switch in Settings, Server List and Log, as "Status Line in the Log". The same section has "Master Server" (see `docs/master-server.md`).

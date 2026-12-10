@@ -11,3 +11,5 @@ The setting is `master_server` in `user/server.ini`:
 | `1.2.3.4` or `1.2.3.4:27590` | Sends the packet to this address. The port is 27590 when you write none. |
 
 Any other text gives a warning and the list stays off. The log shows the choice at start (`Master server: ...`).
+
+The launcher writes this setting: Settings, Server List and Log, "Master Server". A wrong text is saved as `off`.
