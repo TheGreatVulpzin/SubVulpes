@@ -33,6 +33,8 @@ typedef struct {
     SvModuleState state;
     char reason[128];
     HMODULE library;
+    /* What the adapter of a script runtime keeps for the module (runtime.h). A native module has none. */
+    void *runtime_data;
     uint32_t validated;
     HANDLE lock;
     SvPlugin plugin;

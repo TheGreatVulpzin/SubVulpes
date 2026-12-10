@@ -40,9 +40,12 @@ def checked_archive(url, archive, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--only", choices=("lua", "wasm3", "wamr"), help="fetch one runtime")
     args = parser.parse_args()
     ROOT.mkdir(parents=True, exist_ok=True)
     for name, folder, url, digest, origin in PINS:
+        if args.only and not name.startswith(args.only + "-"):
+            continue
         archive = checked_archive(url, ROOT / name, digest)
         print(name + " SHA-256 " + digest + " (" + origin + ")")
         if args.check_only:

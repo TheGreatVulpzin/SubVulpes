@@ -1,5 +1,6 @@
 /* Check metadata and content approval before loading executable code. */
 #include "plugin_internal.h"
+#include "runtime.h"
 #include "server_version.h"
 #include <bcrypt.h>
 #include <ctype.h>
@@ -342,15 +343,26 @@ int sv_plugin_validate_folder(const char *folder)
     const char *library;
     if (!metadata_folder(folder, NULL, &module, 1))
         return 1;
-    if (module.runtime != SV_RUNTIME_NATIVE) {
+    if (module.runtime == SV_RUNTIME_LUA) {
+        char problem[160];
+        if (!sv_lua_available()) {
+            manifest_problem(&report, "runtime", "This server has no Lua runtime.");
+            return 1;
+        }
+        if (!sv_lua_check(module.path, problem, sizeof problem)) {
+            manifest_problem(&report, "library", problem);
+            return 1;
+        }
+    } else if (module.runtime != SV_RUNTIME_NATIVE) {
         manifest_problem(&report, "runtime", "This runtime adapter is not available in this server.");
         return 1;
+    } else {
+        if (!open_binary(&module)) {
+            manifest_problem(&report, "library", "Cannot read a plain x86 DLL of at most 64 MiB.");
+            return 1;
+        }
+        sv_plugin_unload(&module);
     }
-    if (!open_binary(&module)) {
-        manifest_problem(&report, "library", "Cannot read a plain x86 DLL of at most 64 MiB.");
-        return 1;
-    }
-    sv_plugin_unload(&module);
     library = strrchr(module.path, '\\');
     if (!library)
         library = strrchr(module.path, '/');
@@ -808,6 +820,8 @@ SvResult sv_plugin_load(SvModule *module)
     SvResult result;
     if (!module->metadata_valid)
         return SV_INCOMPATIBLE;
+    if (module->runtime == SV_RUNTIME_LUA)
+        return sv_lua_load(module);
     if (module->runtime != SV_RUNTIME_NATIVE) {
         strcpy(module->reason, "This runtime adapter is not available in this server.");
         return SV_INCOMPATIBLE;
@@ -855,6 +869,7 @@ SvResult sv_plugin_load(SvModule *module)
 
 void sv_plugin_unload(SvModule *module)
 {
+    sv_lua_unload(module);
     if (module->library)
         FreeLibrary(module->library);
     if (module->lock && module->lock != INVALID_HANDLE_VALUE)

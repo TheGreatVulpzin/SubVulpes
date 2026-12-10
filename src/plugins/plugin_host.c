@@ -283,6 +283,18 @@ static SvResult SV_CALL host_get_api(SvOwner owner, uint32_t capability, uint32_
     return sv_game_api(capability, version, api);
 }
 
+void *sv_plugins_runtime_data(SvOwner owner)
+{
+    SvModule *module = owner_module(owner);
+    return module ? module->runtime_data : NULL;
+}
+
+const char *sv_plugins_module_id(SvOwner owner)
+{
+    SvModule *module = owner_module(owner);
+    return module ? module->id : "";
+}
+
 static SvResult SV_CALL host_log(SvOwner owner, const char *text)
 {
     SvModule *module = owner_module(owner);

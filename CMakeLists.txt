@@ -10,6 +10,15 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 file(GLOB SV_GAME_SOURCES CONFIGURE_DEPENDS src/common/*.c src/net/*.c src/game/*.c src/server/*.c src/plugins/*.c)
 list(APPEND SV_GAME_SOURCES src/platform/os_calls.c)
+# Lua 5.4 runs the script plugins. tools/sdk/fetch_runtimes.py --only lua fetches it into build/runtimes, with a pinned hash. Without it the
+# server builds, and a Lua plugin cannot start.
+set(SV_LUA_DIR "${CMAKE_SOURCE_DIR}/build/runtimes/lua-5.4.9/src")
+set(SV_LUA_SOURCES)
+if(EXISTS "${SV_LUA_DIR}/lua.h")
+    file(GLOB SV_LUA_SOURCES CONFIGURE_DEPENDS "${SV_LUA_DIR}/*.c")
+    list(REMOVE_ITEM SV_LUA_SOURCES "${SV_LUA_DIR}/lua.c" "${SV_LUA_DIR}/luac.c")
+    list(APPEND SV_GAME_SOURCES ${SV_LUA_SOURCES})
+endif()
 # Speex gives the voice encoder of voice_play. tools/voice/fetch_speex.ps1 fetches it into third_party/speex. Without it the server builds
 # and voice_play answers SV_INCOMPATIBLE.
 set(SV_SPEEX_DIR "${CMAKE_SOURCE_DIR}/third_party/speex")
@@ -37,6 +46,16 @@ target_compile_options(subvulpes-server PRIVATE /W4 /WX /utf-8)
 set_source_files_properties(${SV_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "/arch:IA32;/Z7")
 set_source_files_properties(src/game/ai_car.c
     PROPERTIES COMPILE_OPTIONS "/arch:IA32;/W0;/WX-;/we4013;/Z7")
+if(SV_LUA_SOURCES)
+    # The Lua files are not our code: no warning stops the build.
+    set_source_files_properties(${SV_LUA_SOURCES} PROPERTIES
+        COMPILE_DEFINITIONS "_CRT_SECURE_NO_WARNINGS"
+        INCLUDE_DIRECTORIES "${SV_LUA_DIR}"
+        COMPILE_OPTIONS "/arch:IA32;/W0;/WX-;/Z7")
+    set_source_files_properties(src/plugins/runtime_lua.c PROPERTIES
+        COMPILE_DEFINITIONS "SV_HAVE_LUA"
+        INCLUDE_DIRECTORIES "${SV_LUA_DIR}")
+endif()
 if(SV_SPEEX_SOURCES)
     # The Speex files are not our code: no warning stops the build.
     set_source_files_properties(${SV_SPEEX_SOURCES} PROPERTIES
@@ -165,13 +184,13 @@ if(BUILD_TESTING)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-plugin-test tests/plugin_host_test.c src/plugins/plugin_host.c
         src/plugins/plugin_files.c src/plugins/plugin_control.c src/plugins/plugin_events.c src/plugins/plugin_config.c
-        src/plugins/plugin_manifest.c src/plugins/svmod.c)
+        src/plugins/plugin_manifest.c src/plugins/svmod.c src/plugins/runtime_lua.c)
     target_include_directories(sv-plugin-test PRIVATE src/plugins)
     target_compile_definitions(sv-plugin-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(sv-plugin-test PRIVATE /W4 /WX /utf-8)
     set_target_properties(sv-plugin-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-capability-test tests/sdk_caps_test.c src/plugins/plugin_manifest.c
-        src/plugins/plugin_config.c src/plugins/plugin_files.c)
+        src/plugins/plugin_config.c src/plugins/plugin_files.c src/plugins/runtime_lua.c)
     target_include_directories(sv-capability-test PRIVATE src/plugins)
     target_compile_definitions(sv-capability-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(sv-capability-test PRIVATE /W4 /WX /utf-8)
