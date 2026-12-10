@@ -103,6 +103,12 @@ if (result == SV_OK)
     result = sv_ayalog_lua_provide(plugins, owner, &table);   /* offers sv.ayalog.lua */
 ```
 
+A plugin that builds with `tools/sv_plugin.cmake` needs one line, and the build runs the generator (it needs Python 3):
+
+```cmake
+sv_add_lua_bridge(HEADER "${CMAKE_CURRENT_SOURCE_DIR}/sv_ayalog.h" TARGETS sv-ayalog)
+```
+
 The table must stay valid while the plugin is active. The author adds the generated `.c` file to the build of the library and keeps
 the header of the SDK (`sv_lua_bridge.h`) in the include path. A new function in the table needs a new run of the generator, in the
 build of the library. The server does not change.
@@ -112,7 +118,8 @@ build of the library. The server does not change.
 1. The server: `SvLuaBridge` and `SvLuaValues` in a header of the SDK, the adapter that finds `ID.lua` and calls it. The existing
    functions of `lua_libraries` stay until step 3 is released. Done.
 2. `gen_bridge.py` in the SDK, with a test that builds a library from a header and calls it from Lua. Done.
-3. Patchouli and Ayalog in the Workshop get a bridge.
+3. Patchouli and Ayalog in the Workshop get a bridge. Done on the branch `lua-bridge` of the Workshop (not released: it needs an SDK
+   release that has `gen_bridge.py` and `sv_add_lua_bridge`).
 4. The server removes `src/plugins/lua_libraries` and the generated library code.
 
 ## Rules of the adapter
