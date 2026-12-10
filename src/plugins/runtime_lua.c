@@ -2,11 +2,25 @@
  * access to the files, the clock, the network or the process. The script reaches the server only through the table "sv". */
 #include "runtime.h"
 
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "sv_config.h"
+#include "sv_game_ai.h"
+#include "sv_game_economy.h"
+#include "sv_game_engine.h"
+#include "sv_game_mission.h"
+#include "sv_game_props.h"
+#include "sv_game_read.h"
+#include "sv_game_settings.h"
+#include "sv_game_shop.h"
+#include "sv_game_storage.h"
+#include "sv_game_write.h"
 #include "sv_plugins_api.h"
+#include "sv_server.h"
 
 #ifndef SV_HAVE_LUA
 
@@ -43,6 +57,8 @@ int sv_lua_check(const char *path, char *problem, size_t size)
 #define LOG_LINE_MAX 400
 #define ERROR_WINDOW_MS 60000u
 #define REASON_MAX 95
+#define SV_LUA_API_MAX 32
+#define LIST_MAX 4096
 
 typedef struct {
     char *text;
@@ -87,6 +103,8 @@ typedef struct {
     int timer_ref[SV_TIMER_MAX];
     unsigned char timer_every[SV_TIMER_MAX];
     uint64_t mask;
+    /* The API tables that the script asked for. The host gives a table only to a plugin with the capability. */
+    const void *api[SV_LUA_API_MAX];
 } LuaPlugin;
 
 static LuaPlugin plugins[SV_PLUGIN_MAX];
@@ -171,6 +189,145 @@ static int protected_call(LuaPlugin *plugin, int arguments, int results, long bu
 static LuaPlugin *self(lua_State *state)
 {
     return *(LuaPlugin **)lua_getextraspace(state);
+}
+
+/* ------------------------------------------------------------ the API tables */
+
+/* The helpers of the generated code (runtime_lua_api.inc) and of the hand written code (runtime_lua_manual.inc). A value that
+ * is not valid is a Lua error: the script has a bug, and the call goes no further. */
+
+static lua_Integer arg_integer(lua_State *L, int index, lua_Integer low, lua_Integer high)
+{
+    lua_Integer value = luaL_checkinteger(L, index);
+    if (value < low || value > high)
+        luaL_error(L, "the number %I is out of range", value);
+    return value;
+}
+
+static float arg_float(lua_State *L, int index)
+{
+    lua_Number value = luaL_checknumber(L, index);
+    if (!isfinite(value) || value > 3.0e38 || value < -3.0e38)
+        luaL_error(L, "a number must be finite and fit in a float");
+    return (float)value;
+}
+
+/* A text without a zero byte. The host reads it as a C string. */
+static const char *arg_string(lua_State *L, int index)
+{
+    size_t length;
+    const char *text = luaL_checklstring(L, index, &length);
+    if (length > 4096 || memchr(text, 0, length))
+        luaL_error(L, "a text must have at most 4096 bytes and no zero byte");
+    return text;
+}
+
+static void arg_text(lua_State *L, int index, char *out, size_t size)
+{
+    size_t length;
+    const char *text = luaL_checklstring(L, index, &length);
+    if (length >= size || memchr(text, 0, length))
+        luaL_error(L, "a text must have at most %d bytes and no zero byte", (int)(size - 1));
+    memset(out, 0, size);
+    memcpy(out, text, length);
+}
+
+static void read_vector(lua_State *L, int index, SvVector *vector)
+{
+    index = lua_absindex(L, index);
+    luaL_checktype(L, index, LUA_TTABLE);
+    lua_getfield(L, index, "x");
+    vector->x = arg_float(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, index, "y");
+    vector->y = arg_float(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, index, "z");
+    vector->z = arg_float(L, -1);
+    lua_pop(L, 1);
+}
+
+static void push_vector(lua_State *L, const SvVector *vector)
+{
+    lua_createtable(L, 0, 3);
+    lua_pushnumber(L, (lua_Number)vector->x);
+    lua_setfield(L, -2, "x");
+    lua_pushnumber(L, (lua_Number)vector->y);
+    lua_setfield(L, -2, "y");
+    lua_pushnumber(L, (lua_Number)vector->z);
+    lua_setfield(L, -2, "z");
+}
+
+/* A list of exactly "count" values. */
+static void read_array(lua_State *L, int index, lua_Integer count, const char *name)
+{
+    luaL_checktype(L, index, LUA_TTABLE);
+    if ((lua_Integer)lua_rawlen(L, index) != count)
+        luaL_error(L, "%s needs %d values", name, (int)count);
+}
+
+static uint32_t list_length(lua_State *L, int index)
+{
+    lua_Unsigned length;
+    luaL_checktype(L, index, LUA_TTABLE);
+    length = lua_rawlen(L, index);
+    if (length > LIST_MAX)
+        luaL_error(L, "a list has at most %d values", (int)LIST_MAX);
+    return (uint32_t)length;
+}
+
+static const char *result_name(SvResult result);
+
+static int fail(lua_State *L, SvResult result)
+{
+    lua_pushnil(L);
+    lua_pushstring(L, result_name(result));
+    lua_pushinteger(L, result);
+    return 3;
+}
+
+static const void *api_table(lua_State *L, unsigned slot, uint32_t id, uint32_t version, const char *name)
+{
+    LuaPlugin *plugin = self(L);
+    if (!plugin->api[slot]) {
+        const void *table = NULL;
+        SvResult result = plugin->host->get_api(plugin->owner, id, version, &table);
+        if (result != SV_OK || !table)
+            luaL_error(L, "this plugin has no access to sv.%s (%s)", name, result_name(result));
+        plugin->api[slot] = table;
+    }
+    return plugin->api[slot];
+}
+
+#include "runtime_lua_api.inc"
+#include "runtime_lua_manual.inc"
+
+static const char *result_name(SvResult result)
+{
+    if (result >= 0 && (size_t)result < sizeof api_result_names / sizeof api_result_names[0])
+        return api_result_names[result];
+    return "failed";
+}
+
+/* Puts the API namespaces and the constants in the table on the top of the stack. */
+static void register_api(lua_State *L)
+{
+    size_t i;
+    for (i = 0; i < sizeof api_namespaces / sizeof api_namespaces[0]; ++i) {
+        lua_newtable(L);
+        luaL_setfuncs(L, api_namespaces[i].functions, 0);
+        lua_setfield(L, -2, api_namespaces[i].name);
+    }
+    lua_createtable(L, 0, (int)(sizeof api_constants / sizeof api_constants[0]));
+    for (i = 0; i < sizeof api_constants / sizeof api_constants[0]; ++i) {
+        double value = api_constants[i].value;
+        if (value == floor(value) && fabs(value) < 9.0e15)
+            lua_pushinteger(L, (lua_Integer)value);
+        else
+            lua_pushnumber(L, (lua_Number)value);
+        lua_setfield(L, -2, api_constants[i].name);
+    }
+    lua_setfield(L, -2, "const");
 }
 
 static int sv_log_function(lua_State *state)
@@ -571,6 +728,7 @@ static SvResult SV_CALL enable_function(const SvHost *host, SvOwner owner)
     lua_sethook(state, count_hook, LUA_MASKCOUNT, HOOK_STEP);
     open_safe(state);
     luaL_newlib(state, sv_functions);
+    register_api(state);
     lua_setglobal(state, "sv");
     if (luaL_loadbufferx(state, script->text, script->length, "@main.lua", "t") != LUA_OK) {
         char text[LOG_LINE_MAX];

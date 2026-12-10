@@ -1,0 +1,19 @@
+# Functions of the API that have hand written Lua code in src/plugins/runtime_lua_manual.inc.
+# Format: namespace.function [read:Struct] [push:Struct]. The words read: and push: ask for the generated struct code that the
+# hand written function uses.
+read.entities                  # a page of references with a cursor
+read.within                    # references and distances in two arrays
+read.headline                  # text out
+write.voice_play               # the file is a Lua string
+props.get                      # the value type comes from the property
+props.set
+props.add
+ai.street_list read:SvAiStreetFilter push:SvAiStreetPosition
+engine.describe                # values with a type tag
+engine.get
+engine.set
+config.get_text                # text out
+console.execute                # text out
+storage.get                    # values are Lua strings, scopes have names
+storage.put
+storage.erase

@@ -184,13 +184,13 @@ if(BUILD_TESTING)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-plugin-test tests/plugin_host_test.c src/plugins/plugin_host.c
         src/plugins/plugin_files.c src/plugins/plugin_control.c src/plugins/plugin_events.c src/plugins/plugin_config.c
-        src/plugins/plugin_manifest.c src/plugins/svmod.c src/plugins/runtime_lua.c)
+        src/plugins/plugin_manifest.c src/plugins/svmod.c src/plugins/runtime_lua.c ${SV_LUA_SOURCES})
     target_include_directories(sv-plugin-test PRIVATE src/plugins)
     target_compile_definitions(sv-plugin-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(sv-plugin-test PRIVATE /W4 /WX /utf-8)
     set_target_properties(sv-plugin-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-capability-test tests/sdk_caps_test.c src/plugins/plugin_manifest.c
-        src/plugins/plugin_config.c src/plugins/plugin_files.c src/plugins/runtime_lua.c)
+        src/plugins/plugin_config.c src/plugins/plugin_files.c tests/runtime_stub.c)
     target_include_directories(sv-capability-test PRIVATE src/plugins)
     target_compile_definitions(sv-capability-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(sv-capability-test PRIVATE /W4 /WX /utf-8)
