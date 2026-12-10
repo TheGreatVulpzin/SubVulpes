@@ -19,6 +19,7 @@
 #include "sv_game_shop.h"
 #include "sv_game_storage.h"
 #include "sv_game_write.h"
+#include "sv_lua_bridge.h"
 #include "sv_plugins_api.h"
 #include "sv_server.h"
 
@@ -402,6 +403,7 @@ static const void *library_table(lua_State *L, size_t needed)
 
 #include "runtime_lua_api.inc"
 #include "runtime_lua_services.inc"
+#include "runtime_lua_bridge.inc"
 #include "runtime_lua_manual.inc"
 
 static const char *result_name(SvResult result)

@@ -264,6 +264,10 @@ static int push_handle(lua_State *L, const void *table, const char *name, uint32
     return 0;
 }
 
+/* In runtime_lua_bridge.inc. */
+static const SvLuaBridge *find_bridge(const SvPlugins *api, SvOwner owner, int borrow, const char *name);
+static void push_bridge_handle(lua_State *L, const SvLuaBridge *bridge, lua_Integer epoch);
+
 static int lookup_service(lua_State *L, int borrow)
 {
     const SvPlugins *api = LUA_API_plugins(L);
@@ -284,6 +288,13 @@ static int lookup_service(lua_State *L, int borrow)
         return fail(L, result);
     if (!table)
         return fail(L, SV_NOT_FOUND);
+    if (!service_of(table)) {
+        const SvLuaBridge *bridge = find_bridge(api, plugin->host_owner, borrow, name);
+        if (bridge) {
+            push_bridge_handle(L, bridge, borrow ? (lua_Integer)callback_epoch : 0);
+            return 1;
+        }
+    }
     pushed = push_handle(L, table, name, version, borrow ? (lua_Integer)callback_epoch : 0);
     if (pushed < 0)
         return fail(L, SV_STATE);

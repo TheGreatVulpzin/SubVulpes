@@ -170,6 +170,14 @@ if(BUILD_TESTING)
     set_target_properties(sv-plugin-ayalog PROPERTIES PREFIX "" OUTPUT_NAME ayalog-fixture
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+    add_library(sv-plugin-bridge MODULE tests/plugin_bridge_fixture.c)
+    target_include_directories(sv-plugin-bridge PRIVATE src/plugins)
+    target_compile_definitions(sv-plugin-bridge PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-plugin-bridge PRIVATE /W4 /WX /utf-8)
+    target_link_options(sv-plugin-bridge PRIVATE /EXPORT:sv_plugin_entry)
+    set_target_properties(sv-plugin-bridge PROPERTIES PREFIX "" OUTPUT_NAME bridge-fixture
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_library(sv-plugin-helper SHARED tests/plugin_dependency_helper.c)
     set_target_properties(sv-plugin-helper PROPERTIES PREFIX "" OUTPUT_NAME sv_test_helper_0e9b6
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")

@@ -155,6 +155,8 @@ int main(int argc, char **argv)
         CHECK(sv_plugins_command(0, "svcspin"));
         CHECK(sv_plugins_command(0, "svcuse"));
         CHECK(sv_plugins_command(0, "luaaya"));
+        CHECK(sv_plugins_command(0, "brtest"));
+        CHECK(sv_plugins_command(0, "brkept"));
         CHECK(sv_plugins_disable("svc.lib") == SV_DEPENDENCY);
         CHECK(sv_plugins_disable("svc.user") == SV_OK);
         CHECK(sv_plugins_disable("svc.lib") == SV_OK);

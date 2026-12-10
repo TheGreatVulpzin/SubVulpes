@@ -4,7 +4,9 @@ A native library offers a table of C functions to other plugins. A Lua plugin ca
 the functions exist only in the header. This page describes how a library gives the server what it needs, so the server needs no change
 for a new library.
 
-Status: design. Nothing here is built. Today the server has a binding for Patchouli and Ayalog inside it (`src/plugins/lua_libraries`, see
+Status: step 1 is built (the interface in `src/plugins/sv_lua_bridge.h`, the adapter in `src/plugins/runtime_lua_bridge.inc`, the test
+`lua-services` with a hand written bridge in `tests/plugin_bridge_fixture.c`). The generator and the move of Patchouli and Ayalog are
+not built. Today the server has a binding for Patchouli and Ayalog inside it (`src/plugins/lua_libraries`, see
 [Lua plugins](sdk-lua.md)). The bridge replaces that code.
 
 ## The idea
@@ -92,6 +94,16 @@ SV_LUA_BRIDGE_PROVIDE(plugins, owner, "sv.ayalog", &ayalog_table);   /* the gene
 2. `gen_bridge.py` in the SDK, with a test that builds a library from a header and calls it from Lua.
 3. Patchouli and Ayalog in the Workshop get a bridge.
 4. The server removes `src/plugins/lua_libraries` and the generated library code.
+
+## Rules of the adapter
+
+- The adapter looks for `ID.lua` first. A library without it uses the binding inside the server, if there is one, and otherwise gives
+  `incompatible`.
+- A value that goes to the library is copied into a pool of plain C values (4096 values, 128 KB of text). A table has at most 4
+  levels and 1024 values, and a text at most 65536 bytes. A function, a thread and userdata are a Lua error.
+- The results go back after "call" returns. A Lua error during the copy cannot leave the pool behind.
+- A text of the pool never moves, so a pointer from `to_text` stays valid during the call.
+- "fail" and a result other than `SV_OK` are different: "fail" is a Lua error for a bad argument, and a result gives `nil, name, code`.
 
 ## Open questions
 
