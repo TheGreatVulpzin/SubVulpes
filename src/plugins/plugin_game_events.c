@@ -5,6 +5,7 @@
 #include "plugin_damage.h"
 #include "plugin_game_internal.h"
 #include "sr_runtime.h"
+#include <windows.h>
 #include <string.h>
 
 /* The player whose bullet hit the human last, or -1. It lives as long as the human. */
@@ -38,14 +39,47 @@ static int logged(int player)
 /* The players that the log said joined. A player that a ban or a plugin dropped at once did not join, so it does not leave. */
 static unsigned char joined[SR_MAX_PLAYER];
 
-void sv_game_log_join(int player, uint32_t ip)
+/* The kind of the last clients, by address, so the join line can say vanilla or OverRosa. A slot holds the address, the port
+ * and the kind in one 64 bit value, because the host thread writes it and the game thread reads it. */
+enum { KIND_SLOTS = 32 };
+static volatile LONG64 kinds[KIND_SLOTS];
+static volatile LONG kind_next;
+
+static LONG64 kind_key(uint32_t ip, uint16_t port, int overrosa)
+{
+    return (LONG64)((((unsigned long long)ip << 24) | ((unsigned long long)port << 8) | 2u | (overrosa ? 1u : 0u)));
+}
+
+void sv_game_note_client(uint32_t ip, uint16_t port, int overrosa)
+{
+    LONG slot = InterlockedIncrement(&kind_next) % KIND_SLOTS;
+    InterlockedExchange64(&kinds[slot], kind_key(ip, port, overrosa));
+}
+
+/* 1 when the last client with this address answered as OverRosa. A client that the host never saw is vanilla. */
+static int client_is_overrosa(uint32_t ip, uint16_t port)
+{
+    LONG64 vanilla = kind_key(ip, port, 0), overrosa = kind_key(ip, port, 1);
+    int i;
+    for (i = 0; i < KIND_SLOTS; i++) {
+        LONG64 value = InterlockedCompareExchange64(&kinds[i], 0, 0);
+        if (value == overrosa)
+            return 1;
+        if (value == vanilla)
+            return 0;
+    }
+    return 0;
+}
+
+void sv_game_log_join(int player, uint32_t ip, uint16_t port)
 {
     char name[CLEAN_MAX];
     if (!logged(player))
         return;
     joined[player] = 1;
-    sv_log("%s joined the game from %u.%u.%u.%u", clean(name, sr_players[player].name, sizeof name), (unsigned)(ip >> 24),
-        (unsigned)((ip >> 16) & 0xff), (unsigned)((ip >> 8) & 0xff), (unsigned)(ip & 0xff));
+    sv_log("%s is joining from %u.%u.%u.%u as %s client", clean(name, sr_players[player].name, sizeof name),
+        (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xff), (unsigned)((ip >> 8) & 0xff), (unsigned)(ip & 0xff),
+        client_is_overrosa(ip, port) ? "an OverRosa" : "a vanilla");
 }
 
 void sv_game_log_admin(int player, int success)

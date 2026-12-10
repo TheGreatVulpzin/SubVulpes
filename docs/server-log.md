@@ -65,7 +65,7 @@ The server writes what the players do. A bot gives no line. A name or a text fro
 
 | Line | Level |
 |---|---|
-| `Alex joined the game from 1.2.3.4` | INFO |
+| `Alex is joining from 1.2.3.4 as a vanilla client` (or `as an OverRosa client`) | INFO |
 | `Alex left the game` | INFO |
 | `<Alex> hello` (local), `[Phone] <Alex> hello`, `[Dead] <Alex> hello` | INFO |
 | `Alex died`, `Alex was killed by Bia` | INFO |
@@ -85,6 +85,8 @@ one value for each second, and moves left as time goes on.
 
 The funnel icon of the log (with the copy and save icons) opens the filter menu. It has the levels (all, info, warnings, errors)
 and the groups of lines to hide: Chat, Joins and leaves, Deaths, Rounds, Commands and Plugins. A dot on the icon shows that a filter is on.
+The menu also has "Hide IP addresses", on by default. It only changes what the launcher shows (`177.23.45.67` looks like `177.23.x.x`):
+the log file and the copy in memory keep the real address. The choice is saved in `log_hide_ip`.
 The launcher knows the group from the form of the line. A chat line always starts with `<name>`, so a player cannot write a line of another group.
 The choice is saved in `log_hidden` of the launcher settings.
 

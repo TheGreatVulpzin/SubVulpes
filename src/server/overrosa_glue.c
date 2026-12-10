@@ -25,6 +25,7 @@
 #include "host_net.h"
 #include "overrosa_glue.h"
 #include "packet.h"
+#include "plugin_game_events.h"
 #include "server.h"
 #include "sr_os.h"
 #include "sr_runtime.h"
@@ -418,11 +419,16 @@ static HostDecision policy(void *user, const HostClient *client, char reason[HOS
     } else {
         decision = HOST_REFUSE;
     }
-    sv_log("%s client %u.%u.%u.%u:%u: %s", client->overrosa ? "OverRosa" : "Vanilla",
-           client->address.ip[0], client->address.ip[1], client->address.ip[2], client->address.ip[3],
-           (unsigned)client->address.port,
-           held ? "hold"
-                : decision == HOST_ACCEPT ? "accept" : decision == HOST_IGNORE ? "ignore" : "refuse");
+    if (client->address.ip_length == 4)
+        sv_game_note_client((uint32_t)client->address.ip[0] << 24 | (uint32_t)client->address.ip[1] << 16 |
+                                (uint32_t)client->address.ip[2] << 8 | client->address.ip[3],
+                            client->address.port, client->overrosa);
+    /* An accepted client gets its line when it joins, with its name. */
+    if (held || decision != HOST_ACCEPT)
+        sv_log("%s client %u.%u.%u.%u:%u was %s", client->overrosa ? "OverRosa" : "Vanilla",
+               client->address.ip[0], client->address.ip[1], client->address.ip[2], client->address.ip[3],
+               (unsigned)client->address.port,
+               held ? "sent to the holding game" : decision == HOST_IGNORE ? "ignored" : "refused");
     snprintf(reason, HOST_REASON_SIZE, "%s",
              cannot_load || held ? g_policy.holding_text : g_policy.refusal);
     return decision;

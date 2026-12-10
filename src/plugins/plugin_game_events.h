@@ -36,7 +36,9 @@ int sv_game_join_denied(int player);
 
 /* Lines for the server log. A bot gives none. A name or a text becomes safe for a log line: no control character.
  * A player joined from this IP address (the first byte is the highest one). */
-void sv_game_log_join(int player, uint32_t ip);
+void sv_game_log_join(int player, uint32_t ip, uint16_t port);
+/* The host tells the kind of a client at its address, before the join reaches the game. */
+void sv_game_note_client(uint32_t ip, uint16_t port, int overrosa);
 /* An admin login worked (success 1) or did not work. The password is never in the line. */
 void sv_game_log_admin(int player, int success);
 /* A player with this name was put on the kick list. */

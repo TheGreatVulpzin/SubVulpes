@@ -24,6 +24,9 @@ namespace SubVulpes
         // The groups of log lines that the Filter menu hides. The names are in LogGroups.
         readonly HashSet<string> hiddenGroups = new HashSet<string>();
         IconButton filterButton;
+        // The log view keeps the first two numbers of an IP address (a region, not a person) and hides the rest. The log file and the lines in memory keep the real text.
+        bool hideIps = true;
+        static readonly Regex IpAddress = new Regex(@"\b(\d{1,3})\.(\d{1,3})(\.\d{1,3}){2}\b");
         bool consoleExpanded;
         int dashHeight = 196, dashWidth = 290, errorCount, warnCount;
         bool graphShown = true;
@@ -196,6 +199,7 @@ namespace SubVulpes
             UI.Tips.SetToolTip(consoleSearch, "Filter the log by text.");
             consoleSearch.TextChanged += delegate { RenderConsole(); };
             filterButton = new IconButton("filter");
+            hideIps = settings.Get("log_hide_ip", "1") != "0";
             foreach (string name in settings.Get("log_hidden", "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
                 if (Array.IndexOf(LogGroups, name) >= 0) hiddenGroups.Add(name);
             filterButton.Click += delegate { FilterMenu(); };
@@ -229,12 +233,12 @@ namespace SubVulpes
                 expand.Invalidate();
             };
             IconButton[] icons = { expand, filterButton, copy, save, clear };
-            // The icons float in the top right corner, the same distance from the top and from the right edge.
+            // The icons float in the top right corner, left of the scroll bar of the console.
             foreach (var icon in icons) { holder.Controls.Add(icon); icon.BringToFront(); }
             holder.Resize += delegate
             {
                 for (int i = 0; i < icons.Length; i++)
-                    icons[i].Location = new Point(holder.Width - 8 - (icons.Length - i) * 28 - (icons.Length - 1 - i) * 6, 8);
+                    icons[i].Location = new Point(holder.Width - SystemInformation.VerticalScrollBarWidth - 8 - (icons.Length - i) * 28 - (icons.Length - 1 - i) * 6, 8);
             };
             return holder;
         }
@@ -271,7 +275,7 @@ namespace SubVulpes
         // The groups for the Filter menu. The server writes these lines in fixed forms, so the form tells the group.
         static readonly string[] LogGroups = { "Chat", "Joins and leaves", "Deaths", "Rounds", "Commands", "Plugins" };
         static readonly Regex ChatLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: (\[Phone\] |\[Dead\] )?<[^>]*> ");
-        static readonly Regex JoinLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .* (joined the game from \d+\.\d+\.\d+\.\d+|left the game)$");
+        static readonly Regex JoinLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .* (is joining from \d+\.\d+\.\d+\.\d+ as an? (vanilla|OverRosa) client|left the game)$");
         static readonly Regex DeathLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .*( died| was killed by .*)$");
         static readonly Regex RoundLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: Round \d+ (started|ended)$");
         static readonly Regex CommandLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .* issued command: /");
@@ -302,6 +306,15 @@ namespace SubVulpes
                 menu.Items.Add(item);
             }
             menu.Items.Add(new ToolStripSeparator());
+            var ipItem = new ToolStripMenuItem("Hide IP addresses") { Checked = hideIps, ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+            ipItem.Click += delegate {
+                hideIps = !hideIps;
+                settings.Set("log_hide_ip", hideIps ? "1" : "0");
+                settings.Save();
+                RenderConsole();
+            };
+            menu.Items.Add(ipItem);
+            menu.Items.Add(new ToolStripSeparator());
             foreach (string group in LogGroups) {
                 string name = group;
                 var item = new ToolStripMenuItem(name) { Checked = !hiddenGroups.Contains(name), ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
@@ -324,12 +337,17 @@ namespace SubVulpes
             filterButton.Invalidate();
         }
 
+        string LineText(string[] line)
+        {
+            return hideIps ? IpAddress.Replace(line[1], "$1.$2.x.x") : line[1];
+        }
+
         bool ShowsLine(string[] line)
         {
             if (hiddenGroups.Count > 0 && line.Length > 2 && line[2].Length > 0 && hiddenGroups.Contains(line[2])) return false;
             if (levelFilter != "all" && line[0] != levelFilter) return false;
             string term = consoleSearch == null ? "" : consoleSearch.Text.Trim();
-            return term.Length == 0 || line[1].IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+            return term.Length == 0 || LineText(line).IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         void PutLine(string[] line)
@@ -337,7 +355,7 @@ namespace SubVulpes
             Color color = line[0] == "w" ? UI.T.Warn : line[0] == "e" ? UI.T.Bad : UI.T.ConsoleFg;
             console.SelectionStart = console.TextLength;
             console.SelectionColor = color;
-            console.AppendText(line[1] + "\n");
+            console.AppendText(LineText(line) + "\n");
         }
 
         void RenderConsole()
