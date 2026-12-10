@@ -143,6 +143,10 @@ The functions have the names of the C table. A record is a Lua table with the na
 The host owner is the Lua plugin, so the library reads the names with the capabilities of the plugin. A native service that has no
 binding gives `nil, "incompatible"`. `tools/sdk/check_bindings.py` compares each copy with the header in the Workshop.
 
+A library can also carry its own bridge. The author runs `tools/sdk/gen_bridge.py` on the header in the build of the library, and the
+library offers the API `ID.lua`. The server then needs no binding for that library, and no new server for a new library. The server
+looks for the bridge first. See [the Lua bridge](sdk-lua-bridge.md).
+
 ## How the bindings are made
 
 `tools/sdk/gen_bindings.py` reads the API headers and writes `src/plugins/runtime_lua_api.inc`. A function that it cannot write goes in

@@ -160,6 +160,11 @@ int main(int argc, char **argv)
         CHECK(sv_plugins_disable("svc.lib") == SV_DEPENDENCY);
         CHECK(sv_plugins_disable("svc.user") == SV_OK);
         CHECK(sv_plugins_disable("svc.lib") == SV_OK);
+    } else if (!strcmp(argv[1], "lua-genbridge")) {
+        /* A Lua plugin calls a native library through the bridge that the generator wrote. The script reads the log. */
+        CHECK(ok);
+        CHECK(sv_plugins_command(0, "gentest"));
+        CHECK(sv_plugins_command(0, "genkept"));
     } else if (!strcmp(argv[1], "library-stop")) {
         /* The server stops with both active. The consumer stops first. */
         CHECK(ok && sv_plugins_command(0, "consumer"));

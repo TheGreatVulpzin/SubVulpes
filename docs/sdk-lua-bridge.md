@@ -4,10 +4,11 @@ A native library offers a table of C functions to other plugins. A Lua plugin ca
 the functions exist only in the header. This page describes how a library gives the server what it needs, so the server needs no change
 for a new library.
 
-Status: step 1 is built (the interface in `src/plugins/sv_lua_bridge.h`, the adapter in `src/plugins/runtime_lua_bridge.inc`, the test
-`lua-services` with a hand written bridge in `tests/plugin_bridge_fixture.c`). The generator and the move of Patchouli and Ayalog are
-not built. Today the server has a binding for Patchouli and Ayalog inside it (`src/plugins/lua_libraries`, see
-[Lua plugins](sdk-lua.md)). The bridge replaces that code.
+Status: steps 1 and 2 are built. The interface is in `src/plugins/sv_lua_bridge.h` and the adapter in
+`src/plugins/runtime_lua_bridge.inc`. The generator is `tools/sdk/gen_bridge.py`. The tests are `lua-services` (a bridge written by
+hand, `tests/plugin_bridge_fixture.c`), `lua-genbridge` (a library with a generated bridge, `tests/genbridge/sv_genlib.h`) and
+`gen-bridge` (the generator alone). The move of Patchouli and Ayalog is not done. Today the server has a binding for them inside it
+(`src/plugins/lua_libraries`, see [Lua plugins](sdk-lua.md)). The bridge replaces that code.
 
 ## The idea
 
@@ -58,8 +59,9 @@ slot is valid until the call returns. A text that a function gives out stays val
 | `element(slot, index, &slot2)`, `length(slot, &n)` | A list. At most 4096 elements. |
 | `new_table(&slot)` | A table for a result. |
 | `set_integer`, `set_number`, `set_boolean`, `set_text` `(table, "name", value)` | A field of a result table. |
-| `set_slot(table, "name", slot)`, `append_slot(table, slot)` | A field or an element that is another table. |
-| `return_nil`, `return_boolean`, `return_integer`, `return_number`, `return_text`, `return_slot` | One result of the call. At most 8. |
+| `append_integer`, `append_number`, `append_boolean`, `append_text` `(table, value)` | An element at the end of a result list. |
+| `set_table(table, "name", &slot)`, `append_table(table, &slot)` | A new table inside a result table. `slot` is the new table. |
+| `return_nil`, `return_boolean`, `return_integer`, `return_number`, `return_text`, `return_table` | One result of the call. At most 8. |
 | `fail(text)` | A Lua error, for a bad argument. The text has at most 200 bytes. The call ends with a Lua error, not with `nil, name, code`. |
 
 The server enforces the limits of a service call: 4 levels of tables, 1024 values, 65536 bytes for a text, and the work budget of the
@@ -69,29 +71,47 @@ The values are copied into the server, so a library never holds a Lua object.
 
 ## What the generator writes
 
-`tools/sdk/gen_bridge.py HEADER` reads the header (`size, version`, then the function pointers with `SvOwner` first) and writes
-`NAME_lua.c`. For each function it writes the code that:
+```
+python -I tools/sdk/gen_bridge.py include/sv_ayalog.h -I include -o generated
+```
 
-1. reads each argument with the functions above, and stops with `fail` on a type that does not fit,
+The generator reads the header of the library (the table with `size, version`, then the function pointers with `SvOwner` first, a
+`#define` with the service name and one with the version). It follows the `#include` lines to read the types. It writes two files:
+
+- `NAME_lua.c` holds the code that reads the Lua values, calls the function of the table with the owner of the caller, and gives the
+  results back. The names of the functions are the names of the fields of the table.
+- `NAME_lua.h` declares `NAME_lua_provide(plugins, owner, table)`. NAME is the name of the header without `.h`.
+
+For each function the code:
+
+1. reads each argument with the functions above, and stops with `fail` on a value that does not fit,
 2. fills the record structs by field name, as `sv.ayalog.record{ action = "x", ... }`,
-3. calls the function of the table with the owner of the caller,
-4. writes the results.
+3. calls the function of the table,
+4. gives each output parameter as a result. A function without an output parameter gives `true`.
 
-The record rules are the same as for the API of the server: a field that is not in the Lua table keeps the value 0, and `size` is set
-by the code. A `const char *` field must be a Lua text. The shapes that the generator does not know (a byte buffer, a buffer with a
-capacity, a callback, `void *`) stop the generator with the name of the function. The author writes that function by hand.
+The shapes are the same as for the Lua API of the server: numbers (range checked), a text, a `SvVector` (`{x, y, z}`), a record, a
+fixed array (it needs exactly that count of values), a list with its count (at most 4096 values), and output values. A field of a
+record that is not in the Lua table keeps the value 0, and the code sets `size`. A `const char *` field must be a Lua text. A
+function with another shape (a byte buffer, a buffer with a capacity, a callback, `void *`) stops the generator with the name of
+the function, and the author writes that function by hand. A table has at most 64 functions, and a name at most 63 bytes.
 
 The library calls one function in `enable`, after its own `provide`:
 
 ```c
-SV_LUA_BRIDGE_PROVIDE(plugins, owner, "sv.ayalog", &ayalog_table);   /* the generated file defines the bridge */
+result = plugins->provide(owner, SV_AYALOG_API, SV_AYALOG_VERSION, &table);
+if (result == SV_OK)
+    result = sv_ayalog_lua_provide(plugins, owner, &table);   /* offers sv.ayalog.lua */
 ```
+
+The table must stay valid while the plugin is active. The author adds the generated `.c` file to the build of the library and keeps
+the header of the SDK (`sv_lua_bridge.h`) in the include path. A new function in the table needs a new run of the generator, in the
+build of the library. The server does not change.
 
 ## Order of work
 
 1. The server: `SvLuaBridge` and `SvLuaValues` in a header of the SDK, the adapter that finds `ID.lua` and calls it. The existing
-   functions of `lua_libraries` stay until step 3 is released.
-2. `gen_bridge.py` in the SDK, with a test that builds a library from a header and calls it from Lua.
+   functions of `lua_libraries` stay until step 3 is released. Done.
+2. `gen_bridge.py` in the SDK, with a test that builds a library from a header and calls it from Lua. Done.
 3. Patchouli and Ayalog in the Workshop get a bridge.
 4. The server removes `src/plugins/lua_libraries` and the generated library code.
 

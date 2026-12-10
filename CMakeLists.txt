@@ -219,6 +219,21 @@ if(BUILD_TESTING)
     set_target_properties(sv-drive-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_test(NAME sdk-drive-helper COMMAND sv-drive-test)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    # A native library whose Lua bridge comes from the generator of the SDK.
+    set(SV_GENBRIDGE_DIR "${CMAKE_BINARY_DIR}/genbridge")
+    add_custom_command(OUTPUT "${SV_GENBRIDGE_DIR}/sv_genlib_lua.c" "${SV_GENBRIDGE_DIR}/sv_genlib_lua.h"
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/sdk/gen_bridge.py"
+            "${CMAKE_SOURCE_DIR}/tests/genbridge/sv_genlib.h" -I "${CMAKE_SOURCE_DIR}/src/plugins" -o "${SV_GENBRIDGE_DIR}"
+        DEPENDS tools/sdk/gen_bridge.py tools/sdk/gen_bindings.py tests/genbridge/sv_genlib.h src/plugins/sv_lua_bridge.h
+        VERBATIM)
+    add_library(sv-plugin-genlib MODULE tests/plugin_genlib_fixture.c "${SV_GENBRIDGE_DIR}/sv_genlib_lua.c")
+    target_include_directories(sv-plugin-genlib PRIVATE src/plugins tests/genbridge "${SV_GENBRIDGE_DIR}")
+    target_compile_definitions(sv-plugin-genlib PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-plugin-genlib PRIVATE /W4 /WX /utf-8)
+    target_link_options(sv-plugin-genlib PRIVATE /EXPORT:sv_plugin_entry)
+    set_target_properties(sv-plugin-genlib PROPERTIES PREFIX "" OUTPUT_NAME genlib-fixture
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-abi-snapshot tests/abi_snapshot.c)
     set_property(SOURCE tests/abi_snapshot.c APPEND PROPERTY OBJECT_DEPENDS "${SV_PLUGIN_HEADERS}")
     target_include_directories(sv-abi-snapshot PRIVATE src/plugins)
@@ -234,6 +249,9 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/tests/test_plugins.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME lua-services COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_lua_services.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME gen-bridge COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tests/test_gen_bridge.py")
+    add_test(NAME lua-genbridge COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/test_lua_genbridge.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME plugin-inspect COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/sdk_inspect_test.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME plugin-trust COMMAND "${Python3_EXECUTABLE}"

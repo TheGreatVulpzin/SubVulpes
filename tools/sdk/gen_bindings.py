@@ -77,19 +77,11 @@ class Model:
             return None
 
 
-def parse_headers():
-    model = Model()
-    texts = {}
-    for name in HEADERS:
-        with open(os.path.join(PLUGINS, name), encoding="utf-8") as handle:
-            texts[name] = strip_comments(handle.read())
-    for name in LIBRARY_HEADERS:
-        with open(os.path.join(LIBRARY_DIR, name), encoding="utf-8") as handle:
-            texts[name] = strip_comments(handle.read())
-    # Constants: defines first, then enums, in header order. Two passes let a later define feed an earlier use.
+def read_constants(model, texts):
+    """Reads the defines and the enums of the headers (as text without comments) into model.consts. Two passes let a later define
+    feed an earlier use."""
     for _ in range(2):
-        for name in HEADERS + LIBRARY_HEADERS:
-            text = texts[name]
+        for text in texts:
             for match in re.finditer(r"^[ \t]*#define[ \t]+(SV_\w+)[ \t]+([^\n]+)$", text, re.M):
                 value = model.value(match.group(2))
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -113,6 +105,18 @@ def parse_headers():
                             continue
                     model.consts[key] = next_value
                     next_value += 1
+
+
+def parse_headers():
+    model = Model()
+    texts = {}
+    for name in HEADERS:
+        with open(os.path.join(PLUGINS, name), encoding="utf-8") as handle:
+            texts[name] = strip_comments(handle.read())
+    for name in LIBRARY_HEADERS:
+        with open(os.path.join(LIBRARY_DIR, name), encoding="utf-8") as handle:
+            texts[name] = strip_comments(handle.read())
+    read_constants(model, [texts[name] for name in HEADERS + LIBRARY_HEADERS])
     # Result names, from the first enum of sv_plugin.h.
     match = re.search(r"\benum\s*\{\s*(SV_OK[^}]*)\}", texts["sv_plugin.h"])
     model.result_names = [item.strip() for item in match.group(1).split(",") if item.strip()]
