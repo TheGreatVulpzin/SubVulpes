@@ -1029,6 +1029,13 @@ int overrosa_server_start(uint16_t port)
     g_catalog_sig = catalog_signature(catalog);
     for (i = 0; i < catalog->issue_count; i++)
         sv_warn("Mod left out: %s", catalog->issues[i]);
+    if (catalog->mod_count > 0) {
+        sv_log("[OverRosa] %d mod(s)", catalog->mod_count);
+        sv_log("  %-24s  %-10s  %s", "Id", "Version", "Client");
+        for (i = 0; i < catalog->mod_count; i++)
+            sv_log("  %-24s  %-10s  %s", catalog->mods[i].id, catalog->mods[i].version,
+                   catalog->mods[i].required ? "required" : "optional");
+    }
 
     /* The HTTP service has its own socket on the game port (TCP and UDP can share a number). */
     g_tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);

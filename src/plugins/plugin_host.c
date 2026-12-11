@@ -778,13 +778,36 @@ static void list_module(const SvModule *module, const char *state)
         module->name, module->description, module->author, module->homepage);
 }
 
-void sv_plugins_list(void)
+static const char *state_text(const SvModule *module)
 {
     static const char *states[] = { "disabled", "active", "failed", "restart" };
+    return module->state == SV_MODULE_ACTIVE && !module->wanted ? "restart" : states[module->state];
+}
+
+/* One readable table of the plugins, for the log at start. */
+static void print_table(void)
+{
+    size_t id_width = 2, version_width = 7;
+    uint32_t i;
+    for (i = 0; i < module_count; ++i) {
+        size_t id = strlen(modules[i].id), version = strlen(modules[i].version);
+        if (id > id_width)
+            id_width = id;
+        if (version > version_width)
+            version_width = version;
+    }
+    sv_log("  %-*s  %-*s  %-7s  %s", (int)id_width, "Id", (int)version_width, "Version", "Runtime", "State");
+    for (i = 0; i < module_count; ++i)
+        sv_log("  %-*s  %-*s  %-7s  %s", (int)id_width, modules[i].id, (int)version_width, modules[i].version,
+               sv_manifest_runtime_name(modules[i].runtime), state_text(&modules[i]));
+}
+
+void sv_plugins_list(void)
+{
     uint32_t i;
     for (i = 0; i < module_count; ++i) {
         SvModule *module = &modules[i];
-        list_module(module, module->state == SV_MODULE_ACTIVE && !module->wanted ? "restart" : states[module->state]);
+        list_module(module, state_text(module));
         if (module->calls)
             sv_log("[Plugins] %s: %llu callbacks, %llu us total", module->id,
                    (unsigned long long)module->calls, (unsigned long long)module->elapsed_us);
@@ -833,6 +856,8 @@ int sv_plugins_start(void)
             failed = 1;
     }
     sv_plugins_list();
+    if (module_count)
+        print_table();
     return !failed;
 }
 
