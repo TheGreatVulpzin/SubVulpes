@@ -12,6 +12,7 @@ The setting is `master_server` in `user/server.ini`:
 
 The `cryptic` value connects at start, and the log warns when the site does not answer. An address gets a UDP packet with no answer, so the server cannot tell if it arrived.
 
-Any other text gives a warning and the list stays off. The log shows the choice at start (`Master server: ...`).
+Any other text gives the warning `Error connecting to the Master Server (...)` and the list stays off.
+The log shows `Connecting to the Master Server (...)` at start. With `cryptic` it then shows `Connected to the Master Server (...). Server may be public now.` or the error line.
 
 The launcher writes this setting: Settings, Server List and Log, "Master Server". A wrong text is saved as `off`.

@@ -223,11 +223,12 @@ static int master_setup(void)
     if (!value[0] || !_stricmp(value, "off") || !strcmp(value, "0"))
         return 0;
     if (!_stricmp(value, "cryptic")) {
+        sv_log("Connecting to the Master Server (www.crypticsea.com)");
         if (!getmasterserverip()) {
-            sv_warn("Master server (Cryptic Sea) did not answer. Server list off");
+            sv_warn("Error connecting to the Master Server (www.crypticsea.com)");
             return 0;
         }
-        sv_log("Master server: Cryptic Sea");
+        sv_log("Connected to the Master Server (www.crypticsea.com). Server may be public now.");
         return 1;
     }
     snprintf(address, sizeof address, "%s", value);
@@ -243,12 +244,12 @@ static int master_setup(void)
         ip = _byteswap_ulong(os_inet_addr(address));
     }
     if (ip == 0xffffffffu || ip == 0) {
-        sv_warn("master_server %s is not valid. Use off, cryptic or 1.2.3.4:27590. Server list off", value);
+        sv_warn("Error connecting to the Master Server (%s)", value);
         return 0;
     }
     sr_masterserver.ip = ip;
     sr_masterserver.port = (int16_t)port;
-    sv_log("Master server: %u.%u.%u.%u:%lu", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xff),
+    sv_log("Connecting to the Master Server (%u.%u.%u.%u:%lu)", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xff),
            (unsigned)((ip >> 8) & 0xff), (unsigned)(ip & 0xff), port);
     return 1;
 }
