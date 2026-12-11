@@ -785,8 +785,6 @@ void sv_plugins_list(void)
     for (i = 0; i < module_count; ++i) {
         SvModule *module = &modules[i];
         list_module(module, module->state == SV_MODULE_ACTIVE && !module->wanted ? "restart" : states[module->state]);
-        if (module->unsafe && (module->events & SV_EVENT_DAMAGE))
-            sv_warn("[Plugins] %s can change or cancel events. Slow code can lag the server", module->id);
         if (module->calls)
             sv_log("[Plugins] %s: %llu callbacks, %llu us total", module->id,
                    (unsigned long long)module->calls, (unsigned long long)module->elapsed_us);

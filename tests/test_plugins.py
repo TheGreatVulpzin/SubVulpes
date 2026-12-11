@@ -178,9 +178,9 @@ run(RUNNER, ['unsafe-budget'], profile(optional, unsafe='1'), mode='unsafe-budge
     contains=["Can't run test.fixture. Too many slow damage decisions", 'PASS'])
 run(RUNNER, ['unsafe-fail'], profile(optional, unsafe='1'), mode='unsafe-fail',
     contains=["Can't run test.fixture. Event callback reported failure", 'PASS'])
-# The plugin list tells the administrator that this plugin takes damage decisions inside the simulation.
+# The plugin list has no extra warning for a plugin that takes damage decisions. The review of the package shows the risk.
 run(RUNNER, ['metrics'], profile(fixture, unsafe='1'), mode='unsafe-budget',
-    contains=['can change or cancel some events while the game calculates it', 'PASS'])
+    contains=['PASS'], absent=['can change or cancel'])
 # The settings of a plugin (N23): every type, every error, a restart, an update of the manifest, the file command, and the
 # declarations that the host refuses.
 SETTINGS = """

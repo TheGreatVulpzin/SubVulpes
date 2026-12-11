@@ -249,7 +249,7 @@ static int master_setup(void)
     }
     sr_masterserver.ip = ip;
     sr_masterserver.port = (int16_t)port;
-    sv_log("Connecting to the Master Server (%u.%u.%u.%u:%lu)", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xff),
+    sv_log("Sending to the Master Server (%u.%u.%u.%u:%lu). Server may be public now.", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xff),
            (unsigned)((ip >> 8) & 0xff), (unsigned)(ip & 0xff), port);
     return 1;
 }
