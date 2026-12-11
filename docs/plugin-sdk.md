@@ -4,6 +4,8 @@ A native plugin is a Windows x86 DLL. The server loads it and calls its entry po
 The API gives a plugin logs, commands, events and 13 capability tables for game reads and writes.
 The public headers are in the `include/` folder of the SDK.
 
+A plugin can also be a Lua script. See [the SDK quick start](sdk.md) and [Lua plugins](sdk-lua.md). The rest of this page applies to both kinds.
+
 Start with [the first plugin guide](sdk-first-steps.md). The [game API](plugin-game-api.md) describes copied snapshots,
 entity references, writes and property rows. The [manifest page](plugin-manifest.md) lists the keys of `plugin.ini`.
 

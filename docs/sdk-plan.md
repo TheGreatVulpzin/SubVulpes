@@ -132,6 +132,8 @@ Limit tests: an endless loop, a memory bomb, a call to a capability that the man
 
 ### WP11 Documents (0.5 day)
 
+Done on 2026-12-10, except `docs/sdk-wasm.md`, which waits for WP9. `docs/sdk.md` is the quick start.
+
 `docs/sdk.md` (quick start), `docs/sdk-lua.md`, `docs/sdk-wasm.md`. Update `docs/plugins.md`, `docs/plugin-sdk.md` and the S4 text of `docs/plano.md`. Follow the style rule: the documents pass the prose lint.
 
 ## Order and milestones

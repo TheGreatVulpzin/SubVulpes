@@ -204,12 +204,13 @@ Define the exact command list, permissions, ban expiration rules and log outputs
 The native foundation does not close the game API or official service work.
 The complete mapped API remains future work. Production plugins and the gameplay examples follow its coverage proof.
 Keep these examples within the original client limits stated in the system coverage catalog.
-Lua, WASM and the external SDK remain later work in S4.
+The SDK and Lua are done on the branch `lua-runtime`. WASM stays deferred.
 
 ## S4: Lua, WASM and external SDK
 
 After the common API proof in S3, add Lua, then WASM hosts and an SDK.
-Both hosts use the tested common API. Their implementation and acceptance remain S4 work.
+Both hosts use the tested common API.
+Status on 2026-12-10: the SDK, the test runner, the easy approval and the Lua host are built and tested (see [the SDK quick start](sdk.md)). The release waits for OverRosa. The WASM host is deferred until an author asks for it.
 The owner pulled the SDK work forward on 2026-10-28: packaging, a test runner, easy approval and the Lua and WASM bridge. See [the SDK plan](sdk-plan.md).
 Keep one public C API as the contract for official and third-party modules.
 Document compatibility, examples and author tools against that tested contract.
