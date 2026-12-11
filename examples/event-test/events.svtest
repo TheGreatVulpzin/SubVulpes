@@ -1,0 +1,19 @@
+# The decisions that the runner can trigger: chat. The others need real players.
+expect log "[Plugins] test.events"
+spawn player Ana admin=1
+say Ana /evtest
+expect log "evtest: join=0 chat=false"
+say Ana pizza time
+expect no-log "text replaced"
+say Ana /evtest chat on
+say Ana pizza time
+expect log "event chat Ana: text replaced"
+say Ana drop: secret
+expect log "event chat Ana: dropped"
+say Ana /evtest damage half
+expect log "evtest: damage half"
+say Ana /evtest damage banana
+expect log "damage takes normal, half, zero or cancel"
+say Ana /evtest off
+expect log "every decision is off"
+expect no-failure

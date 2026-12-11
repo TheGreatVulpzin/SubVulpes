@@ -170,6 +170,7 @@ record) still binds it: if the script changes after a review, the plugin needs a
 `tests/lua/` holds a test plugin. Copy `tests/lua/lua.test` to `plugins/` of a server folder, list it in `plugins/plugins.ini`, and run
 the commands `luaecho`, `luaboom`, `luastatus`, `luatimer`, `luaspin`, `luamem` and `luaapi` from the console.
 The test `lua-limits` (`tests/test_lua_limits.py`) runs an endless loop, a memory bomb, a pattern with backtracking, a call without capability, the ways out of the sandbox and a plugin with an error in every callback. Each call ends in under one second, and the host keeps its tick.
+`examples/event-test` is a plugin for a test with real players. An administrator arms a decision with `evtest` (deny the next join, replace or drop a chat text, change or cancel damage, deny phone calls, a game command or an admin login), and the log shows what each handler did. `events.svtest` runs the chat part with the test runner.
 `examples/health` holds the commands `heal`, `kill` and `imortal` in C and in Lua. One scenario (`health.svtest`) passes for both, and the test `health-parity` runs it with the test runner.
 A script finds a property id with `sv.props.find` in a command or an event, not in the main chunk: the game is not ready then.
 The test `lua-services` (`tests/test_lua_services.py`) runs `svc.lib`, `svc.user` and `lua.aya` with a native fixture that has the table of Ayalog.
