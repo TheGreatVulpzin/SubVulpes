@@ -603,7 +603,7 @@ namespace SubVulpes
             var copy = MenuItem("Copy ID");
             var uninstall = MenuItem("Uninstall…");
             toggle.Click += delegate { ToggleOverRosaMod(mod); };
-            copy.Click += delegate { Clipboard.SetText(mod.Id); message.Text = "Copied: " + mod.Id; };
+            copy.Click += delegate { if (CopyText(mod.Id)) message.Text = "Copied: " + mod.Id; };
             uninstall.Click += delegate { UninstallOverRosaMod(mod); };
             menu.Items.Add(toggle);
             if (ModChange(mod) != null) {

@@ -1138,7 +1138,7 @@ namespace SubVulpes
             var copy = new ToolStripMenuItem("Copy ID") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
             toggle.Click += delegate { ToggleFromTable(p); };
             review.Click += async delegate { await ApprovePlugin(id); };
-            copy.Click += delegate { Clipboard.SetText(id); message.Text = "Copied: " + id; };
+            copy.Click += delegate { if (CopyText(id)) message.Text = "Copied: " + id; };
             var uninstall = new ToolStripMenuItem("Uninstall…") { ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
             uninstall.Click += async delegate { await UninstallPlugin(id); };
             menu.Items.Add(toggle);

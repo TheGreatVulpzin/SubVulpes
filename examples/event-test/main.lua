@@ -72,7 +72,11 @@ sv.on("join", function(ev)
 end)
 
 sv.on("leave", function(ev) sv.log("event leave " .. name_of(ev.player)) end)
-sv.on("spawn", function(ev) sv.log("event spawn " .. name_of(ev.player)) end)
+-- A bot has an empty name. Only named players are logged.
+sv.on("spawn", function(ev)
+  local who = name_of(ev.player)
+  if who ~= "" and who ~= "?" then sv.log("event spawn " .. who) end
+end)
 sv.on("death", function(ev) sv.log("event death " .. name_of(ev.player) .. " killer " .. name_of(ev.actor)) end)
 sv.on("round", function(ev) sv.log("event round") end)
 

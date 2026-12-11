@@ -208,6 +208,21 @@ namespace SubVulpes
             return bar;
         }
 
+        // Another program can hold the clipboard for a moment. The call tries again a few times, then tells the user.
+        bool CopyText(string text)
+        {
+            try
+            {
+                Clipboard.SetDataObject(text, true, 10, 100);
+                return true;
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                MessageBox.Show(this, "The text was not copied. Another program uses the clipboard. Try again.", "Copy", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+        }
+
         Control ConsoleBox()
         {
             console = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, Font = new Font("Consolas", 9.5f), DetectUrls = false, WordWrap = false };
@@ -222,7 +237,7 @@ namespace SubVulpes
             clear.Caption = "Clear the console.";
             save.Caption = "Save the log to a file.";
             clear.Click += delegate { ClearConsole(); };
-            copy.Click += delegate { if (console.TextLength > 0) Clipboard.SetText(console.Text); };
+            copy.Click += delegate { if (console.TextLength > 0) CopyText(console.Text); };
             save.Click += async delegate { await SaveLog(); };
             expand.Click += delegate
             {
