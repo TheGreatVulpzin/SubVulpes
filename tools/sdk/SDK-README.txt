@@ -8,7 +8,7 @@ Folders
   include/    The public headers (sv_*.h). They are the whole API.
   template/   A small plugin. Keep it next to include/ and tools/.
   tools/      The pack, validate, install and test scripts. The runner and probe plugin are here too.
-  docs/       Start with sdk-first-steps.md, plugin-sdk.md, plugin-manifest.md and plugin-abi.md.
+  docs/       Start with sdk.md and sdk-first-steps.md, plugin-sdk.md, plugin-manifest.md and plugin-abi.md.
   examples/   The source of the status plugin that comes with the server.
 
 First plugin

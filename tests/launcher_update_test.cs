@@ -322,7 +322,7 @@ namespace SubVulpes
         // The card of a mod install reads the package before the server tool unpacks it.
         static void CheckModPackage()
         {
-            string dir = Path.Combine(Path.GetTempPath(), "sv-mod-test-" + Guid.NewGuid().ToString("N"));
+            string dir = Path.Combine(WorkRoot(), "sv-mod-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try {
                 string good = Path.Combine(dir, "good.svmod");
@@ -365,6 +365,14 @@ namespace SubVulpes
                 Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "server"));
             try { Run(); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+        }
+
+        // The test folders sit in the build folder. The temporary folder of the user can deny the server files.
+        static string WorkRoot()
+        {
+            string root = Path.Combine(serverBuild, "tests", "cases");
+            Directory.CreateDirectory(root);
+            return root;
         }
 
         static void Run()
@@ -469,7 +477,7 @@ namespace SubVulpes
             }
 
             // The package must match the size and the hash of the signed index. A bad file is deleted.
-            string dir = Path.Combine(Path.GetTempPath(), "launcher-store-" + Guid.NewGuid().ToString("N"));
+            string dir = Path.Combine(WorkRoot(), "launcher-store-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try {
                 string file = Path.Combine(dir, "p.svplugin");
@@ -739,7 +747,7 @@ namespace SubVulpes
 
         static void CheckUninstall()
         {
-            string root = Path.Combine(Path.GetTempPath(), "launcher-remove-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(WorkRoot(), "launcher-remove-" + Guid.NewGuid().ToString("N"));
             try {
                 foreach (string sub in new[] { "plugins\\a.lib", "plugins\\b.user", "plugins\\c.free", "user\\plugins\\b.user" })
                     Directory.CreateDirectory(Path.Combine(root, sub));

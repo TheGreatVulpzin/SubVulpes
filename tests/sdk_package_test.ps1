@@ -45,7 +45,7 @@ $relative = @($names | ForEach-Object { $_.Substring($prefix.Length) })
 Assert (@($relative | Where-Object { $_ -clike 'include/sv_*.h' }).Count -eq 18) 'The SDK must carry 18 public headers.'
 Assert (@($relative | Where-Object { $_ -clike 'include/*' -and $_ -cnotlike 'include/sv_*.h' }).Count -eq 0) 'The include folder holds a file that is not a public header.'
 foreach ($need in @('README.txt', 'VERSION.txt', 'template/hello.c', 'template/plugin.ini', 'template/build.bat', 'template/build.ps1', 'template/CMakeLists.txt',
-        'tools/pack.ps1', 'tools/validate_plugin.ps1', 'tools/install_plugin.ps1', 'tools/sv_plugin.cmake', 'docs/plugin-abi.md',
+        'tools/pack.ps1', 'tools/validate_plugin.ps1', 'tools/install_plugin.ps1', 'tools/sv_plugin.cmake', 'docs/sdk.md', 'docs/plugin-abi.md',
         'docs/plugin-manifest.md', 'examples/status/status.c', 'tools/run_plugin_test.ps1', 'tools/subvulpes_plugin_test.exe',
         'tools/probe/probe.dll', 'tools/probe/plugin.ini', 'template/test.svtest', 'docs/sdk-test-runner.md', 'docs/sdk-workshop.md', 'docs/sdk-lua-bridge.md', 'tools/gen_bridge.py', 'tools/gen_bindings.py', 'docs/sdk-first-steps.md', 'docs/sdk-approval.md')) {
     Assert ($need -cin $relative) "The package lacks $need."
@@ -94,7 +94,7 @@ Copy-Item -LiteralPath $server -Destination (Join-Path $target 'subvulpes_server
 Assert (Test-Path (Join-Path $target 'plugins\my.hello\hello.dll')) 'The installer did not install the package.'
 
 # Run the scenario of the template with the runner of the package.
-$run = @(& (Join-Path $sdk 'tools\run_plugin_test.ps1') -Plugin $package -Scenario (Join-Path $template 'test.svtest') -ServerExe $server)
+$run = @(& (Join-Path $sdk 'tools\run_plugin_test.ps1') -Plugin $package -Scenario (Join-Path $template 'test.svtest') -ServerExe $server -WorkDir $work)
 Assert ($LASTEXITCODE -eq 0 -and $run[-1] -clike 'PASS test.svtest*') "The scenario of the template failed:`n$($run -join "`n")"
 
 # Build the template with CMake. The package target makes the same file.
