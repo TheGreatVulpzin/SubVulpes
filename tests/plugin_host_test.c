@@ -165,6 +165,31 @@ int main(int argc, char **argv)
         CHECK(ok);
         CHECK(sv_plugins_command(0, "gentest"));
         CHECK(sv_plugins_command(0, "genkept"));
+    } else if (!strcmp(argv[1], "lua-limits")) {
+        /* Each script that breaks a limit ends its own call at once, and the host keeps running. The script reads the log. */
+        static const char *const limits[] = { "luaboom", "luaspin", "luamem", "luapat", "luapcall", "luarep", "luaeq", "luaco",
+            "luaco2", "luaxpcall", "luacap", "luasandbox" };
+        unsigned i;
+        CHECK(ok);
+        for (i = 0; i < sizeof limits / sizeof *limits; ++i) {
+            ULONGLONG start = GetTickCount64();
+            CHECK(sv_plugins_command(0, limits[i]));
+            printf("TIME %s %llu\n", limits[i], (unsigned long long)(GetTickCount64() - start));
+            fflush(stdout);
+            /* The plugin still answers, and the host still ticks. */
+            CHECK(sv_plugins_command(0, "luaok"));
+            sv_plugins_tick();
+        }
+        /* A plugin that fails in every callback stops after 10 errors. The others run on. */
+        for (i = 0; i < 12; ++i) {
+            sv_plugins_command(0, "brokencmd");
+            sv_plugins_tick();
+        }
+        printf("BROKEN stops\n");
+        CHECK(!sv_plugins_command(0, "brokencmd"));
+        CHECK(sv_plugins_command(0, "luaok"));
+        CHECK(!sv_plugins_failed());
+        sv_plugins_list();
     } else if (!strcmp(argv[1], "library-stop")) {
         /* The server stops with both active. The consumer stops first. */
         CHECK(ok && sv_plugins_command(0, "consumer"));

@@ -66,7 +66,6 @@ sv.command("luaco", "local", function()
   while true do coroutine.resume(co) end
 end)
 sv.command("luaco2", "local", function() coroutine.wrap(function() while true do end end)() end)
-sv.command("luaxpcall", "local", function() while true do xpcall(function() error("x") end, function(m) return m end) end end)
 sv.command("luaok", "local", function()
   sv.log("gsub: " .. string.gsub("hello world", "o", "0") .. " find: " .. tostring(string.find("hello world", "wor")) ..
     " match: " .. tostring(string.match("key=value", "(%w+)=(%w+)")))

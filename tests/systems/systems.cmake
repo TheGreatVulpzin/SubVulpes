@@ -30,6 +30,10 @@ set_target_properties(subvulpes-plugin-test PROPERTIES OUTPUT_NAME subvulpes_plu
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 sv_add_plugin(sv-probe ID sv.probe MANIFEST "${CMAKE_SOURCE_DIR}/tests/runner/probe/plugin.ini"
     SOURCES tests/runner/probe_plugin.c)
+# The health commands in C. The same scenario passes for the Lua version (WP10).
+sv_add_plugin(sv-health-example ID example.health MANIFEST "${CMAKE_SOURCE_DIR}/examples/health/c/plugin.ini"
+    SOURCES examples/health/c/health.c)
+add_test(NAME health-parity COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tests/test_health_parity.py" "${CMAKE_BINARY_DIR}")
 add_custom_target(sdk-package
     COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_SOURCE_DIR}/tools/sdk/make_sdk.ps1"
         -Version "${SV_SDK_VERSION}" -OutputDir "${CMAKE_BINARY_DIR}/packages"

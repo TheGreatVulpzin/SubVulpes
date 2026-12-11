@@ -249,6 +249,8 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/tests/test_plugins.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME lua-services COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_lua_services.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME lua-limits COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/test_lua_limits.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME gen-bridge COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tests/test_gen_bridge.py")
     add_test(NAME lua-genbridge COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_lua_genbridge.py" "${CMAKE_BINARY_DIR}")

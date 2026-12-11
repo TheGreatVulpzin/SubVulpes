@@ -1,0 +1,33 @@
+# One scenario for the health commands. It passes for the C plugin (c/) and for the Lua plugin (lua/).
+seed 1
+expect log "[Plugins] example.health"
+expect no-failure
+spawn player Ana team=1 admin=1
+spawn player Bo team=2
+set human.health Ana 30
+say Ana /heal
+expect log "Healed Ana."
+expect prop human.health Ana 100
+set human.health Bo 20
+say Ana /heal Bo
+expect log "Healed Bo."
+expect prop human.health Bo 100
+say Ana /kill Bo
+expect log "Killed Bo."
+expect prop human.health Bo -5
+expect prop human.bleeding Bo 1
+say Ana /heal Bo
+expect prop human.bleeding Bo 0
+say Ana /imortal
+expect log "Ana is now immortal."
+set human.health Ana 10
+tick 1
+expect prop human.health Ana 100
+say Ana /imortal
+expect log "Ana is no longer immortal."
+set human.health Ana 10
+tick 1
+expect prop human.health Ana 10
+say Ana /heal Nobody
+expect log "No player named Nobody."
+expect no-failure

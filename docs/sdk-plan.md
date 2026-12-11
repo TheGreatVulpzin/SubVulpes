@@ -125,6 +125,8 @@ The runtime of D2. Imports under the module name `sv`. Exports `sv_enable`, `sv_
 
 ### WP10 Parity examples and limit tests (1 day)
 
+Done on 2026-12-10: `examples/health` (C and Lua, one scenario), tests `health-parity` and `lua-limits`. The runner runs Lua plugins.
+
 The plugin "health commands" (`/heal`, `/kill`, `/imortal`) exists in C, Lua and WASM. One scenario file passes for all three.
 Limit tests: an endless loop, a memory bomb, a call to a capability that the manifest lacks, an error in every callback, and a script that tries `os.execute`. Each ends with a failed module and a reason in under one second, and the server keeps its tick.
 
