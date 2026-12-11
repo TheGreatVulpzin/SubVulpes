@@ -224,7 +224,7 @@ static int master_setup(void)
         return 0;
     if (!_stricmp(value, "cryptic")) {
         if (!getmasterserverip()) {
-            sv_warn("Can't reach the Cryptic Sea master server. The server list stays off");
+            sv_warn("Master server (Cryptic Sea) did not answer. Server list off");
             return 0;
         }
         sv_log("Master server: Cryptic Sea");
@@ -243,7 +243,7 @@ static int master_setup(void)
         ip = _byteswap_ulong(os_inet_addr(address));
     }
     if (ip == 0xffffffffu || ip == 0) {
-        sv_warn("Can't use master_server %s. Write off, cryptic or an address like 1.2.3.4:27590. The server list stays off", value);
+        sv_warn("master_server %s is not valid. Use off, cryptic or 1.2.3.4:27590. Server list off", value);
         return 0;
     }
     sr_masterserver.ip = ip;

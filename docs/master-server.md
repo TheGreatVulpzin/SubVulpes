@@ -10,6 +10,8 @@ The setting is `master_server` in `user/server.ini`:
 | `cryptic` | Asks the Cryptic Sea site for the address, as the old game did. Writes a warning when the site does not answer. |
 | `1.2.3.4` or `1.2.3.4:27590` | Sends the packet to this address. The port is 27590 when you write none. |
 
+The `cryptic` value connects at start, and the log warns when the site does not answer. An address gets a UDP packet with no answer, so the server cannot tell if it arrived.
+
 Any other text gives a warning and the list stays off. The log shows the choice at start (`Master server: ...`).
 
 The launcher writes this setting: Settings, Server List and Log, "Master Server". A wrong text is saved as `off`.
