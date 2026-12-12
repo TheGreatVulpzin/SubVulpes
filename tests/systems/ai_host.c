@@ -100,9 +100,13 @@ void ai_verify(void)
     os_srand(77);
     for (j = 0; j < 128; ++j) CHECK(sv_ai_shot(policy, 0));
     CHECK(os_rand() == expected);
-    sr_players[policy].input_buttons = 8;
+    /* The aim posture of a real client: walk mode 2, input bit 2 off and no arm angle. */
+    sr_players[policy].input_buttons = 10;
+    sr_players[policy].input_extra[0] = 1.0f;
     sv_ai_after_player(policy);
-    CHECK(sr_players[policy].input_buttons == 10);
+    CHECK(sr_players[policy].input_buttons == 8);
+    CHECK(sr_players[policy].move_mode == 2);
+    CHECK(sr_players[policy].input_extra[0] == 0.0f);
     COMMAND("ai.control policy-off");
     CHECK(sv_ai_perception_part(policy) == 2);
     for (j = 0; j < 128; ++j) CHECK(!sv_ai_shot(policy, 0));

@@ -829,8 +829,6 @@ static const char *possess_refusal(int32_t receiver, int32_t donor, int old_body
     return NULL;
 }
 
-#define SV_AIM_POSTURE_ARM 1.56f
-
 static SvResult SV_CALL possess(SvOwner owner, SvEntity player, SvEntity bot, uint32_t flags)
 {
     if (flags & ~(uint32_t)SV_POSSESS_KEEP_TEAM)
@@ -1255,11 +1253,13 @@ void sv_ai_after_player(int32_t index)
     if (controls[index].aim_ticks)
         aim_apply(index);
     if (controls[index].aim == 1) {
-        sr_players[index].input_buttons |= 2u;
+        /* The aim posture of a real client: walk mode 2, no input bit 2 and no arm angle. In mode 2 the chest turns the gun
+         * onto the view by itself (human_arms.c, swing pi/4, the other way for a one-handed gun), and the head stays on the
+         * view. Bit 2 turns the chest straight, which left the gun 0.78 rad off the view, and an arm angle that put it back
+         * also turned the head 1.6 rad away, so the bot hardly saw its enemies (probe 2026-12-12). */
+        sr_players[index].input_buttons &= ~2u;
         sr_players[index].move_mode = 2;
-        /* The arm pose of the aim posture points the gun 0.78 rad off the view of a bot, because a bot has no arm angle from a client. The
-         * arm angle puts the gun back on the view. Measured in the real server on 2026-11-13: each unit of arm_axis turns the gun by 0.5 rad. */
-        sr_players[index].input_extra[0] = SV_AIM_POSTURE_ARM;
+        sr_players[index].input_extra[0] = 0.0f;
     }
     if (controls[index].aim == 0) {
         sr_players[index].input_buttons &= ~2u;
