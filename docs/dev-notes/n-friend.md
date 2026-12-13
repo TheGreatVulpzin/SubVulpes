@@ -37,6 +37,13 @@ A probe plugin (not in the repository) made six armed plugin bots next to 24 bot
 read the threats of the guards every 30 ticks for about 100 seconds. With the mask: 0 threats on team 7 and 0 shots.
 With mask 0: 597 threats on team 7, 367 shots and 4 deaths by the guards.
 
+## In-game test
+
+A plugin case on the test server with a real client: one armed bot faces a team 7 bot 8 units away. The client and
+the team 7 bot have mask 255. For about 10 seconds the armed bot did not shoot. When the mask of the team 7 bot went
+back to 0, it shot that bot within seconds and never shot the client. A bot only takes a threat in front of its chest,
+so a test bot must face the human that it should see.
+
 ## Limits
 
 - Bullets that miss can still hit a friend.
