@@ -226,6 +226,28 @@ slot and a world reset start at 1. The last plugin that writes it owns it, and i
 `add` returns `SV_DENIED`. The server moves the body, so the original client sees the new speed through the usual bone
 updates. A playtest on the 0.24 client showed a bot that runs at scales 1 to 3, and at 3 it did not trip. Other clients were not tested.
 
+## Teammate mask (N83)
+
+The property `human.ai_friend` (int, get and set, 0 to 255, default 0) makes bots take a human as a teammate. Bit t is
+player team t (`Player.team`), and 255 means every bot. The game picks threats in `ai_assessthreats` of `player_ai.c`:
+every living human with a player of another team that the bot can see. The team of a player also sets the clothes that
+the client draws, so a plugin that wants civilians in team 7 (the clothes of a civilian) that bots leave alone needs a
+rule apart from the team. With the bit of the team of the bot set:
+
+- The bot never takes the human as a threat, and a threat on it leaves the list at once. Without that, the bot would
+  keep the threat and shoot until the threat level cools down.
+- The bot holds fire when the human stands in the line of fire (`ai_friend_in_line`), as it does for a teammate.
+- A target that a plugin gives with `SvGameAi.target` still wins: the host puts it back after each perception scan.
+- Bullets that miss can still hit the human, and the human keeps its own team for every other rule of the game (score,
+  bases, spawn protection, the team kill tax).
+
+Any body takes a mask, also the body of a real player (for example a disguise for one company). The mask belongs to one
+human reference in one world: a new human in the slot and a world reset start at 0. The last plugin that writes it owns
+it, and its stop gives 0 back. To make a human a threat again after it attacks, a plugin writes 0, for example on a shot
+or damage event. `add` returns `SV_DENIED`, a value out of range returns `SV_INVALID`, and a reference that is not a
+human returns `SV_NOT_FOUND`. Clients get no update: the clothes and the name follow the team as before. A plugin finds
+the row with `props->find`; on an older server the row is absent and the call returns `SV_NOT_FOUND`.
+
 ## Aim noise and sight range (N68)
 
 `accuracy(owner, bot, scale)` and `sight_range(owner, bot, range)` append two methods to `SvGameAi`, capability 3, version 1.
@@ -538,7 +560,7 @@ These limits come from the design, not from a defect. Each one has a row in the 
 
 - A driver route can be open (`street_route_open`), and `driver_speed` sets the base speed. A stop at a given point is still open (N64, the rest).
 - Chase mode switches four effects together: a higher target speed, a larger lateral limit, a lane change and no stop at red lights (N65).
-- The shot chance sets the hesitation to fire. `accuracy` sets the aim noise, and `sight_range` sets the range. Perception has no field of view or team filter (N68, the rest).
+- The shot chance sets the hesitation to fire. `accuracy` sets the aim noise, and `sight_range` sets the range. Perception has no field of view (N68, the rest). `human.ai_friend` filters threats by human (N83).
 - A possession has no reverse call (N66).
 - Passenger aim takes a player as the target, in seats 1 to 3 (N61).
 - Most writes return to the first value when the plugin stops. Things that a plugin creates, such as a possession, follow their own rule. Read each section.

@@ -199,6 +199,42 @@ float sv_props_walk_scale(int32_t human)
     return walks[human].scale;
 }
 
+/* The bot teams that take a human as a teammate (N83): bit t is the team t of sr_players. The entry belongs to one human
+ * reference in one world, and the last plugin that writes it owns the cleanup. A fresh entry has mask 0. */
+static struct {
+    SvOwner owner;
+    SvEntity human;
+    uint64_t reset;
+    int32_t mask;
+} friends[SR_MAX_HUMAN];
+
+/* Forgets an entry of another human or of an older world, so a reused slot is a normal target again. */
+static void friend_fresh(int32_t index)
+{
+    SvEntity human = sv_entity_at(SV_ENTITY_HUMAN, index);
+    if (friends[index].human != human || friends[index].reset != sv_game_reset_sequence() || !friends[index].owner) {
+        memset(&friends[index], 0, sizeof friends[index]);
+        friends[index].human = human;
+        friends[index].reset = sv_game_reset_sequence();
+    }
+}
+
+static void *human_ai_friend(int32_t i, uint32_t s)
+{
+    (void)s;
+    friend_fresh(i);
+    return &friends[i].mask;
+}
+
+int sv_props_ai_friend(int32_t human, int32_t team)
+{
+    if ((uint32_t)human >= SR_MAX_HUMAN || (uint32_t)team > 7 || !friends[human].owner ||
+        friends[human].reset != sv_game_reset_sequence() ||
+        sv_entity_resolve(SV_ENTITY_HUMAN, friends[human].human) != human)
+        return 0;
+    return (friends[human].mask >> team) & 1;
+}
+
 /* A row of a table with one value for each type: the record is 0 and the slot is the type. */
 #define TYPE_FIELD(function, expression) \
     static void *function(int32_t i, uint32_t s) { (void)i; return &(expression); }
@@ -476,6 +512,7 @@ static const Prop props[] = {
     { "human.arm_pose", SV_ENTITY_HUMAN, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 3, human_arm_pose, NULL, NULL, NULL },
     { "human.arm_target", SV_ENTITY_HUMAN, SV_PROP_VECTOR, 2, SV_PROP_GET | SV_PROP_SET, 0, 1.5, human_arm_target, NULL, NULL, NULL, 0, arm_target_set },
     { "human.walk_scale", SV_ENTITY_HUMAN, SV_PROP_FLOAT, 1, SV_PROP_GET | SV_PROP_SET, 0.25, 3, human_walk_scale, walk_check, NULL, NULL },
+    { "human.ai_friend", SV_ENTITY_HUMAN, SV_PROP_INT, 1, SV_PROP_GET | SV_PROP_SET, 0, 255, human_ai_friend, NULL, NULL, NULL },
 };
 
 enum { GROUP_MAX = 8, ROW_MAX = 256 };
@@ -707,6 +744,8 @@ static SvResult SV_CALL props_set(SvOwner owner, uint32_t id, SvEntity entity, u
         arms[record].owner = owner;
     if (p->field == human_walk_scale)
         walks[record].owner = owner;
+    if (p->field == human_ai_friend)
+        friends[record].owner = owner;
     restore_note(p, id, slot, owner, field);
     if (p->type == SV_PROP_INT)
         *(int32_t *)field = value.i;
@@ -765,6 +804,10 @@ void sv_props_release(SvOwner owner)
     for (i = 0; i < SR_MAX_HUMAN; ++i)
         if (walks[i].owner == owner)
             memset(&walks[i], 0, sizeof walks[i]);
+    /* The bots take the humans of a stopped plugin as targets again. */
+    for (i = 0; i < SR_MAX_HUMAN; ++i)
+        if (friends[i].owner == owner)
+            memset(&friends[i], 0, sizeof friends[i]);
     for (i = 0; i < SR_MAX_HUMAN; ++i) {
         if (despawn_restore[i].owner != owner)
             continue;
