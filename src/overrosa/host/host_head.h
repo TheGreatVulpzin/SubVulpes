@@ -15,6 +15,8 @@ typedef struct HostHead {
     char session[40];
     /* The value of Content-Length, or 0 when the head has none. */
     size_t content_length;
+    /* 1 when the client wants the connection closed after the answer (Connection: close, or HTTP/1.0). */
+    int close;
     /* The bytes of the head, with the empty line. The body starts here. */
     size_t head_size;
 } HostHead;

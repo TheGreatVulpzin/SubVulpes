@@ -130,7 +130,7 @@ char *host_offer_write(const HostCatalog *catalog, const int *mods, int mod_coun
 {
     static const char *const status_text[] = {"ok", "incompatible", "none"};
     Buffer buffer = {0};
-    int i;
+    int i, api;
 
     if (status == OFFER_STATUS_OK ? mod_count < 1 : mod_count != 0)
         return NULL;
@@ -138,7 +138,12 @@ char *host_offer_write(const HostCatalog *catalog, const int *mods, int mod_coun
         return NULL;
     if (mod_count > OFFER_MAX_MODS || plugin_count > OFFER_MAX_PLUGINS)
         return NULL;
-    put(&buffer, "{\"api\":1,\"status\":\"%s\"", status_text[status]);
+    /* The API of the offer is the highest that a mod of it needs: a client that knows less refuses the offer. */
+    api = 1;
+    for (i = 0; i < mod_count; i++)
+        if (mods[i] >= 0 && mods[i] < catalog->mod_count && catalog->mods[mods[i]].min_api > api)
+            api = catalog->mods[mods[i]].min_api;
+    put(&buffer, "{\"api\":%d,\"status\":\"%s\"", api, status_text[status]);
     if (status == OFFER_STATUS_INCOMPATIBLE) {
         put(&buffer, ",\"reason\":");
         put_string(&buffer, reason);

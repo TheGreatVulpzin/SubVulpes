@@ -7,6 +7,13 @@
 
 #include <string.h>
 
+#ifdef _WIN32
+#define name_stricmp _strnicmp
+#else
+#include <strings.h>
+#define name_stricmp strncasecmp
+#endif
+
 #define NAME_SIZE 64
 
 /* Say if a name is safe to put in a file path of the data folder. The name has letters, digits,
@@ -37,9 +44,9 @@ int sr_name_ok(const char *name)
     while (base > 0 && name[base - 1] == ' ')
         base--;
     for (k = 0; k < sizeof devices / sizeof devices[0]; k++)
-        if (base == 3 && _strnicmp(name, devices[k], 3) == 0)
+        if (base == 3 && name_stricmp(name, devices[k], 3) == 0)
             return 0;
-    if (base == 4 && (_strnicmp(name, "com", 3) == 0 || _strnicmp(name, "lpt", 3) == 0) &&
+    if (base == 4 && (name_stricmp(name, "com", 3) == 0 || name_stricmp(name, "lpt", 3) == 0) &&
         name[3] >= '1' && name[3] <= '9')
         return 0;
     return 1;

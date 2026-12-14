@@ -7,9 +7,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define OFFER_MAX_BYTES (256 * 1024)
-#define OFFER_MAX_MODS 8
-#define OFFER_MAX_FILES 4096
+#include "content_limits.h"
+
+#define OFFER_MAX_BYTES CONTENT_OFFER_MAX_BYTES
+#define OFFER_MAX_MODS CONTENT_MAX_MODS
+#define OFFER_MAX_FILES CONTENT_MOD_FILES
 #define OFFER_MAX_PLUGINS 32
 #define OFFER_MAX_URLS 4
 #define OFFER_MAX_URL 512

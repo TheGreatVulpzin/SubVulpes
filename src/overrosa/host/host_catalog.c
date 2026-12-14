@@ -7,13 +7,22 @@
 
 #include "asset_core.h"
 #include "asset_slots.h"
+#include "content_file.h"
 #include "files.h"
 #include "map_check.h"
+#include "item_records.h"
 #include "media_check.h"
 #include "sha256.h"
 
+#ifdef _WIN32
+#define host_stricmp _stricmp
+#else
+#include <strings.h>
+#define host_stricmp strcasecmp
+#endif
+
 #define INI_SIZE 4096
-#define MAX_ENTRIES 6000
+#define MAX_ENTRIES CONTENT_FOLDER_ENTRIES
 
 /* ---- a list of names that a folder gives ---- */
 
@@ -47,7 +56,7 @@ static void entry_visit(void *user, const char *name, int is_folder)
 
 static int entry_compare(const void *a, const void *b)
 {
-    return _stricmp(((const Entry *)a)->name, ((const Entry *)b)->name);
+    return host_stricmp(((const Entry *)a)->name, ((const Entry *)b)->name);
 }
 
 /* Fill a list with the sorted entries of a folder. Return 0 when the memory fails. */
@@ -75,23 +84,44 @@ static void issue(HostCatalog *catalog, const char *format, const char *a, const
 
 /* ---- the content of a file ---- */
 
+/* 1 when the file is a building of version 11, a city of version 7 or a block of version 3, the formats of API 2 (docs/modular.md, S5b). */
+static int uses_api_two(const char *path, const unsigned char *data, size_t size)
+{
+    const AssetSlot *slot = asset_slot_of_path(path);
+    uint32_t version;
+
+    if (slot == NULL || size < 4)
+        return 0;
+    version = (uint32_t)data[0] | (uint32_t)data[1] << 8 | (uint32_t)data[2] << 16 | (uint32_t)data[3] << 24;
+    return (host_stricmp(slot->extension, ".sbb") == 0 && version == 11u) ||
+           (host_stricmp(slot->extension, ".sbc") == 0 && version == 7u) ||
+           (host_stricmp(slot->extension, ".sbl") == 0 && version == 3u);
+}
+
 const char *host_content_problem(const char *path, const unsigned char *data, size_t size)
 {
     const AssetSlot *slot = asset_slot_of_path(path);
 
     if (slot == NULL || size == 0)
         return "the file is empty or not in a slot";
-    if (_stricmp(slot->extension, ".png") == 0)
+    if (host_stricmp(slot->extension, ".png") == 0)
         return media_check_png(data, size);
-    if (_stricmp(slot->extension, ".wav") == 0)
+    if (host_stricmp(slot->extension, ".dds") == 0)
+        return media_check_dds(data, size, NULL);
+    if (host_stricmp(slot->extension, ".wav") == 0)
         return media_check_wav(data, size);
-    if (_stricmp(slot->extension, ".csm") == 0)
+    if (host_stricmp(slot->extension, ".csm") == 0)
         return media_check_csm(data, size, NULL);
-    if (_stricmp(slot->extension, ".sbl") == 0)
+    if (host_stricmp(slot->extension, ".ini") == 0) {
+        if (host_stricmp(slot->folder, CONTENT_FOLDER) == 0)
+            return content_check((const char *)data, size, NULL, 0);
+        return item_records_check((const char *)data, size, NULL, 0);
+    }
+    if (host_stricmp(slot->extension, ".sbl") == 0)
         return map_check_block(data, size);
-    if (_stricmp(slot->extension, ".sbb") == 0)
+    if (host_stricmp(slot->extension, ".sbb") == 0)
         return map_check_building(data, size);
-    if (_stricmp(slot->extension, ".sbc") == 0)
+    if (host_stricmp(slot->extension, ".sbc") == 0)
         return map_check_city(data, size);
     return NULL;
 }
@@ -103,11 +133,13 @@ int host_content_ok(const char *path, const unsigned char *data, size_t size)
 
     if (slot == NULL || size == 0)
         return 0;
-    if (_stricmp(slot->extension, ".png") == 0)
+    if (host_stricmp(slot->extension, ".png") == 0)
         return size >= sizeof png && memcmp(data, png, sizeof png) == 0;
-    if (_stricmp(slot->extension, ".wav") == 0)
+    if (host_stricmp(slot->extension, ".dds") == 0)
+        return size >= 4 && memcmp(data, "DDS ", 4) == 0;
+    if (host_stricmp(slot->extension, ".wav") == 0)
         return size >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WAVE", 4) == 0;
-    if (_stricmp(slot->extension, ".csm") == 0)
+    if (host_stricmp(slot->extension, ".csm") == 0)
         return size >= 4 && memcmp(data, "CSMo", 4) == 0;
     return 1;
 }
@@ -151,6 +183,55 @@ typedef struct Scan {
     int deep;
 } Scan;
 
+/* The path of a file of item records: a file with the extension .ini in a folder that is called items. */
+static int is_item_file(const char *path)
+{
+    const size_t length = strlen(path);
+    char folder[OFFER_PATH_SIZE];
+    const char *slash, *before;
+
+    if (length < 6 || length >= sizeof folder || host_stricmp(path + length - 4, ".ini") != 0)
+        return 0;
+    slash = strrchr(path, '/');
+    if (slash == NULL)
+        return 0;
+    memcpy(folder, path, (size_t)(slash - path));
+    folder[slash - path] = 0;
+    before = strrchr(folder, '/');
+    return host_stricmp(before != NULL ? before + 1 : folder, "items") == 0 ||
+           host_stricmp(before != NULL ? before + 1 : folder, CONTENT_FOLDER) == 0;
+}
+
+/* Cut the server group out of the bytes of a file of item records. The memory of "data" is freed and the new bytes are
+ * returned, or NULL when the memory fails. */
+static unsigned char *shared_item_bytes(unsigned char *data, size_t *size)
+{
+    unsigned char *out = (unsigned char *)malloc(*size + 1);
+    int length;
+
+    if (out == NULL) {
+        free(data);
+        return NULL;
+    }
+    length = item_records_shared_text((const char *)data, *size, (char *)out, *size + 1);
+    free(data);
+    if (length < 0) {
+        free(out);
+        return NULL;
+    }
+    *size = (size_t)length;
+    return out;
+}
+
+unsigned char *host_read_for_client(const HostFs *fs, const char *path, size_t max, size_t *size)
+{
+    unsigned char *data = fs->read_file(fs->context, path, max, size);
+
+    if (data != NULL && is_item_file(path))
+        data = shared_item_bytes(data, size);
+    return data;
+}
+
 static int file_add(Scan *scan, const char *relative, const char *full)
 {
     HostMod *mod = scan->mod;
@@ -181,6 +262,12 @@ static int file_add(Scan *scan, const char *relative, const char *full)
         issue(scan->catalog, "mod %s: the file %s has not the type of its slot", mod->folder, relative);
         return 0;
     }
+    /* A file with chunks is read only by API 2. The mod must say so, or an older client would take the file for a broken one. */
+    if (uses_api_two(relative, data, size) && mod->min_api < 2) {
+        free(data);
+        issue(scan->catalog, "mod %s: the file %s has chunks (building version 11, city version 7 or block version 3), so mod.ini needs min_api=2", mod->folder, relative);
+        return 0;
+    }
     if (scan->deep) {
         const char *problem = host_content_problem(relative, data, size);
 
@@ -190,6 +277,13 @@ static int file_add(Scan *scan, const char *relative, const char *full)
             free(data);
             snprintf(text, sizeof text, "mod %s: the file %s is refused (%s)", mod->folder, relative, problem);
             issue(scan->catalog, "%s", text, "");
+            return 0;
+        }
+    }
+    if (is_item_file(relative)) {
+        data = shared_item_bytes(data, &size);
+        if (data == NULL) {
+            issue(scan->catalog, "mod %s: the file %s ran out of memory", mod->folder, relative);
             return 0;
         }
     }
@@ -218,6 +312,11 @@ static int file_add(Scan *scan, const char *relative, const char *full)
     if (asset_path_is_world_slot(relative))
         scan->world = 1;
     return 1;
+}
+
+static int file_path_compare(const void *a, const void *b)
+{
+    return host_stricmp((*(const HostFile *const *)a)->path, (*(const HostFile *const *)b)->path);
 }
 
 /* Walk a folder of the mod. "relative" is the path inside the mod ("" for the mod folder). */
@@ -252,8 +351,8 @@ static int walk(Scan *scan, const char *relative, int depth)
             }
             ok = walk(scan, child, depth + 1);
         } else if (relative[0] == 0 &&
-                   (_stricmp(list.items[i].name, "mod.ini") == 0 || _stricmp(list.items[i].name, "files.txt") == 0 ||
-                    _stricmp(list.items[i].name, "urls.txt") == 0)) {
+                   (host_stricmp(list.items[i].name, "mod.ini") == 0 || host_stricmp(list.items[i].name, "files.txt") == 0 ||
+                    host_stricmp(list.items[i].name, "urls.txt") == 0)) {
             continue;
         } else {
             ok = file_add(scan, child, full);
@@ -350,7 +449,7 @@ static const HostModOverride *find_override(const HostModOverride *overrides, in
     if (overrides == NULL || count <= 0)
         return NULL;
     for (i = 0; i < count; i++)
-        if (overrides[i].id != NULL && _stricmp(overrides[i].id, id) == 0)
+        if (overrides[i].id != NULL && host_stricmp(overrides[i].id, id) == 0)
             return &overrides[i];
     return NULL;
 }
@@ -423,7 +522,7 @@ static int mod_add(HostCatalog *catalog, const HostFs *fs, const OfferLimits *li
     if (!entry_list(&root, fs, path))
         return 0;
     for (i = 0; i < root.count; i++)
-        if (root.items[i].is_folder && _stricmp(root.items[i].name, "scripts") == 0)
+        if (root.items[i].is_folder && host_stricmp(root.items[i].name, "scripts") == 0)
             has_scripts = 1;
     free(root.items);
     if (has_scripts) {
@@ -443,22 +542,34 @@ static int mod_add(HostCatalog *catalog, const HostFs *fs, const OfferLimits *li
     snprintf(mod->name, sizeof mod->name, "%s", manifest.name);
     snprintf(mod->version, sizeof mod->version, "%s", manifest.version);
     mod->required = manifest.has_required ? manifest.required : 0;
+    mod->min_api = manifest.min_api;
     if (!walk(&scan, "", 0)) {
         free(mod->files);
         memset(mod, 0, sizeof *mod);
         return 0;
     }
-    for (i = 0; i < mod->file_count; i++) {
-        int k;
+    {
+        /* Sorted, a twin of a path is next to it. A pair loop costs the square of the file count. */
+        const HostFile **sorted = malloc((size_t)(mod->file_count > 0 ? mod->file_count : 1) * sizeof *sorted);
 
-        for (k = i + 1; k < mod->file_count; k++)
-            if (_stricmp(mod->files[i].path, mod->files[k].path) == 0) {
+        if (sorted == NULL) {
+            free(mod->files);
+            memset(mod, 0, sizeof *mod);
+            return 0;
+        }
+        for (i = 0; i < mod->file_count; i++)
+            sorted[i] = &mod->files[i];
+        qsort(sorted, (size_t)mod->file_count, sizeof *sorted, file_path_compare);
+        for (i = 1; i < mod->file_count; i++)
+            if (host_stricmp(sorted[i - 1]->path, sorted[i]->path) == 0) {
                 issue(catalog, "mod %s: the path %s is twice (the names differ only in case)", folder_name,
-                      mod->files[i].path);
+                      sorted[i]->path);
+                free(sorted);
                 free(mod->files);
                 memset(mod, 0, sizeof *mod);
                 return 0;
             }
+        free(sorted);
     }
     mod->sim = scan.world;
     if (mod->file_count == 0) {
@@ -525,7 +636,7 @@ int host_catalog_scan_deep(HostCatalog *catalog, const HostFs *fs, const char *r
             if (overrides[i].id == NULL)
                 continue;
             for (m = 0; m < catalog->mod_count; m++)
-                if (_stricmp(catalog->mods[m].id, overrides[i].id) == 0)
+                if (host_stricmp(catalog->mods[m].id, overrides[i].id) == 0)
                     found = 1;
             if (!found)
                 issue(catalog, "an override names the mod %s, which is not in the catalog", overrides[i].id, "");

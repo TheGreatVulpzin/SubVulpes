@@ -22,13 +22,19 @@ typedef struct Entry {
     char reason[HOST_REASON_SIZE];
     unsigned offered_mask;
     unsigned offered_version;
-    /* The flags of the answer of the client (WIRE_ANSWER_...). */
+    /* The flags of the answer of the client (WIRE_ANSWER_...), and the version of the protocol that both sides talk:
+     * the lower of the version of the host and of the client. */
     uint8_t answer_flags;
+    uint8_t api;
     /* The game packets of the budget second that started at budget_ms (WIRE_SOUNDS_PER_SECOND and
      * WIRE_WIDGETS_PER_SECOND). */
     uint64_t budget_ms;
     int budget_sounds;
     int budget_widgets;
+    int budget_effects;
+    int budget_scene;
+    int budget_tags;
+    int budget_texts;
     /* The bucket of the network block of the address (see block_bucket). */
     uint16_t bucket;
 } Entry;
@@ -386,6 +392,18 @@ static int lets_in(HostDecision decision)
     return decision == HOST_ACCEPT || decision == HOST_IGNORE;
 }
 
+int host_peer_api(const Host *host, const HostAddress *address)
+{
+    int i;
+
+    for (i = 0; i < HOST_MAX_ENTRIES; i++)
+        if (host->entries[i].used && same_address(&host->entries[i].address, address))
+            return host->entries[i].state == HOST_STATE_READY && lets_in(host->entries[i].decision)
+                       ? host->entries[i].api
+                       : 0;
+    return 0;
+}
+
 /* ---- the UDP packets ---- */
 
 static void ring_make(const Host *host, const Entry *entry, HostReply *reply)
@@ -446,6 +464,7 @@ static void on_answer(Host *host, const HostAddress *from, const uint8_t *packet
         return;
     entry->last_ms = now_ms;
     entry->answer_flags = answer.flags;
+    entry->api = answer.api < WIRE_API ? answer.api : WIRE_API;
     decide(host, entry, 1, &answer);
     entry->state = HOST_STATE_READY;
 }
@@ -460,7 +479,8 @@ HostVerdict host_on_packet(Host *host, const HostAddress *from, const uint8_t *p
     if (type < 0 || !active(host))
         return HOST_PACKET_GAME;
     /* These packets go only from a server to a client. The game must not see one that a peer sends. */
-    if (type == WIRE_TYPE_RING || type == WIRE_TYPE_SOUND_AT || type == WIRE_TYPE_SOUND_TO || type == WIRE_TYPE_WIDGET)
+    if (type == WIRE_TYPE_RING || type == WIRE_TYPE_SOUND_AT || type == WIRE_TYPE_SOUND_TO || type == WIRE_TYPE_WIDGET ||
+        (type >= WIRE_TYPE_EFFECT && type <= WIRE_TYPE_SCENE_LAST))
         return HOST_PACKET_HOST;
     if (type == WIRE_TYPE_ANSWER) {
         on_answer(host, from, packet, length, now_ms);
@@ -520,22 +540,50 @@ static const AssetRegistry *client_registry(Host *host, const HostAddress *to, i
 
 /* Take one packet of the budget of a client. Return 0 when the second has no room left. A clock that goes back
  * starts a new second. */
-static int budget_take(Entry *entry, int sound, uint64_t now_ms)
+typedef enum BudgetClass { BUDGET_SOUND, BUDGET_WIDGET, BUDGET_EFFECT, BUDGET_SCENE, BUDGET_TAG, BUDGET_TEXT } BudgetClass;
+
+static int budget_take(Entry *entry, BudgetClass class, uint64_t now_ms)
 {
+    int *used, limit;
+
     if (now_ms < entry->budget_ms || now_ms - entry->budget_ms >= WIRE_BUDGET_MS) {
         entry->budget_ms = now_ms;
         entry->budget_sounds = 0;
         entry->budget_widgets = 0;
+        entry->budget_effects = 0;
+        entry->budget_scene = 0;
+        entry->budget_tags = 0;
+        entry->budget_texts = 0;
     }
-    if (sound) {
-        if (entry->budget_sounds >= WIRE_SOUNDS_PER_SECOND)
-            return 0;
-        entry->budget_sounds++;
-    } else {
-        if (entry->budget_widgets >= WIRE_WIDGETS_PER_SECOND)
-            return 0;
-        entry->budget_widgets++;
+    switch (class) {
+    case BUDGET_SOUND:
+        used = &entry->budget_sounds;
+        limit = WIRE_SOUNDS_PER_SECOND;
+        break;
+    case BUDGET_WIDGET:
+        used = &entry->budget_widgets;
+        limit = WIRE_WIDGETS_PER_SECOND;
+        break;
+    case BUDGET_EFFECT:
+        used = &entry->budget_effects;
+        limit = WIRE_EFFECTS_PER_SECOND;
+        break;
+    case BUDGET_TAG:
+        used = &entry->budget_tags;
+        limit = WIRE_TAGS_PER_SECOND;
+        break;
+    case BUDGET_TEXT:
+        used = &entry->budget_texts;
+        limit = WIRE_TEXTS_PER_SECOND;
+        break;
+    default:
+        used = &entry->budget_scene;
+        limit = WIRE_SCENE_PER_SECOND;
+        break;
     }
+    if (*used >= limit)
+        return 0;
+    (*used)++;
     return 1;
 }
 
@@ -563,7 +611,7 @@ size_t host_play_sound(Host *host, const HostAddress *to, const char *key, const
     sound.pitch = pitch;
     /* The budget counts only a packet that the writer takes. */
     length = wire_sound_write(out, WIRE_GAME_PACKET_MAX, &sound);
-    return length > 0 && budget_take(entry, 1, now_ms) ? length : 0;
+    return length > 0 && budget_take(entry, BUDGET_SOUND, now_ms) ? length : 0;
 }
 
 size_t host_show_widget(Host *host, const HostAddress *to, const HostWidget *widget, uint64_t now_ms,
@@ -601,7 +649,319 @@ size_t host_show_widget(Host *host, const HostAddress *to, const HostWidget *wid
         return 0;
     }
     length = wire_widget_write(out, WIRE_GAME_PACKET_MAX, &wire);
-    return length > 0 && budget_take(entry, 0, now_ms) ? length : 0;
+    return length > 0 && budget_take(entry, BUDGET_WIDGET, now_ms) ? length : 0;
+}
+
+/* ---- the scene packets of slice S2b ---- */
+
+/* Say if each number is a byte value. A number outside 0 to 255 must not be cut to a byte by a cast. */
+static int bytes_ok(const int *values, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+        if (values[i] < 0 || values[i] > 255)
+            return 0;
+    return 1;
+}
+
+/* The client must read the game packets and have an offer from the current catalog. The scene packets with no file
+ * only need that. Return the entry, or NULL. */
+static Entry *scene_entry(Host *host, const HostAddress *to, uint64_t now_ms)
+{
+    Entry *entry = NULL;
+
+    return client_registry(host, to, ASSET_KIND_SOUND, now_ms, &entry) != NULL ? entry : NULL;
+}
+
+size_t host_show_effect(Host *host, const HostAddress *to, const HostEffect *effect, uint64_t now_ms,
+                        uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireEffect wire;
+    Entry *entry = NULL;
+    size_t length;
+    int i;
+
+    if (host == NULL || to == NULL || effect == NULL || out == NULL || effect->kind < 0 || effect->kind > 255 ||
+        effect->count < 0 || effect->count > 255)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    /* A key that is NULL or empty keeps the particles of the game. */
+    if (effect->texture != NULL && effect->texture[0] != 0) {
+        const AssetRegistry *registry = client_registry(host, to, ASSET_KIND_TEXTURE, now_ms, &entry);
+        int number = registry != NULL ? asset_registry_find_key(registry, effect->texture) : -1;
+
+        if (number < 0)
+            return 0;
+        wire.texture = (uint16_t)number;
+    }
+    if (entry == NULL && (entry = scene_entry(host, to, now_ms)) == NULL)
+        return 0;
+    wire.kind = (uint8_t)effect->kind;
+    wire.count = (uint8_t)effect->count;
+    wire.scale = effect->scale;
+    for (i = 0; i < 3; i++) {
+        wire.place[i] = effect->place[i];
+        wire.dir[i] = effect->dir[i];
+    }
+    length = wire_effect_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_EFFECT, now_ms) ? length : 0;
+}
+
+size_t host_set_look(Host *host, const HostAddress *to, const HostLook *look, uint64_t now_ms,
+                     uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireLook wire;
+    Entry *entry = NULL;
+    const AssetRegistry *registry;
+    size_t length;
+    int number;
+
+    if (host == NULL || to == NULL || look == NULL || out == NULL || look->entity < 0 || look->entity > 255 ||
+        look->index < 0 || look->index > 65535)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    wire.entity = (uint8_t)look->entity;
+    wire.index = (uint16_t)look->index;
+    /* A key that is NULL or empty keeps the base file. */
+    if (look->model != NULL && look->model[0] != 0) {
+        registry = client_registry(host, to, ASSET_KIND_MODEL, now_ms, &entry);
+        number = registry != NULL ? asset_registry_find_key(registry, look->model) : -1;
+        if (number < 0)
+            return 0;
+        wire.model = (uint16_t)number;
+    }
+    if (look->texture != NULL && look->texture[0] != 0) {
+        registry = client_registry(host, to, ASSET_KIND_TEXTURE, now_ms, &entry);
+        number = registry != NULL ? asset_registry_find_key(registry, look->texture) : -1;
+        if (number < 0)
+            return 0;
+        wire.texture = (uint16_t)number;
+    }
+    if (entry == NULL && (entry = scene_entry(host, to, now_ms)) == NULL)
+        return 0;
+    length = wire_look_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_SCENE, now_ms) ? length : 0;
+}
+
+size_t host_set_camera(Host *host, const HostAddress *to, const HostCamera *camera, uint64_t now_ms,
+                       uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireCamera wire;
+    Entry *entry;
+    size_t length;
+    int i;
+
+    if (host == NULL || to == NULL || camera == NULL || out == NULL || camera->kind < 0 || camera->kind > 255 ||
+        camera->tenths < 0 || camera->tenths > 65535 || !bytes_ok(camera->color, 3))
+        return 0;
+    entry = scene_entry(host, to, now_ms);
+    if (entry == NULL)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    wire.kind = (uint8_t)camera->kind;
+    wire.strength = camera->strength;
+    wire.tenths = (uint16_t)camera->tenths;
+    for (i = 0; i < 3; i++) {
+        wire.color[i] = (uint8_t)camera->color[i];
+        wire.pos[i] = camera->pos[i];
+        wire.target[i] = camera->target[i];
+    }
+    length = wire_camera_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_SCENE, now_ms) ? length : 0;
+}
+
+size_t host_set_tint(Host *host, const HostAddress *to, const HostTint *tint, uint64_t now_ms,
+                     uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireTint wire;
+    Entry *entry;
+    size_t length;
+    int i;
+
+    if (host == NULL || to == NULL || tint == NULL || out == NULL || tint->tenths < 0 || tint->tenths > 65535 || !bytes_ok(tint->rgba, 4))
+        return 0;
+    entry = scene_entry(host, to, now_ms);
+    if (entry == NULL)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    for (i = 0; i < 4; i++)
+        wire.rgba[i] = (uint8_t)tint->rgba[i];
+    wire.tenths = (uint16_t)tint->tenths;
+    length = wire_tint_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_SCENE, now_ms) ? length : 0;
+}
+
+size_t host_set_sky(Host *host, const HostAddress *to, const HostSky *sky, uint64_t now_ms,
+                    uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireSky wire;
+    Entry *entry;
+    size_t length;
+    int i;
+
+    if (host == NULL || to == NULL || sky == NULL || out == NULL || sky->kind < 0 || sky->kind > 255 ||
+        sky->tenths < 0 || sky->tenths > 65535 || !bytes_ok(sky->color, 3))
+        return 0;
+    entry = scene_entry(host, to, now_ms);
+    if (entry == NULL)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    wire.kind = (uint8_t)sky->kind;
+    wire.value = sky->value;
+    for (i = 0; i < 3; i++)
+        wire.color[i] = (uint8_t)sky->color[i];
+    wire.tenths = (uint16_t)sky->tenths;
+    length = wire_sky_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_SCENE, now_ms) ? length : 0;
+}
+
+size_t host_set_marker(Host *host, const HostAddress *to, const HostMarker *marker, uint64_t now_ms,
+                       uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireMarker wire;
+    Entry *entry;
+    size_t length;
+    int i;
+
+    if (host == NULL || to == NULL || marker == NULL || out == NULL || marker->kind < 0 || marker->kind > 255 ||
+        marker->slot < 0 || marker->slot > 255 || marker->tenths < 0 || marker->tenths > 65535 || !bytes_ok(marker->color, 3))
+        return 0;
+    entry = scene_entry(host, to, now_ms);
+    if (entry == NULL)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    wire.kind = (uint8_t)marker->kind;
+    wire.slot = (uint8_t)marker->slot;
+    wire.tenths = (uint16_t)marker->tenths;
+    for (i = 0; i < 3; i++) {
+        wire.place[i] = marker->place[i];
+        wire.color[i] = (uint8_t)marker->color[i];
+    }
+    if (marker->text != NULL) {
+        length = strlen(marker->text);
+        if (length >= WIRE_MARKER_TEXT_SIZE)
+            return 0;
+        memcpy(wire.text, marker->text, length);
+    }
+    length = wire_marker_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_SCENE, now_ms) ? length : 0;
+}
+
+static int style_fill(WireStyle *wire, const HostStyle *style)
+{
+    if (style == NULL) {
+        wire->font = 0;
+        wire->size = 16;
+        wire->flags = 0;
+        wire->alpha = 255;
+        wire->box_alpha = 0;
+        return 1;
+    }
+    if (style->font < 0 || style->font > 255 || style->size < 0 || style->size > 255 || style->flags < 0 ||
+        style->flags > 65535 || style->alpha < 0 || style->alpha > 255 || style->box_alpha < 0 || style->box_alpha > 255)
+        return 0;
+    wire->font = (uint8_t)style->font;
+    wire->size = (uint8_t)(style->size == 0 ? 16 : style->size);
+    wire->flags = (uint16_t)style->flags;
+    wire->alpha = (uint8_t)(style->alpha == 0 ? 255 : style->alpha);
+    wire->box_alpha = (uint8_t)style->box_alpha;
+    return 1;
+}
+
+size_t host_set_tag(Host *host, const HostAddress *to, const HostTag *tag, uint64_t now_ms,
+                    uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireTag wire;
+    Entry *entry;
+    size_t length;
+    int i;
+
+    if (host == NULL || to == NULL || tag == NULL || out == NULL || tag->kind < 0 || tag->kind > 255 || tag->slot < 0 ||
+        tag->slot > 65535 || tag->index < 0 || tag->index > 65535 || tag->tenths < 0 || tag->tenths > 65535 ||
+        tag->near_units < 0 || tag->near_units > 255 || tag->far_units < 0 || tag->far_units > 255 || tag->cone < 0 ||
+        tag->cone > 255 || tag->fade < 0 || tag->fade > 255 || tag->hidden < 0 || tag->hidden > 255 || !bytes_ok(tag->color, 3))
+        return 0;
+    entry = scene_entry(host, to, now_ms);
+    if (entry == NULL)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    wire.kind = (uint8_t)tag->kind;
+    wire.slot = (uint16_t)tag->slot;
+    wire.index = (uint16_t)tag->index;
+    wire.tenths = (uint16_t)tag->tenths;
+    wire.near_units = (uint8_t)tag->near_units;
+    wire.far_units = (uint8_t)tag->far_units;
+    wire.cone = (uint8_t)tag->cone;
+    wire.fade = (uint8_t)tag->fade;
+    wire.hidden = (uint8_t)tag->hidden;
+    for (i = 0; i < 3; i++) {
+        wire.place[i] = tag->place[i];
+        wire.color[i] = (uint8_t)tag->color[i];
+    }
+    /* A clear (kind 0) has no style: the style of a tag that is set starts from the defaults. */
+    if (tag->kind != WIRE_TAG_CLEAR && !style_fill(&wire.style, tag->style))
+        return 0;
+    if (tag->text != NULL) {
+        length = strlen(tag->text);
+        if (length >= WIRE_TAG_TEXT_SIZE)
+            return 0;
+        memcpy(wire.text, tag->text, length);
+    }
+    length = wire_tag_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_TAG, now_ms) ? length : 0;
+}
+
+size_t host_show_tags(Host *host, const HostAddress *to, int first, int count, int hidden, uint64_t now_ms,
+                      uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireTagShow wire;
+    Entry *entry;
+    size_t length;
+
+    if (host == NULL || to == NULL || out == NULL || first < 0 || first > 65535 || count < 0 || count > 65535 ||
+        hidden < 0 || hidden > 255)
+        return 0;
+    entry = scene_entry(host, to, now_ms);
+    if (entry == NULL)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    wire.first = (uint16_t)first;
+    wire.count = (uint16_t)count;
+    wire.hidden = (uint8_t)hidden;
+    length = wire_tag_show_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_TAG, now_ms) ? length : 0;
+}
+
+size_t host_set_text(Host *host, const HostAddress *to, const HostText *text, uint64_t now_ms,
+                     uint8_t out[WIRE_GAME_PACKET_MAX])
+{
+    WireText wire;
+    Entry *entry;
+    size_t length;
+    int i;
+
+    if (host == NULL || to == NULL || text == NULL || out == NULL || text->kind < 0 || text->kind > 255 || text->tenths < 0 ||
+        text->tenths > 65535 || !bytes_ok(text->color, 3))
+        return 0;
+    entry = scene_entry(host, to, now_ms);
+    if (entry == NULL)
+        return 0;
+    memset(&wire, 0, sizeof wire);
+    wire.kind = (uint8_t)text->kind;
+    wire.tenths = (uint16_t)text->tenths;
+    for (i = 0; i < 3; i++)
+        wire.color[i] = (uint8_t)text->color[i];
+    if (text->kind != WIRE_TEXT_CLEAR && !style_fill(&wire.style, text->style))
+        return 0;
+    if (text->text != NULL) {
+        length = strlen(text->text);
+        if (length >= WIRE_TEXT_TEXT_SIZE)
+            return 0;
+        memcpy(wire.text, text->text, length);
+    }
+    length = wire_text_write(out, WIRE_GAME_PACKET_MAX, &wire);
+    return length > 0 && budget_take(entry, BUDGET_TEXT, now_ms) ? length : 0;
 }
 
 /* ---- HTTP ---- */
@@ -719,7 +1079,19 @@ static void http_offer(Host *host, const HostHttpRequest *request, Entry *entry,
             count = 0;
             status = OFFER_STATUS_INCOMPATIBLE;
         } else if (count > 0) {
-            status = OFFER_STATUS_OK;
+            int needed = 1;
+
+            for (i = 0; i < count; i++)
+                if (host->catalog.mods[chosen[i]].min_api > needed)
+                    needed = host->catalog.mods[chosen[i]].min_api;
+            /* A client with an older API cannot read the files of a newer one. It gets a clear reason, not a broken offer. */
+            if (needed > asked.api) {
+                count = 0;
+                status = OFFER_STATUS_INCOMPATIBLE;
+                snprintf(reason, sizeof reason, "This server needs OverRosa API %d. Update OverRosa to join.", needed);
+            } else {
+                status = OFFER_STATUS_OK;
+            }
         }
     }
     {
@@ -765,6 +1137,86 @@ static void http_offer(Host *host, const HostHttpRequest *request, Entry *entry,
     reply->body_length = length;
 }
 
+/* Say if a text is a hash: 64 small hex digits. */
+static int hash_text_ok(const char *hash)
+{
+    size_t i;
+
+    for (i = 0; i < 64; i++)
+        if (!((hash[i] >= '0' && hash[i] <= '9') || (hash[i] >= 'a' && hash[i] <= 'f')))
+            return 0;
+    return 1;
+}
+
+/* POST /overrosa/v1/assets: the body holds one hash on each line. The answer joins the files: for each hash, in the
+ * order of the request, 4 bytes (little endian) with the size of the file and then the bytes. A hash that the client
+ * may not have, or too many bytes, fails the whole request. The client then asks for the files one by one. */
+static void http_assets(Host *host, const HostHttpRequest *request, const Entry *entry, HostHttpReply *reply)
+{
+    const char *text = (const char *)request->body;
+    size_t length = request->body_length, at = 0, total = 0;
+    HostBatchItem *items;
+    int count = 0;
+
+    if (length == 0 || length > HOST_REQUEST_MAX_BYTES) {
+        reply_text(reply, 400, "bad request");
+        return;
+    }
+    items = calloc(CONTENT_BATCH_FILES, sizeof *items);
+    if (items == NULL) {
+        reply_text(reply, 500, "no memory");
+        return;
+    }
+    while (at < length) {
+        const HostMod *mod = NULL;
+        const HostFile *file;
+        HostBatchItem *item;
+        char hash[65];
+        int n;
+
+        if (count >= CONTENT_BATCH_FILES || length - at < 64 || (at + 64 < length && text[at + 64] != '\n') ||
+            (memcpy(hash, text + at, 64), hash[64] = 0, !hash_text_ok(hash))) {
+            free(items);
+            reply_text(reply, 400, "bad request");
+            return;
+        }
+        file = host_catalog_find(&host->catalog, hash, &mod);
+        if (file == NULL || entry->offered_version != host->catalog_version ||
+            !(entry->offered_mask & (1u << (mod - host->catalog.mods)))) {
+            free(items);
+            reply_text(reply, 404, "not found");
+            return;
+        }
+        item = &items[count++];
+        n = snprintf(item->path, sizeof item->path, "%s/%s/%s", host->catalog.root, mod->folder, file->path);
+        if (n < 0 || n >= (int)sizeof item->path) {
+            free(items);
+            reply_text(reply, 404, "not found");
+            return;
+        }
+        item->max = host->config.limits.file;
+        item->size = file->size;
+        memcpy(item->sha256, hash, 65);
+        total += 4 + (size_t)file->size;
+        if (total > CONTENT_BATCH_BYTES) {
+            free(items);
+            reply_text(reply, 413, "the batch is too big");
+            return;
+        }
+        /* A line break must have a hash after it. */
+        if (at + 64 < length && at + 65 >= length) {
+            free(items);
+            reply_text(reply, 400, "bad request");
+            return;
+        }
+        at += at + 64 < length ? 65 : 64;
+    }
+    reply->batch = items;
+    reply->batch_count = count;
+    reply->file_size = total;
+    reply->pending = 1;
+}
+
 static void http_asset(Host *host, const char *hash, const Entry *entry, HostHttpReply *reply)
 {
     const HostMod *mod = NULL;
@@ -806,7 +1258,47 @@ void host_http_finish(const Host *host, HostHttpReply *reply)
     if (!reply->pending)
         return;
     reply->pending = 0;
-    data = host->config.fs->read_file(host->config.fs->context, reply->file_path, reply->file_max, &size);
+    if (reply->batch != NULL) {
+        unsigned char *body = malloc(reply->file_size > 0 ? reply->file_size : 1);
+        size_t used = 0;
+        int i;
+
+        for (i = 0; body != NULL && i < reply->batch_count; i++) {
+            const HostBatchItem *item = &reply->batch[i];
+            size_t got = 0;
+            unsigned char *bytes = host_read_for_client(host->config.fs, item->path, item->max, &got);
+
+            if (bytes != NULL) {
+                sha256_buffer(bytes, got, check);
+                if (got == item->size && strcmp(check, item->sha256) == 0 && used + 4 + got <= reply->file_size) {
+                    body[used] = (unsigned char)got;
+                    body[used + 1] = (unsigned char)(got >> 8);
+                    body[used + 2] = (unsigned char)(got >> 16);
+                    body[used + 3] = (unsigned char)(got >> 24);
+                    memcpy(body + used + 4, bytes, got);
+                    used += 4 + got;
+                    free(bytes);
+                    continue;
+                }
+                free(bytes);
+            }
+            free(body);
+            body = NULL;
+        }
+        free(reply->batch);
+        reply->batch = NULL;
+        if (body == NULL || used != reply->file_size) {
+            free(body);
+            reply_text(reply, 404, "the file changed");
+            return;
+        }
+        reply->status = 200;
+        reply->content_type = "application/octet-stream";
+        reply->body = body;
+        reply->body_length = used;
+        return;
+    }
+    data = host_read_for_client(host->config.fs, reply->file_path, reply->file_max, &size);
     if (data == NULL) {
         reply_text(reply, 404, "not found");
         return;
@@ -833,6 +1325,7 @@ void host_http_prepare(Host *host, const HostHttpRequest *request, uint64_t now_
 {
     static const char offer_path[] = "/overrosa/v1/offer";
     static const char asset_prefix[] = "/overrosa/v1/asset/";
+    static const char assets_path[] = "/overrosa/v1/assets";
     Entry *entry;
 
     memset(reply, 0, sizeof *reply);
@@ -852,6 +1345,20 @@ void host_http_prepare(Host *host, const HostHttpRequest *request, uint64_t now_
         }
         entry->last_ms = now_ms;
         http_offer(host, request, entry, reply);
+        return;
+    }
+    if (strcmp(request->path, assets_path) == 0) {
+        if (strcmp(request->method, "POST") != 0) {
+            reply_text(reply, 405, "method not allowed");
+            return;
+        }
+        entry = session_entry(host, request, now_ms);
+        if (entry == NULL) {
+            reply_text(reply, 403, "forbidden");
+            return;
+        }
+        entry->last_ms = now_ms;
+        http_assets(host, request, entry, reply);
         return;
     }
     if (strncmp(request->path, asset_prefix, sizeof asset_prefix - 1) == 0) {

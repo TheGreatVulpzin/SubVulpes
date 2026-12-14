@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+#include "content_file.h"
 #include "files.h"
 
 /* The material list of the game holds 128 file materials. */
@@ -15,9 +16,16 @@ enum { MAX_MATERIAL_FILES = 128 };
 
 static const AssetSlot slots[] = {
     {"texture", ".png", NULL, ASSET_MAX_NAMES - 1, SLOT_COSMETIC},
+    /* A compressed picture, for the registry and for a material of the game. A file of a name that a PNG also has replaces that PNG. */
+    {"texture", ".dds", NULL, ASSET_MAX_NAMES - 1, SLOT_COSMETIC},
     {"data/texture", ".png", NULL, MAX_MATERIAL_FILES, SLOT_WORLD_IF_NEW},
+    {"data/texture", ".dds", NULL, MAX_MATERIAL_FILES, SLOT_WORLD_IF_NEW},
     {"sound", ".wav", NULL, ASSET_MAX_NAMES - 1, SLOT_COSMETIC},
     {"model", ".csm", NULL, ASSET_MAX_NAMES - 1, SLOT_COSMETIC},
+    /* The records of new item types change the simulation, so the slot is a world slot (docs/modular.md, S3). */
+    {"items", ".ini", NULL, ASSET_MAX_NAMES - 1, SLOT_WORLD},
+    /* The files of content/ hold sections of more than one type (items and vehicles): the same rule, a world slot. */
+    {CONTENT_FOLDER, ".ini", NULL, ASSET_MAX_NAMES - 1, SLOT_WORLD},
     {"data", ".sbc", "city.sbc", 1, SLOT_WORLD},
     {"data/building", ".sbb", NULL, ASSET_MAX_NAMES - 1, SLOT_WORLD},
     {"data/block", ".sbl", NULL, ASSET_MAX_NAMES - 1, SLOT_WORLD},

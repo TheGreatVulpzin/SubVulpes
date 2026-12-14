@@ -145,7 +145,7 @@ static const char *const base_models[] = {
 static const AssetKindInfo kinds[ASSET_KIND_COUNT] = {
     {"sound", ".wav", ASSET_SOUND_FIRST, ASSET_SOUND_TABLE - ASSET_SOUND_FIRST, base_sounds, COUNT_OF(base_sounds)},
     {"texture", ".png", ASSET_TEXTURE_FIRST, ASSET_TEXTURE_END - ASSET_TEXTURE_FIRST, base_textures,
-     COUNT_OF(base_textures)},
+     COUNT_OF(base_textures), ".dds"},
     {"model", ".csm", ASSET_MODEL_FIRST, ASSET_MODEL_TABLE - ASSET_MODEL_FIRST, base_models, COUNT_OF(base_models)},
 };
 
@@ -158,7 +158,7 @@ int asset_kind_new_file(int kind, const char *path, char name[ASSET_REGISTRY_NAM
 {
     const AssetKindInfo *info = asset_kind_info(kind);
     size_t folder_length, extension_length, length;
-    const char *file;
+    const char *file, *extension;
     int i;
 
     if (info == NULL || path == NULL)
@@ -169,8 +169,17 @@ int asset_kind_new_file(int kind, const char *path, char name[ASSET_REGISTRY_NAM
         return 0;
     file = path + folder_length + 1;
     length = strlen(file);
-    if (strchr(file, '/') != NULL || length <= extension_length || length - extension_length >= ASSET_REGISTRY_NAME_SIZE ||
-        compare_no_case(file + length - extension_length, info->extension) != 0)
+    if (strchr(file, '/') != NULL)
+        return 0;
+    /* The main extension, or the alternative one when the kind has it. */
+    extension = info->extension;
+    if (info->alt_extension != NULL && length > strlen(info->alt_extension) &&
+        compare_no_case(file + length - strlen(info->alt_extension), info->alt_extension) == 0) {
+        extension = info->alt_extension;
+        extension_length = strlen(extension);
+    }
+    if (length <= extension_length || length - extension_length >= ASSET_REGISTRY_NAME_SIZE ||
+        compare_no_case(file + length - extension_length, extension) != 0)
         return 0;
     memcpy(name, file, length - extension_length);
     name[length - extension_length] = 0;
@@ -227,6 +236,15 @@ int asset_registry_build(AssetRegistry *registry, int kind, const AssetRegistryM
                 used++;
         }
         qsort(files + start, (size_t)(used - start), sizeof *files, compare_named);
+        /* A name that two files hold (name.png and name.dds) is one entry. */
+        {
+            int kept = start;
+
+            for (f = start; f < used; f++)
+                if (kept == start || compare_no_case(files[kept - 1].name, files[f].name) != 0)
+                    files[kept++] = files[f];
+            used = kept;
+        }
         for (f = start; f < used; f++) {
             names[f].mod = mods[m].id;
             names[f].name = files[f].name;

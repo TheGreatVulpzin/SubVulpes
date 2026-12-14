@@ -15,7 +15,7 @@
  * numbers, texture slots below 16. */
 const char *map_check_block(const uint8_t *file, size_t size);
 
-/* A building: version 6 to 10, a size up to 63 in each axis, up to 256 material names and 256 block names, and
+/* A building: version 6 to 11 (11 adds the chunks of docs/modular.md, S5b), a size up to 63 in each axis, up to 256 material names and 256 block names, and
  * every cell with block words that the block list of the file can hold. */
 const char *map_check_building(const uint8_t *file, size_t size);
 

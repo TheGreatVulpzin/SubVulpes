@@ -13,6 +13,10 @@
 
 #define HEAD_MAX 8192
 #define PEER_TIMEOUT_MS 5000u
+/* A connection serves up to this many requests, and waits this long for the next one. An idle connection holds a
+ * place of the pool, so the wait is short. */
+#define KEEPALIVE_REQUESTS 1000
+#define KEEPALIVE_IDLE_MS 5000u
 #define SEND_TIMEOUT_MS 120000u
 
 /* ---- the disk ---- */
@@ -161,6 +165,8 @@ typedef struct HttpIn {
     size_t head_length;
     unsigned char body[HOST_REQUEST_MAX_BYTES + 1];
     size_t body_length;
+    /* 1 when the client asked to close the connection after the answer. */
+    int close;
 } HttpIn;
 
 static int wait_readable(SOCKET s, uint64_t deadline)
@@ -178,10 +184,13 @@ static int wait_readable(SOCKET s, uint64_t deadline)
     return select(0, &set, NULL, NULL, &wait) > 0;
 }
 
-/* Read the request. Return 0 for good, or an HTTP status to send. */
-static int read_request(SOCKET s, HttpIn *in)
+#define REQUEST_QUIET (-1)
+
+/* Read the request. Return 0 for good, an HTTP status to send, or REQUEST_QUIET when a client that reuses the
+ * connection sends nothing more (the connection ends with no answer). */
+static int read_request(SOCKET s, HttpIn *in, int reused)
 {
-    uint64_t deadline = GetTickCount64() + PEER_TIMEOUT_MS;
+    uint64_t deadline = GetTickCount64() + (reused ? KEEPALIVE_IDLE_MS : PEER_TIMEOUT_MS);
     HostHead head;
     size_t have_body;
     int status = HOST_HEAD_MORE;
@@ -193,10 +202,12 @@ static int read_request(SOCKET s, HttpIn *in)
         if (in->head_length >= HEAD_MAX)
             return 431;
         if (!wait_readable(s, deadline))
-            return 408;
+            return reused && in->head_length == 0 ? REQUEST_QUIET : 408;
         got = recv(s, (char *)in->head + in->head_length, (int)(HEAD_MAX - in->head_length), 0);
         if (got <= 0)
-            return 400;
+            return reused && in->head_length == 0 ? REQUEST_QUIET : 400;
+        if (in->head_length == 0)
+            deadline = GetTickCount64() + PEER_TIMEOUT_MS;
         in->head_length += (size_t)got;
         in->head[in->head_length] = 0;
         status = host_head_parse((char *)in->head, in->head_length, HOST_REQUEST_MAX_BYTES, &head);
@@ -206,6 +217,7 @@ static int read_request(SOCKET s, HttpIn *in)
     memcpy(in->method, head.method, sizeof in->method);
     memcpy(in->path, head.path, sizeof in->path);
     memcpy(in->session, head.session, sizeof in->session);
+    in->close = head.close;
     have_body = in->head_length - head.head_size;
     memcpy(in->body, in->head + head.head_size, have_body);
     in->body_length = have_body;
@@ -262,12 +274,12 @@ static int send_all(SOCKET s, const unsigned char *data, size_t length, uint64_t
     return 1;
 }
 
-static void answer(SOCKET s, int status, const char *type, const unsigned char *body, size_t length)
+static void answer(SOCKET s, int status, const char *type, const unsigned char *body, size_t length, int keep)
 {
     char head[256];
     int n = snprintf(head, sizeof head,
-                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", status,
-                     status_text(status), type, (unsigned)length);
+                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nConnection: %s\r\n\r\n", status,
+                     status_text(status), type, (unsigned)length, keep ? "keep-alive" : "close");
     uint64_t deadline = GetTickCount64() + SEND_TIMEOUT_MS;
 
     if (send_all(s, (const unsigned char *)head, (size_t)n, deadline))
@@ -299,55 +311,78 @@ static int reserve(size_t size)
     }
 }
 
-static void handle(Host *host, SOCKET s, const struct sockaddr_in *from, const HostNetLock *lock, int log)
+/* Serve one request. Return 1 when the connection can serve another one: the client did not ask to close it, and the
+ * answer was a good one (an error ends the connection, so a confused client starts again). */
+static int serve_request(Host *host, SOCKET s, const struct sockaddr_in *from, const HostNetLock *lock, int log,
+                         HttpIn *in, int reused)
 {
-    HttpIn *in = malloc(sizeof *in);
     HostHttpRequest request;
     HostHttpReply reply;
     size_t held = 0;
-    int status;
+    int status, keep;
+
+    status = read_request(s, in, reused);
+    if (status == REQUEST_QUIET)
+        return 0;
+    if (status != 0) {
+        answer(s, status, "text/plain", (const unsigned char *)"bad request", 11, 0);
+        return 0;
+    }
+    memset(&request, 0, sizeof request);
+    request.method = in->method;
+    request.path = in->path;
+    request.session = in->session[0] != 0 ? in->session : NULL;
+    request.body = in->body;
+    request.body_length = in->body_length;
+    host_net_address(from, &request.from);
+    if (lock != NULL && lock->lock != NULL)
+        lock->lock(lock->user);
+    host_http_prepare(host, &request, GetTickCount64(), &reply);
+    if (lock != NULL && lock->unlock != NULL)
+        lock->unlock(lock->user);
+    if (reply.pending) {
+        held = reply.file_size;
+        if (!reserve(held)) {
+            /* The memory budget stayed full for the whole wait. The client asks again. */
+            held = 0;
+            free(reply.batch);
+            reply.batch = NULL;
+            reply.pending = 0;
+            reply.status = 503;
+            reply.content_type = "text/plain";
+            reply.body = NULL;
+            reply.body_length = 0;
+        } else {
+            host_http_finish(host, &reply);
+        }
+    }
+    if (log) {
+        printf("http: %s %s -> %d (%u bytes)\n", in->method, in->path, reply.status, (unsigned)reply.body_length);
+        fflush(stdout);
+    }
+    keep = !in->close && reply.status == 200;
+    answer(s, reply.status, reply.content_type != NULL ? reply.content_type : "text/plain", reply.body,
+           reply.body_length, keep);
+    free(reply.body);
+    if (held > 0)
+        InterlockedExchangeAdd(&g_in_flight, -(LONG)held);
+    return keep;
+}
+
+/* Serve one connection from start to end and close it. A client that does not ask to close it can send up to
+ * KEEPALIVE_REQUESTS requests on it. */
+static void handle(Host *host, SOCKET s, const struct sockaddr_in *from, const HostNetLock *lock, int log)
+{
+    HttpIn *in = malloc(sizeof *in);
+    int served;
 
     if (in == NULL) {
-        answer(s, 500, "text/plain", (const unsigned char *)"no memory", 9);
-    } else if ((status = read_request(s, in)) != 0) {
-        answer(s, status, "text/plain", (const unsigned char *)"bad request", 11);
-    } else {
-        memset(&request, 0, sizeof request);
-        request.method = in->method;
-        request.path = in->path;
-        request.session = in->session[0] != 0 ? in->session : NULL;
-        request.body = in->body;
-        request.body_length = in->body_length;
-        host_net_address(from, &request.from);
-        if (lock != NULL && lock->lock != NULL)
-            lock->lock(lock->user);
-        host_http_prepare(host, &request, GetTickCount64(), &reply);
-        if (lock != NULL && lock->unlock != NULL)
-            lock->unlock(lock->user);
-        if (reply.pending) {
-            held = reply.file_size;
-            if (!reserve(held)) {
-                /* The memory budget stayed full for the whole wait. The client asks again. */
-                held = 0;
-                reply.pending = 0;
-                reply.status = 503;
-                reply.content_type = "text/plain";
-                reply.body = NULL;
-                reply.body_length = 0;
-            } else {
-                host_http_finish(host, &reply);
-            }
-        }
-        if (log) {
-            printf("http: %s %s -> %d (%u bytes)\n", in->method, in->path, reply.status, (unsigned)reply.body_length);
-            fflush(stdout);
-        }
-        answer(s, reply.status, reply.content_type != NULL ? reply.content_type : "text/plain", reply.body,
-               reply.body_length);
-        free(reply.body);
-        if (held > 0)
-            InterlockedExchangeAdd(&g_in_flight, -(LONG)held);
+        answer(s, 500, "text/plain", (const unsigned char *)"no memory", 9, 0);
+        return;
     }
+    for (served = 0; served < KEEPALIVE_REQUESTS; served++)
+        if (!serve_request(host, s, from, lock, log, in, served > 0))
+            break;
     free(in);
 }
 

@@ -1,6 +1,11 @@
 #include "map_check.h"
 
+#include <stdlib.h>
 #include <string.h>
+
+#include "block_chunks.h"
+#include "building_chunks.h"
+#include "city_chunks.h"
 
 /* A cursor over the bytes of a file. A read past the end sets "bad" and gives 0. */
 typedef struct Cursor {
@@ -68,8 +73,8 @@ const char *map_check_block(const uint8_t *file, size_t size)
     if (file == NULL)
         return "the block file is empty";
     version = take(&cursor);
-    if (cursor.bad || version - 1u >= 2u)
-        return "the block file has a version that is not 1 or 2";
+    if (cursor.bad || version - 1u >= 3u)
+        return "the block file has a version that is not 1, 2 or 3";
     /* The size, then floor, ceiling and four wall values, then the number of surfaces. */
     for (i = 0; i < 3; i++)
         if (take(&cursor) - 1u >= BLOCK_MAX_SIZE)
@@ -113,6 +118,22 @@ const char *map_check_block(const uint8_t *file, size_t size)
                 return "the block file is cut";
         }
     }
+    /* Versions 1 and 2 end with the boxes, and the reader of the game ignores what follows. Version 3 holds chunks there (slice
+     * S5b). A bad chunk is a problem here, and the reader drops that chunk. */
+    if (version == BLOCK_FILE_VERSION_CHUNKS) {
+        BlockChunks *chunks;
+        int issues;
+
+        if (cursor.size - cursor.at > BLOCK_TRAILER_MAX)
+            return "the chunks of the block are larger than 32 KB";
+        chunks = malloc(sizeof *chunks);
+        if (chunks == NULL)
+            return "no memory to check the chunks of the block";
+        issues = block_chunks_read(cursor.data + cursor.at, cursor.size - cursor.at, chunks);
+        free(chunks);
+        if (issues > 0)
+            return "the block file has a bad chunk: the framing, or a value of MESH or META";
+    }
     return NULL;
 }
 
@@ -137,8 +158,8 @@ const char *map_check_building(const uint8_t *file, size_t size)
     if (file == NULL)
         return "the building file is empty";
     version = take(&cursor);
-    if (cursor.bad || version - 6u > 4u)
-        return "the building file has a version that is not 6 to 10";
+    if (cursor.bad || version - 6u > 5u)
+        return "the building file has a version that is not 6 to 11";
     take_bytes(&cursor, BUILDING_NAME_SIZE);
     size_x = take(&cursor);
     size_z = take(&cursor);
@@ -185,6 +206,14 @@ const char *map_check_building(const uint8_t *file, size_t size)
         take_bytes(&cursor, (size_t)BUILDING_AREAS * AREA_INTS * 4);
     if (cursor.bad)
         return "the building file is cut: the areas are missing";
+    /* The old versions end with the areas, and the readers of the game ignore what follows. Version 11 holds chunks there
+     * (slice S5b). This check is stricter than the reader: a bad chunk is a problem here, and the reader drops that chunk. */
+    if (version == BUILDING_FILE_VERSION_CHUNKS) {
+        BuildingChunks chunks;
+
+        if (building_chunks_read(cursor.data + cursor.at, cursor.size - cursor.at, &chunks) > 0)
+            return "the building file has a bad chunk: the framing, or a value of ROLE, ANCH or META";
+    }
     return NULL;
 }
 
@@ -203,8 +232,8 @@ const char *map_check_city(const uint8_t *file, size_t size)
     if (file == NULL)
         return "the city file is empty";
     version = take(&cursor);
-    if (cursor.bad || version != 6)
-        return "the city file has a version that is not 6";
+    if (cursor.bad || (version != 6 && version != CITY_FILE_VERSION_CHUNKS))
+        return "the city file has a version that is not 6 or 7";
     num_intersections = take(&cursor);
     if (cursor.bad || num_intersections > CITY_MAX_INTERSECTIONS)
         return "the city has more than 1024 intersections, or the file is cut";
@@ -217,7 +246,9 @@ const char *map_check_city(const uint8_t *file, size_t size)
     num_buildings = take(&cursor);
     if (cursor.bad || num_buildings > CITY_MAX_BUILDINGS)
         return "the city has more than 1024 buildings, or the file is cut";
-    if ((size_t)num_buildings * CITY_BUILDING_SIZE != size - cursor.at)
+    /* Version 6 ends with the buildings. Version 7 holds chunks after them (slice S5b). */
+    if (version == 6 ? (size_t)num_buildings * CITY_BUILDING_SIZE != size - cursor.at
+                     : (size_t)num_buildings * CITY_BUILDING_SIZE > size - cursor.at)
         return "the size of the city file does not fit its counts";
     for (i = 0; i < num_streets; i++) {
         const uint8_t *street = streets + (size_t)i * CITY_STREET_SIZE;
@@ -242,6 +273,21 @@ const char *map_check_city(const uint8_t *file, size_t size)
             return "a building of the city is turned more than 3 times";
         if (memchr(building, 0, CITY_BUILDING_NAME) == NULL)
             return "the name of a building of the city has no end";
+    }
+    /* Like the building check, this one is stricter than the reader: a bad chunk is a problem here, and the game drops it. */
+    if (version == CITY_FILE_VERSION_CHUNKS) {
+        size_t trailer = cursor.at + (size_t)num_buildings * CITY_BUILDING_SIZE;
+        CityChunks *chunks = malloc(sizeof *chunks);
+        int issues;
+
+        if (size - trailer > CITY_TRAILER_MAX)
+            return "the chunks of the city are larger than 128 KB";
+        if (chunks == NULL)
+            return "no memory to check the chunks of the city";
+        issues = city_chunks_read(file + trailer, size - trailer, num_buildings, chunks);
+        free(chunks);
+        if (issues > 0)
+            return "the city file has a bad chunk: the framing, or a value of ROLE, PLCE, SPWN or META";
     }
     return NULL;
 }

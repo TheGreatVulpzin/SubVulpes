@@ -5,6 +5,13 @@
 
 #include "json_read.h"
 
+#ifdef _WIN32
+#define host_stricmp _stricmp
+#else
+#include <strings.h>
+#define host_stricmp strcasecmp
+#endif
+
 enum { SEEN_API = 1, SEEN_CLIENT = 2, SEEN_LIMITS = 4, SEEN_KINDS = 8, SEEN_MAPS = 16 };
 
 int host_kind_of_path(const char *path)
@@ -13,18 +20,22 @@ int host_kind_of_path(const char *path)
 
     if (dot == NULL)
         return 0;
-    if (_stricmp(dot, ".png") == 0)
+    if (host_stricmp(dot, ".png") == 0)
         return HOST_KIND_PNG;
-    if (_stricmp(dot, ".wav") == 0)
+    if (host_stricmp(dot, ".dds") == 0)
+        return HOST_KIND_DDS;
+    if (host_stricmp(dot, ".wav") == 0)
         return HOST_KIND_WAV;
-    if (_stricmp(dot, ".csm") == 0)
+    if (host_stricmp(dot, ".csm") == 0)
         return HOST_KIND_CSM;
-    if (_stricmp(dot, ".sbc") == 0)
+    if (host_stricmp(dot, ".sbc") == 0)
         return HOST_KIND_SBC;
-    if (_stricmp(dot, ".sbb") == 0)
+    if (host_stricmp(dot, ".sbb") == 0)
         return HOST_KIND_SBB;
-    if (_stricmp(dot, ".sbl") == 0)
+    if (host_stricmp(dot, ".sbl") == 0)
         return HOST_KIND_SBL;
+    if (host_stricmp(dot, ".ini") == 0)
+        return HOST_KIND_INI;
     return 0;
 }
 
@@ -33,8 +44,8 @@ static int kind_of_name(const char *name)
     static const struct {
         const char *name;
         int kind;
-    } names[] = {{"png", HOST_KIND_PNG}, {"wav", HOST_KIND_WAV}, {"csm", HOST_KIND_CSM},
-                 {"sbc", HOST_KIND_SBC}, {"sbb", HOST_KIND_SBB}, {"sbl", HOST_KIND_SBL}};
+    } names[] = {{"png", HOST_KIND_PNG}, {"dds", HOST_KIND_DDS}, {"wav", HOST_KIND_WAV}, {"csm", HOST_KIND_CSM},
+                 {"sbc", HOST_KIND_SBC}, {"sbb", HOST_KIND_SBB}, {"sbl", HOST_KIND_SBL}, {"ini", HOST_KIND_INI}};
     size_t i;
 
     for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -69,7 +80,7 @@ static int parse_formats(JsonParser *p, int *kinds)
     }
 }
 
-/* The object "kinds": texture, sound, model and map lists. */
+/* The object "kinds": texture, sound, model, map and items lists. */
 static int parse_kinds(JsonParser *p, int *kinds)
 {
     int first = 1, seen = 0;
@@ -99,6 +110,8 @@ static int parse_kinds(JsonParser *p, int *kinds)
             bit = 4;
         else if (strcmp(key, "map") == 0)
             bit = 8;
+        else if (strcmp(key, "items") == 0)
+            bit = 16;
         if (bit == 0) {
             if (!json_skip(p))
                 return 0;

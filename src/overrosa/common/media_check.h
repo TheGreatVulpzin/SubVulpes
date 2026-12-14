@@ -1,4 +1,4 @@
-/* The rules for the files of a mod that the client loads: models (.csm), sounds (.wav) and pictures (.png).
+/* The rules for the files of a mod that the client loads: models (.csm), sounds (.wav) and pictures (.png and .dds).
  * The client uses the rules for models and sounds when it loads a file, and the host and the pack tool use the same
  * code on the bytes of a file, so a file that the host offers is a file that the client accepts. The code works on
  * memory only and needs no game file. Each check returns NULL when the file is good, or a short text that
@@ -7,19 +7,47 @@
 #define SR_MEDIA_CHECK_H
 
 #include <stddef.h>
+
+#include "content_limits.h"
 #include <stdint.h>
 
 /* Pictures: the shared image of the client holds 4096 by 4096 points. */
 #define MEDIA_PNG_MAX_SIDE 4096u
+
+/* Compressed pictures (.dds): the header of 128 bytes and the blocks of S3TC. Only DXT1 (opaque or one bit of alpha) and DXT5 (full alpha),
+ * no cube map, no volume, no extra header. The side of the picture is a power of two, from 1 to MEDIA_PNG_MAX_SIDE, as the game demands for a material. A picture can have a chain
+ * of levels, each half the one before it (at least 1), down to the level of 1 by 1 or fewer. */
+#define MEDIA_DDS_HEADER_SIZE 128u
+#define MEDIA_DDS_MAX_LEVELS 13u
+/* The largest good file: 4096 by 4096 in DXT5 with all 13 levels. */
+#define MEDIA_DDS_MAX_FILE (23u * 1024u * 1024u)
+#define MEDIA_DDS_DXT1 1
+#define MEDIA_DDS_DXT5 5
+
+/* What a good DDS file holds. The pointers go into the bytes that were checked. */
+typedef struct DdsView {
+    uint32_t width, height;
+    unsigned levels;
+    int format; /* MEDIA_DDS_DXT1 or MEDIA_DDS_DXT5 */
+    const uint8_t *level[MEDIA_DDS_MAX_LEVELS];
+    size_t level_size[MEDIA_DDS_MAX_LEVELS];
+} DdsView;
+
+/* The size in bytes of one level: 4 by 4 blocks of 8 bytes (DXT1) or 16 bytes (DXT5). */
+size_t media_dds_level_size(uint32_t width, uint32_t height, int format);
+
+/* Check a whole DDS file: the signature, the header sizes and flags, the format, the sides, the number of levels, and that the bytes after
+ * the header are exactly the blocks of all the levels. Fill "view" when it is not NULL. */
+const char *media_check_dds(const uint8_t *file, size_t size, DdsView *view);
 
 /* Sounds: mono, 8 or 16 bit integer samples, from 4000 to 96000 Hz, up to 30 seconds. */
 #define MEDIA_WAV_MIN_RATE 4000
 #define MEDIA_WAV_MAX_RATE 96000
 #define MEDIA_WAV_MAX_SECONDS 30
 
-/* Models: the arrays of the model in work have 8192 entries each. */
-#define MEDIA_CSM_MAX_VERTS 8192u
-#define MEDIA_CSM_MAX_TRIS 8192u
+/* Models: the model in work has room for 8192 vertices and 8192 triangles (content_limits.h). */
+#define MEDIA_CSM_MAX_VERTS ((unsigned)CONTENT_MODEL_MAX_VERTS)
+#define MEDIA_CSM_MAX_TRIS ((unsigned)CONTENT_MODEL_MAX_TRIS)
 #define MEDIA_CSM1_HEADER_SIZE 20u
 #define MEDIA_CSM2_HEADER_SIZE 8u
 #define MEDIA_CSM_VEC_SIZE 12u

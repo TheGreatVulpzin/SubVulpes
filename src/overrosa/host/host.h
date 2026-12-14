@@ -166,6 +166,14 @@ typedef struct HostHttpRequest {
     HostAddress from;
 } HostHttpRequest;
 
+/* One file of a batch that host_http_finish still has to read. */
+typedef struct HostBatchItem {
+    char path[OFFER_PATH_SIZE * 2 + 64];
+    size_t max;
+    size_t size;
+    char sha256[65];
+} HostBatchItem;
+
 typedef struct HostHttpReply {
     int status;
     const char *content_type;
@@ -178,6 +186,10 @@ typedef struct HostHttpReply {
     size_t file_max;
     size_t file_size;
     char file_sha256[65];
+    /* Set by host_http_prepare for POST /overrosa/v1/assets: the files, in the order of the request. "pending" is
+     * set too, and "file_size" holds the size of the whole body. host_http_finish frees the list. */
+    HostBatchItem *batch;
+    int batch_count;
 } HostHttpReply;
 
 /* One request. The reply has the status and the body. A request for another path gets 404, a wrong
@@ -204,6 +216,12 @@ typedef enum HostState {
 } HostState;
 
 HostState host_state(const Host *host, const HostAddress *address);
+
+/* The version of the protocol (wire.h, WIRE_API) that the server and the client at this address talk: the lower of
+ * the two versions. It is 0 for an address that is not an accepted client of OverRosa (a vanilla client, an unknown
+ * address, a client that is held or refused). The server writes the packets of the game with the fields of this
+ * version (docs/protocol.md). */
+int host_peer_api(const Host *host, const HostAddress *address);
 
 /* ---- the game packets of slice S2 (docs/protocol.md) ----
  *
@@ -237,5 +255,129 @@ typedef struct HostWidget {
 
 size_t host_show_widget(Host *host, const HostAddress *to, const HostWidget *widget, uint64_t now_ms,
                         uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+/* ---- the scene packets of slice S2b (docs/protocol.md) ----
+ *
+ * The same rules as the calls above: the call returns the length of the packet, or 0 when the client must get no
+ * packet or a value breaks the limits of wire.h. A file is a key "<mod id>:<name>". A client gets at most
+ * WIRE_EFFECTS_PER_SECOND effects and WIRE_SCENE_PER_SECOND of the other packets in one second. The kinds are the
+ * enums of wire.h. A kind 0 with every other field 0 clears (a camera, a tint, a sky, a marker, a look). */
+typedef struct HostEffect {
+    int kind; /* WireEffectKind */
+    int count;
+    float scale;
+    float place[3];
+    float dir[3];
+    const char *texture; /* a key of a picture of a mod, or NULL for the particles of the game */
+} HostEffect;
+
+size_t host_show_effect(Host *host, const HostAddress *to, const HostEffect *effect, uint64_t now_ms,
+                        uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+/* The look of an entity (WireLookEntity) by its number in the game. "model" and "texture" are keys, or NULL for the
+ * base file. Both NULL take the look away. */
+typedef struct HostLook {
+    int entity;
+    int index;
+    const char *model;
+    const char *texture;
+} HostLook;
+
+size_t host_set_look(Host *host, const HostAddress *to, const HostLook *look, uint64_t now_ms,
+                     uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+typedef struct HostCamera {
+    int kind; /* WireCameraKind */
+    float strength;
+    int tenths;
+    int color[3];
+    float pos[3];
+    float target[3];
+} HostCamera;
+
+size_t host_set_camera(Host *host, const HostAddress *to, const HostCamera *camera, uint64_t now_ms,
+                       uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+typedef struct HostTint {
+    int rgba[4];
+    int tenths;
+} HostTint;
+
+size_t host_set_tint(Host *host, const HostAddress *to, const HostTint *tint, uint64_t now_ms,
+                     uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+typedef struct HostSky {
+    int kind; /* WireSkyKind */
+    float value;
+    int color[3];
+    int tenths;
+} HostSky;
+
+size_t host_set_sky(Host *host, const HostAddress *to, const HostSky *sky, uint64_t now_ms,
+                    uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+typedef struct HostMarker {
+    int kind; /* WireMarkerKind */
+    int slot;
+    int tenths;
+    float place[3];
+    int color[3];
+    const char *text; /* printable ASCII, at most 15 characters, or NULL */
+} HostMarker;
+
+size_t host_set_marker(Host *host, const HostAddress *to, const HostMarker *marker, uint64_t now_ms,
+                       uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+/* How a text is drawn (WireStyle). NULL means the plain style. "size" is in sixteenths of the normal size (0 is 16),
+ * "alpha" is 1 to 255 (0 is 255), "flags" is a mix of WireStyleFlag and "box_alpha" must be set with WIRE_STYLE_BOX. */
+typedef struct HostStyle {
+    int font; /* 0 the large font, 1 the small font */
+    int size;
+    int flags;
+    int alpha;
+    int box_alpha;
+} HostStyle;
+
+/* A line of text in the world: over a human, an item or an object (WireTagKind, "index" is its number in the game), or
+ * at a place. "text" is printable ASCII, at most 31 characters. A kind 0 with every other field 0 clears the slot.
+ * "slot" is 0 to 4095. The client shows and hides the tag by itself: "near_units" and "far_units" (the unit is 2 units
+ * of the world, 0 is 48 units) set the distance range, "cone" (degrees, 0 is none) shows the tag only when the camera
+ * looks at it, "fade" (tenths of a second) fades it in and out, and "hidden" 1 keeps it with no draw. */
+typedef struct HostTag {
+    int kind;
+    int slot;
+    int index;
+    int tenths;
+    float place[3];
+    int color[3];
+    const HostStyle *style;
+    int near_units;
+    int far_units;
+    int cone;
+    int fade;
+    int hidden;
+    const char *text;
+} HostTag;
+
+size_t host_set_tag(Host *host, const HostAddress *to, const HostTag *tag, uint64_t now_ms,
+                    uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+/* Hide (1) or show (0) the tags of "count" slots from "first" with one packet. A slot with no tag is skipped. */
+size_t host_show_tags(Host *host, const HostAddress *to, int first, int count, int hidden, uint64_t now_ms,
+                      uint8_t out[WIRE_GAME_PACKET_MAX]);
+
+/* A message on the screen of a player (WireTextKind): a title, a subtitle, an action bar line, a toast or a feed line.
+ * "text" is printable ASCII, at most 95 characters. "tenths" is 1 to 600. A kind 0 with every other field 0 takes every
+ * text message away. */
+typedef struct HostText {
+    int kind;
+    int tenths;
+    int color[3];
+    const HostStyle *style;
+    const char *text;
+} HostText;
+
+size_t host_set_text(Host *host, const HostAddress *to, const HostText *text, uint64_t now_ms,
+                     uint8_t out[WIRE_GAME_PACKET_MAX]);
 
 #endif /* SR_HOST_H */

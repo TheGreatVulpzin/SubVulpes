@@ -26,7 +26,11 @@ $Files = @(
     'common/asset_core.c', 'common/assets.h',
     'common/wire.h', 'common/offer.h', 'common/json_read.h', 'common/sha256.h',
     'common/asset_registry.h', 'common/asset_slots.h', 'common/asset_core.h',
-    'common/mod_manifest.h', 'common/media_check.h', 'common/map_check.h', 'common/files.h'
+    'common/mod_manifest.h', 'common/media_check.h', 'common/map_check.h', 'common/files.h',
+    'common/content_limits.h', 'common/chunk_file.c', 'common/chunk_file.h', 'common/block_chunks.c',
+    'common/block_chunks.h', 'common/building_chunks.c', 'common/building_chunks.h',
+    'common/city_chunks.c', 'common/city_chunks.h', 'common/content_file.c', 'common/content_file.h',
+    'common/item_records.c', 'common/item_records.h', 'common/vehicle_records.c', 'common/vehicle_records.h'
 )
 
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)

@@ -10,6 +10,32 @@
 #define head_stricmp strcasecmp
 #endif
 
+/* Say if a comma list (the value of Connection) holds a token, with no case. */
+static int value_has_token(const char *value, const char *token)
+{
+    size_t length = strlen(token);
+
+    while (*value != 0) {
+        size_t n;
+
+        while (*value == ' ' || *value == '\t' || *value == ',')
+            value++;
+        for (n = 0; value[n] != 0 && value[n] != ',' && value[n] != ' ' && value[n] != '\t'; n++)
+            ;
+        if (n == length) {
+            size_t i;
+
+            for (i = 0; i < n; i++)
+                if (value[i] != token[i] && value[i] != token[i] - 32)
+                    break;
+            if (i == n)
+                return 1;
+        }
+        value += n;
+    }
+    return 0;
+}
+
 int host_head_parse(char *text, size_t length, size_t max_body, HostHead *out)
 {
     char *end = strstr(text, "\r\n\r\n"), *line, *next, *space;
@@ -41,6 +67,7 @@ int host_head_parse(char *text, size_t length, size_t max_body, HostHead *out)
     out->path[space - line] = 0;
     if (strcmp(space + 1, "HTTP/1.1") != 0 && strcmp(space + 1, "HTTP/1.0") != 0)
         return 400;
+    out->close = strcmp(space + 1, "HTTP/1.0") == 0;
 
     for (line = next != NULL ? next + 2 : NULL; line != NULL && *line != 0; line = next != NULL ? next + 2 : NULL) {
         char *colon;
@@ -71,6 +98,9 @@ int host_head_parse(char *text, size_t length, size_t max_body, HostHead *out)
                 return 413;
             out->content_length = value;
             seen_length = 1;
+        } else if (head_stricmp(line, "Connection") == 0) {
+            if (value_has_token(colon, "close"))
+                out->close = 1;
         } else if (head_stricmp(line, "Transfer-Encoding") == 0 || head_stricmp(line, "Expect") == 0) {
             return 400;
         }

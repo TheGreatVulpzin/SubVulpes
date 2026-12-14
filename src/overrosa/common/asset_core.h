@@ -13,9 +13,9 @@
 #include "asset_slots.h"
 
 /* The mod API that this build supports. A mod needs min_api in its manifest not above this number. */
-#define ASSET_API 1
-#define ASSET_MAX_MODS 8
-#define ASSET_MAX_ENTRIES 4096
+#define ASSET_API 2
+#define ASSET_MAX_MODS CONTENT_MAX_MODS
+#define ASSET_MAX_ENTRIES CONTENT_SESSION_FILES
 #define ASSET_PATH_SIZE 192
 #define ASSET_NAME_SIZE 64
 #define ASSET_MOD_ROOT "overrosa/mods"
@@ -77,6 +77,18 @@ int asset_core_path(const char *path, char *out, size_t size);
 /* Say if a game path is a world file: the city, a building or a block, or a material picture that
  * the game does not have. A world file changes the simulation. */
 int asset_core_is_world_path(const char *path);
+
+/* One file of a mod: the id of the mod, the game path, and the path of the bytes on the disk (the cache for a session mod). */
+typedef struct AssetFileRef {
+    char mod[ASSET_NAME_SIZE];
+    char path[ASSET_PATH_SIZE];
+    char file[ASSET_PATH_SIZE];
+} AssetFileRef;
+
+/* The files of a world slot folder (for example "items") in the order that the server and the client both use: the mods in the
+ * order of the offer, the files of a mod by name (no case). While a session is on only the session mods count, as for the names
+ * of a world slot. A file of a session mod that is not in the cache is left out. Return the number of files, at most "max". */
+int asset_core_files(const char *folder, AssetFileRef *out, int max);
 
 /* Add to a name list the names that only the mods hold for a slot folder. "names" holds "count"
  * names of ASSET_NAME_SIZE bytes (the names of the game files, with the extension). A name that the

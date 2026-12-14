@@ -53,7 +53,7 @@ static const char *check_csm1(const uint8_t *file, size_t size, CsmView *view)
     verts = word_le(file + 8);
     tris = word_le(file + 16);
     if (verts == 0 || verts > MEDIA_CSM_MAX_VERTS || tris == 0 || tris > MEDIA_CSM_MAX_TRIS)
-        return "the model has no vertex or no triangle, or more than 8192 of them";
+        return "the model has no vertex or no triangle, or more than 8192 vertices or 8192 triangles";
     expected = MEDIA_CSM1_HEADER_SIZE + (size_t)3 * MEDIA_CSM_VEC_SIZE * ((size_t)verts + tris);
     if (size != expected)
         return "the size of the model file does not fit its counts";
@@ -122,7 +122,7 @@ static const char *check_csm2(const uint8_t *file, size_t size, CsmView *view)
     verts = (uint32_t)(vert_size / 12);
     count = (uint32_t)(tris_size / 12);
     if (verts > MEDIA_CSM_MAX_VERTS || count > MEDIA_CSM_MAX_TRIS)
-        return "the model has more than 8192 vertices or triangles";
+        return "the model has more than 8192 vertices or 8192 triangles";
     if (!floats_finite(vert, (size_t)verts * 3))
         return "a number of the model is not finite";
     for (i = 0; i < (size_t)count * 3; i++)
@@ -337,3 +337,94 @@ const char *media_check_png(const uint8_t *file, size_t size)
         return "an indexed PNG has no palette";
     return NULL;
 }
+
+/* ---- compressed pictures ---- */
+
+#define DDS_SIGNATURE TAG('D', 'D', 'S', ' ')
+#define DDS_HEADER_BYTES 124u
+#define DDSD_REQUIRED 0x1007u /* caps, height, width, pixel format */
+#define DDSD_MIPMAPCOUNT 0x20000u
+#define DDSD_LINEARSIZE 0x80000u
+#define DDPF_FOURCC 0x4u
+#define DDSCAPS_COMPLEX 0x8u
+#define DDSCAPS_TEXTURE 0x1000u
+#define DDSCAPS_MIPMAP 0x400000u
+
+size_t media_dds_level_size(uint32_t width, uint32_t height, int format)
+{
+    size_t blocks = (size_t)((width + 3u) / 4u) * (size_t)((height + 3u) / 4u);
+
+    return blocks * (format == MEDIA_DDS_DXT1 ? 8u : 16u);
+}
+
+const char *media_check_dds(const uint8_t *file, size_t size, DdsView *view)
+{
+    uint32_t flags, width, height, count, caps, fourcc, w, h;
+    unsigned level, most;
+    int format;
+    size_t at = MEDIA_DDS_HEADER_SIZE;
+
+    if (size < MEDIA_DDS_HEADER_SIZE)
+        return "the DDS file is shorter than its header";
+    if (word_le(file) != DDS_SIGNATURE)
+        return "the file does not start with DDS";
+    if (word_le(file + 4) != DDS_HEADER_BYTES)
+        return "the DDS header has a wrong size";
+    flags = word_le(file + 8);
+    if ((flags & DDSD_REQUIRED) != DDSD_REQUIRED)
+        return "the DDS header lacks the size or the pixel format";
+    /* The pitch, the depth and the reserved words are not read, so a flag for a volume is refused. */
+    if ((flags & ~(DDSD_REQUIRED | DDSD_MIPMAPCOUNT | DDSD_LINEARSIZE)) != 0)
+        return "the DDS header has a flag that the client does not read";
+    height = word_le(file + 12);
+    width = word_le(file + 16);
+    if (width == 0 || height == 0 || width > MEDIA_PNG_MAX_SIDE || height > MEDIA_PNG_MAX_SIDE)
+        return "the picture is empty or above 4096 by 4096";
+    if ((width & (width - 1u)) != 0 || (height & (height - 1u)) != 0)
+        return "a side of the compressed picture is not a power of two";
+    if (word_le(file + 76) != 32u || (word_le(file + 80) & DDPF_FOURCC) == 0)
+        return "the DDS file has no four character format";
+    fourcc = word_le(file + 84);
+    if (fourcc == TAG('D', 'X', 'T', '1'))
+        format = MEDIA_DDS_DXT1;
+    else if (fourcc == TAG('D', 'X', 'T', '5'))
+        format = MEDIA_DDS_DXT5;
+    else
+        return "the DDS format is not DXT1 or DXT5";
+    caps = word_le(file + 108);
+    if ((caps & DDSCAPS_TEXTURE) == 0 || (caps & ~(DDSCAPS_TEXTURE | DDSCAPS_COMPLEX | DDSCAPS_MIPMAP)) != 0)
+        return "the DDS caps are not those of a plain picture";
+    if (word_le(file + 112) != 0)
+        return "the DDS file is a cube map or a volume";
+    count = (flags & DDSD_MIPMAPCOUNT) != 0 ? word_le(file + 28) : 1u;
+    most = 1;
+    for (w = width > height ? width : height; w > 1u; w >>= 1)
+        most++;
+    if (count == 0 || count > most || count > MEDIA_DDS_MAX_LEVELS)
+        return "the DDS file has a wrong number of levels";
+    w = width;
+    h = height;
+    for (level = 0; level < count; level++) {
+        size_t length = media_dds_level_size(w, h, format);
+
+        if (length > size - at)
+            return "the DDS file is shorter than its levels";
+        if (view != NULL) {
+            view->level[level] = file + at;
+            view->level_size[level] = length;
+        }
+        at += length;
+        w = w > 1u ? w >> 1 : 1u;
+        h = h > 1u ? h >> 1 : 1u;
+    }
+    if (at != size)
+        return "the DDS file has bytes after its last level";
+    if (view != NULL) {
+        view->width = width;
+        view->height = height;
+        view->levels = count;
+        view->format = format;
+    }
+    return NULL;
+}
+
