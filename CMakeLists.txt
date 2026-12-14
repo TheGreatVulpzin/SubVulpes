@@ -7,6 +7,8 @@ endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# The item types, the kick list and the tables of the game take their sizes from src/overrosa/common/content_limits.h.
+add_compile_definitions(SR_OVERROSA_TABLES)
 
 file(GLOB SV_GAME_SOURCES CONFIGURE_DEPENDS src/common/*.c src/net/*.c src/game/*.c src/server/*.c src/plugins/*.c)
 list(APPEND SV_GAME_SOURCES src/platform/os_calls.c)

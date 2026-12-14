@@ -64,7 +64,10 @@ typedef struct BulletType {
     float unk_14;
 } BulletType;
 
-/* Long kick lists share their words with packet records and item types. */
+/* Long kick lists share their words with the packet records. In the native build of OverRosa the
+ * item types and the kick list live in their own arrays (see sr_storage.h). So a long kick list can
+ * never write over the object packet or the item types, and the object packet never writes over
+ * a kicked address. The other builds keep the union, as the original game does. */
 typedef struct SrPacketWorkspace {
     union {
         uint32_t kickedip[SR_MAX_KICKEDIP];
@@ -72,7 +75,9 @@ typedef struct SrPacketWorkspace {
             uint32_t prefix[2064];
             ObjectPacket objectpacket;
             uint8_t gap[12];
+#ifndef SR_OVERROSA_TABLES
             ItemType itemtype[64];
+#endif
         };
     };
     int numofkicked;
@@ -84,7 +89,9 @@ SR_STATIC_ASSERT(sizeof(SrInteriorModel) == 0x2a30, "interior model");
 SR_STATIC_ASSERT(sizeof(SrSurface) == 0x140, "surface");
 SR_STATIC_ASSERT(sizeof(BulletType) == 0x18, "bullet type");
 SR_STATIC_ASSERT(offsetof(SrPacketWorkspace, objectpacket) == 0x2040, "packet workspace");
+#ifndef SR_OVERROSA_TABLES
 SR_STATIC_ASSERT(offsetof(SrPacketWorkspace, itemtype) == 0xee60, "item type workspace");
+#endif
 SR_STATIC_ASSERT(offsetof(SrPacketWorkspace, numofkicked) == 0x28660, "kick list capacity");
 SR_STATIC_ASSERT(sizeof(SrPacketWorkspace) == 0x28664, "packet workspace size");
 
