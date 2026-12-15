@@ -19,7 +19,7 @@ Errors leave game records and output buffers unchanged.
 | `override_input` | Replace four movement axes, buttons, yaw and pitch for 1 to 3600 bot updates. Legacy: new plugins use `SvGameWrite.input_override` (N81), which holds each axis alone, works for a driver and wins over this call. |
 | `release` | Clear the target and input lease. The next update runs the default AI. Repeated release succeeds. |
 | `perception` | Select target body part 1 (torso) or 2 (head). Other indices return `SV_INVALID`. |
-| `aim_mode` | Accept 0 or 1. After the AI update, 1 sets input mask 2 and player `move_mode` 2. Zero clears the mask and sets mode 1. Release and stop restore mode 1. Mode 2 halves base walking speed. |
+| `aim_mode` | Accept 0 or 1. After the AI update, 1 sets player `move_mode` 2 and clears input mask 2 and the arm angle, the posture of a real client that aims: the gun and the head stay on the view. Zero clears the mask and sets mode 1. Release and stop restore mode 1. Mode 2 halves base walking speed. |
 | `shot_chance` | Set the shot chance from 0 to 100 percent. Zero prevents shots. One hundred removes random hesitation. |
 | `street_route` | Set a closed street route of 2 to 64 road points for a seated driver. |
 | `seated_target` | Select the current living body of a player for an armed passenger in seat 1, 2 or 3. |

@@ -3,8 +3,8 @@
 ## Aim posture (N58)
 
 `aim_mode` accepts 0 or 1 for a bot with a consistent body.
-After the bot update, 1 sets input mask 2 and player `move_mode` 2.
-Zero clears that input mask and sets `move_mode` 1.
+After the bot update, 1 sets player `move_mode` 2 and clears input mask 2 and the arm angle, as a real client does when its
+player aims (see below). Zero clears that input mask and sets `move_mode` 1.
 The player simulation copies the mode to the human on the same tick.
 Release and plugin stop restore mode 1 and clear the aim input.
 The host binds cleanup to the player reference and the world reset sequence.
@@ -16,9 +16,25 @@ Input mask 8 multiplies either speed by 0.625.
 These are speed targets in the existing walk code. This change does not change that code.
 The original client was not tested. Client effect unknown.
 
-**The arm angle (2026-11-13).** A bot has no client, so its arm angle (`input_extra[0]`, the `arm_axis` of the human) stays 0. In the aim posture that leaves the gun 0.78 rad (45 degrees) off the view, so every shot missed.
-A probe plugin (`tests/duel_probe.c`, run by `tests/probe_run.ps1`) measured it in the real server: each unit of `arm_axis` turns the gun by 0.5 rad. So `aim_mode` 1 now sets `arm_axis` to 1.56, and 0 sets it back to 0.
-With that, 90 shots at 14 units took a target from 1000 to 21 health. The default hip fire of the game, with no `aim_mode`, also hits.
+**The posture of a real client (2026-12-12).** Until then `aim_mode` 1 also set input mask 2 and an arm angle
+(`input_extra[0]`, the `arm_axis` of the human) of 1.56. Mask 2 turns the chest straight (`human_arms.c`), which left the gun
+0.78 rad off the view, and the arm angle put a two-handed gun back on the view (measured 2026-11-13 with `tests/duel_probe.c`).
+But the arm angle turns the chest and the head by half of it each, so the head looked 1.6 rad away from the view, and
+`ai_assessthreats`, which sees only in front of the head, hardly ever saw an enemy. A one-handed gun (Uzi, Magnum, 9 mm) turned
+the other way, 1.565 rad off the view, and never hit.
+
+A probe plugin read a real player of the original client who aimed with each gun: the client sends walk mode 2, input mask 2
+off and arm angle 0. In mode 2 the chest turns the gun onto the view by itself (swing pi/4, the other way for a one-handed gun),
+and the head stays on the view. `aim_mode` 1 now does the same. The same probe on a bot (rad, at rest):
+
+| Reading | Real player aiming | Bot, old `aim_mode` | Bot, new `aim_mode` |
+| --- | --- | --- | --- |
+| Head minus view | 0.044 to 0.049 | 1.61 | 0.049 |
+| Gun minus view, AK-47 / M-16 / MP5 | 0.011 (M-16) | 0.004 to 0.007 | 0.009 to 0.013 |
+| Gun minus view, Uzi / Magnum / 9 mm | 0.000 to 0.002 (Magnum, 9 mm) | 1.564 to 1.566 | 0.000 to 0.001 |
+
+With a plugin that aims the bots and keeps them in the posture, the bots saw their targets again: 1164 shots with all six guns
+in 6 minutes, against 422 (almost all with pistols) with the old posture.
 A bot does not fire at a human of its own team that stands in its line of fire (`friend_in_line` in `player_ai.c`). In the world mode every human starts in team 7, so two bots in the same team never shoot each other. Put the target in another team.
 
 ## Driver chase (N59)

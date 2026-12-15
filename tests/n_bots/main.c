@@ -100,8 +100,9 @@ int main(int argc, char **argv)
     sv_ai_after_player(bot);
     playersimulation();
     CHECK(sr_players[bot].move_mode == 2);
-    /* The aim posture needs an arm angle, or the gun points 0.78 rad off the view (measured in the real server). */
-    CHECK(sr_players[bot].input_extra[0] > 1.5f && sr_players[bot].input_extra[0] < 1.6f);
+    /* The aim posture has walk mode 2, input bit 2 off and no arm angle. */
+    CHECK((sr_players[bot].input_buttons & 2u) == 0);
+    CHECK(sr_players[bot].input_extra[0] == 0.0f);
     CHECK(sr_humans[sr_players[bot].human_id].move_mode == 2);
     CHECK(sr_players[driver].ai_chase == 1);
     CHECK(sr_humans[dead_human].despawn_timer == 100);
