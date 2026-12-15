@@ -40,6 +40,9 @@ void logicsimulation_driving(void);
 void logicsimulation_world(void);
 void logicsimulation_round(void);
 void ai_assessthreats(int player, int human);
+/* 1 when a teammate of the bot, or a human that its team takes as a teammate (human.ai_friend), is within range of the
+ * human of the bot and on the line from start to end. */
+int ai_friend_in_line(int player, int human, vec3 *start, vec3 *end, float range);
 void playerai(int player);
 
 /* Each team occupies 0x117c bytes in the game state. */

@@ -6,6 +6,7 @@
 
 #include "ai_car.h"
 #include "collide.h"
+#include "plugin_props.h"
 #include "random.h"
 #include "sr_math.h"
 #include "sr_os.h"
@@ -26,6 +27,18 @@ static float threat_distance(const vec3 *a, const vec3 *b)
     return (float)x87_sqrt(sum);
 }
 
+/* Takes a human out of the threat list of a bot. The list keeps no order, so the last entry fills the hole. */
+static void forget_threat(Player *p, int human)
+{
+    int j;
+    for (j = 0; j < p->num_threats; ++j)
+        if (p->threats[j].human == human) {
+            --p->num_threats;
+            memcpy(&p->threats[j], &p->threats[p->num_threats], sizeof(Threat));
+            return;
+        }
+}
+
 void ai_assessthreats(int player, int human)
 {
     Player *p;
@@ -43,8 +56,15 @@ void ai_assessthreats(int player, int human)
         vec3 d;
         float len, sum, dot;
         if (!enemy->active || enemy->health <= 0 || enemy->player_id == -1 ||
-            sr_players[enemy->player_id].team == p->team ||
-            !(vectordistance(&enemy->bones[2].pos, &me->bones[2].pos) < sv_ai_sight(player)))
+            sr_players[enemy->player_id].team == p->team)
+            continue;
+        /* A plugin can make the bots of a team take this human as a teammate (human.ai_friend): it stops being a
+         * threat at once, so the bot does not keep shooting until the threat cools down. */
+        if (sv_props_ai_friend(k, p->team)) {
+            forget_threat(p, k);
+            continue;
+        }
+        if (!(vectordistance(&enemy->bones[2].pos, &me->bones[2].pos) < sv_ai_sight(player)))
             continue;
         for (j = 0; j < p->num_threats; ++j)
             if (p->threats[j].human == k)
@@ -118,13 +138,14 @@ void ai_assessthreats(int player, int human)
         }
 }
 
-static int friend_in_line(int player, int human, vec3 *start, vec3 *end, float range)
+int ai_friend_in_line(int player, int human, vec3 *start, vec3 *end, float range)
 {
     int n;
     for (n = 0; n < SR_HUMAN_CAPACITY; ++n) {
         Human *other = &sr_humans[n];
         if (n != human && other->active && other->player_id != -1 &&
-            sr_players[other->player_id].team == sr_players[player].team &&
+            (sr_players[other->player_id].team == sr_players[player].team ||
+             sv_props_ai_friend(n, sr_players[player].team)) &&
             vectordistance(&other->bones[2].pos, &sr_humans[human].bones[2].pos) < range &&
             lineintersecthuman(n, &start->x, &end->x, 0.25f))
             return 1;
@@ -229,7 +250,7 @@ void playerai(int player)
                 fabs((double)angulardistance(pitch_aim, p->input_pitch)) < 0.125) {
                 vec3 end;
                 scaleaddvectors(&end, &h->bones[8].pos, &h->bones[8].rot[1], -64.0f);
-                if (!friend_in_line(player, human, &h->bones[8].pos, &end, 128.0f) && sv_ai_shot(player, 0))
+                if (!ai_friend_in_line(player, human, &h->bones[8].pos, &end, 128.0f) && sv_ai_shot(player, 0))
                     p->input_buttons |= 1;
             }
         }
@@ -281,7 +302,7 @@ void playerai(int player)
                 fabs((double)angulardistance(pitch_aim, p->input_pitch)) < 0.125) {
                 vec3 end;
                 scaleaddvectors(&end, &sr_items[mag].pos, &sr_items[mag].rot[2], -64.0f);
-                if (!friend_in_line(player, human, &sr_items[mag].pos, &end, 64.0f) && sv_ai_shot(player, 1) &&
+                if (!ai_friend_in_line(player, human, &sr_items[mag].pos, &end, 64.0f) && sv_ai_shot(player, 1) &&
                     (!lineintersectobject(car, &sr_items[mag].pos.x, &end.x, 0) ||
                      object->faces[g_intersect.face].is_window == 1))
                     p->input_buttons |= 1;
