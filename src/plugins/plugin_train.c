@@ -28,7 +28,7 @@ typedef struct {
 
 static Speed speeds[SPEED_MAX];
 /* The tick of the last contact plus one, for each object. 0 means that the host saw none. */
-static uint32_t contact_tick[SR_MAX_OBJECT];
+static uint32_t contact_tick[SR_OBJECT_CAPACITY];
 
 void sv_train_contact(int obj)
 {

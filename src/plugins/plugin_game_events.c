@@ -9,7 +9,7 @@
 #include <string.h>
 
 /* The player whose bullet hit the human last, or -1. It lives as long as the human. */
-static int32_t last_hit[SR_MAX_HUMAN];
+static int32_t last_hit[SR_HUMAN_CAPACITY];
 
 static uint32_t now(void)
 {

@@ -76,7 +76,7 @@ static struct {
     SvEntity human;
     uint64_t reset;
     int first;
-} despawn_restore[SR_MAX_HUMAN];
+} despawn_restore[SR_HUMAN_CAPACITY];
 
 static SvResult despawn_check(int32_t index, SvValue value)
 {
@@ -103,7 +103,7 @@ static struct {
     uint64_t reset;
     int32_t mask;
     vec3 target[2];
-} arms[SR_MAX_HUMAN];
+} arms[SR_HUMAN_CAPACITY];
 
 /* Forgets an entry of another human or of an older world, so a reused slot starts with no pose. */
 static void arm_fresh(int32_t index)
@@ -157,7 +157,7 @@ static struct {
     SvEntity human;
     uint64_t reset;
     float scale;
-} walks[SR_MAX_HUMAN];
+} walks[SR_HUMAN_CAPACITY];
 
 /* Forgets an entry of another human or of an older world, so a reused slot walks at the speed of the game. */
 static void walk_fresh(int32_t index)
