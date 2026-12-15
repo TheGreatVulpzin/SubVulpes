@@ -254,7 +254,7 @@ static SvResult SV_CALL write_item_create(SvOwner owner, uint32_t type, SvVector
     at.y = position.y;
     at.z = position.z;
     index = createitem((int)type, &at, NULL, rotation);
-    if (index >= SR_MAX_ITEM)
+    if (index >= SR_ITEM_CAPACITY)
         return SV_LIMIT;
     *item = sv_entity_at(SV_ENTITY_ITEM, (int32_t)index);
     sv_made_add(owner, SV_ENTITY_ITEM, *item);
@@ -290,7 +290,7 @@ static int in_chain(int32_t item, int32_t ancestor)
 {
     int depth;
     for (depth = 0; item != -1; ++depth) {
-        if (item == ancestor || depth >= SR_MAX_ITEM)
+        if (item == ancestor || depth >= SR_ITEM_CAPACITY)
             return 1;
         item = sr_items[item].parent_item;
     }
@@ -444,7 +444,7 @@ static SvResult SV_CALL write_human_remove(SvOwner owner, SvEntity human)
     if (player >= 0 && sr_players[player].is_bot)
         return SV_DENIED;
     if (hu->vehicle_id != -1) {
-        if (hu->vehicle_id < 0 || hu->vehicle_id >= SR_MAX_OBJECT || !sr_objects[hu->vehicle_id].active)
+        if (hu->vehicle_id < 0 || hu->vehicle_id >= SR_OBJECT_CAPACITY || !sr_objects[hu->vehicle_id].active)
             return SV_STATE;
         human_leavevehicle(index);
     }
@@ -465,7 +465,7 @@ static SvResult SV_CALL write_vehicle_exit(SvOwner owner, SvEntity human, int32_
     if (stop != 0 && stop != 1)
         return SV_INVALID;
     hu = &sr_humans[index];
-    if (hu->vehicle_id < 0 || hu->vehicle_id >= SR_MAX_OBJECT || !sr_objects[hu->vehicle_id].active)
+    if (hu->vehicle_id < 0 || hu->vehicle_id >= SR_OBJECT_CAPACITY || !sr_objects[hu->vehicle_id].active)
         return SV_STATE;
     human_leavevehicle(index);
     if (stop)
@@ -511,7 +511,7 @@ static SvResult SV_CALL write_vehicle_enter(SvOwner owner, SvEntity human, SvEnt
         return SV_INVALID;
     if (hu->vehicle_id != -1 || hu->health < 1)
         return SV_STATE;
-    for (other = 0; other < SR_MAX_HUMAN; ++other)
+    for (other = 0; other < SR_HUMAN_CAPACITY; ++other)
         if (sr_humans[other].active && sr_humans[other].vehicle_id == oi && sr_humans[other].vehicle_seat == seat)
             return SV_CONFLICT;
     hu->vehicle_id = oi;

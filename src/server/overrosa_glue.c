@@ -289,7 +289,7 @@ static void hold_unlink_human(int player)
 {
     Player *p = &sr_players[player];
 
-    if (p->human_id >= 0 && p->human_id < SR_MAX_HUMAN && sr_humans[p->human_id].player_id == player) {
+    if (p->human_id >= 0 && p->human_id < SR_HUMAN_CAPACITY && sr_humans[p->human_id].player_id == player) {
         sr_humans[p->human_id].player_id = -1;
         p->human_id = -1;
         createevent_updateplayer(player);

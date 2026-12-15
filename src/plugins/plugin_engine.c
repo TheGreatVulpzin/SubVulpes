@@ -63,7 +63,7 @@ static void apply(uint32_t index, uint32_t object_type, const SvEngineValue *val
     if (rows[index].scope == SV_ENGINE_PER_TYPE) {
         float copied = (float)((double)value->value.real * rows[index].factor);
         memcpy((char *)&sr_data_objecttype[object_type] + rows[index].type_offset, &value->value.real, sizeof(float));
-        for (i = 0; i < SR_MAX_OBJECT; ++i)
+        for (i = 0; i < SR_OBJECT_CAPACITY; ++i)
             if (sr_objects[i].active && sr_objects[i].type == (int32_t)object_type)
                 memcpy((char *)&sr_objects[i] + rows[index].object_offset, &copied, sizeof copied);
     } else {

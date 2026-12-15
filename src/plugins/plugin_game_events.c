@@ -128,7 +128,7 @@ void sv_game_log_kick(const char *name)
 
 void sv_game_event_spawn(int player, int human)
 {
-    if (human < 0 || human >= SR_MAX_HUMAN)
+    if (human < 0 || human >= SR_HUMAN_CAPACITY)
         return;
     last_hit[human] = -1;
     sv_damage_reset_human(human);
@@ -141,13 +141,13 @@ void sv_game_event_death(int human)
 {
     SvEntity killer = 0;
     int owner, player;
-    if (human < 0 || human >= SR_MAX_HUMAN)
+    if (human < 0 || human >= SR_HUMAN_CAPACITY)
         return;
     player = sr_humans[human].player_id;
     owner = last_hit[human];
     if (owner >= 0 && owner < SR_MAX_PLAYER && sr_players[owner].active) {
         int body = sr_players[owner].human_id;
-        if (body >= 0 && body < SR_MAX_HUMAN && body != human && sr_humans[body].active)
+        if (body >= 0 && body < SR_HUMAN_CAPACITY && body != human && sr_humans[body].active)
             killer = sv_entity_at(SV_ENTITY_HUMAN, body);
     }
     if (logged(player)) {
@@ -195,19 +195,19 @@ void sv_game_event_account_save(int account, int reason)
 
 void sv_game_event_hit(int human, int owner)
 {
-    if (human < 0 || human >= SR_MAX_HUMAN)
+    if (human < 0 || human >= SR_HUMAN_CAPACITY)
         return;
     last_hit[human] = owner;
 }
 
 static SvEntity player_of(int human)
 {
-    return human >= 0 && human < SR_MAX_HUMAN ? sv_entity_at(SV_ENTITY_PLAYER, sr_humans[human].player_id) : 0;
+    return human >= 0 && human < SR_HUMAN_CAPACITY ? sv_entity_at(SV_ENTITY_PLAYER, sr_humans[human].player_id) : 0;
 }
 
 void sv_game_event_vehicle(int human, int object, int seat, int entered)
 {
-    if (!sv_plugins_wants(SV_EVENT_VEHICLE) || human < 0 || human >= SR_MAX_HUMAN || object < 0 || object >= SR_MAX_OBJECT)
+    if (!sv_plugins_wants(SV_EVENT_VEHICLE) || human < 0 || human >= SR_HUMAN_CAPACITY || object < 0 || object >= SR_OBJECT_CAPACITY)
         return;
     sv_events_post_ex(SV_EVENT_VEHICLE, now(), player_of(human), sv_entity_at(SV_ENTITY_HUMAN, human), 0, 0,
         sv_entity_at(SV_ENTITY_OBJECT, object), seat, entered);
@@ -217,7 +217,7 @@ void sv_game_event_vehicle(int human, int object, int seat, int entered)
 int sv_game_shot_rounds(int item)
 {
     int rounds, i, children;
-    if (item < 0 || item >= SR_MAX_ITEM)
+    if (item < 0 || item >= SR_ITEM_CAPACITY)
         return 0;
     rounds = sr_items[item].ammo;
     children = sr_items[item].num_children;
@@ -225,7 +225,7 @@ int sv_game_shot_rounds(int item)
         children = 8;
     for (i = 0; i < children; ++i) {
         int child = sr_items[item].children[i];
-        if (child >= 0 && child < SR_MAX_ITEM && sr_items[child].ammo > 0)
+        if (child >= 0 && child < SR_ITEM_CAPACITY && sr_items[child].ammo > 0)
             rounds += sr_items[child].ammo;
     }
     return rounds;
@@ -233,7 +233,7 @@ int sv_game_shot_rounds(int item)
 
 void sv_game_event_shot(int item, int human)
 {
-    if (!sv_plugins_wants(SV_EVENT_SHOT) || item < 0 || item >= SR_MAX_ITEM || human < 0 || human >= SR_MAX_HUMAN)
+    if (!sv_plugins_wants(SV_EVENT_SHOT) || item < 0 || item >= SR_ITEM_CAPACITY || human < 0 || human >= SR_HUMAN_CAPACITY)
         return;
     sv_events_post_ex(SV_EVENT_SHOT, now(), player_of(human), sv_entity_at(SV_ENTITY_HUMAN, human), 0,
         sv_entity_at(SV_ENTITY_ITEM, item), 0, sr_items[item].type, sv_game_shot_rounds(item));
@@ -241,7 +241,7 @@ void sv_game_event_shot(int item, int human)
 
 void sv_game_event_object_gone(int object)
 {
-    if (!sv_plugins_wants(SV_EVENT_OBJECT_GONE) || object < 0 || object >= SR_MAX_OBJECT)
+    if (!sv_plugins_wants(SV_EVENT_OBJECT_GONE) || object < 0 || object >= SR_OBJECT_CAPACITY)
         return;
     sv_events_post_ex(SV_EVENT_OBJECT_GONE, now(), 0, 0, 0, 0, sv_entity_at(SV_ENTITY_OBJECT, object),
         sr_objects[object].type, sr_objects[object].color);
@@ -249,7 +249,7 @@ void sv_game_event_object_gone(int object)
 
 void sv_game_event_item(int item, int human, int slot, int in)
 {
-    if (!sv_plugins_wants(SV_EVENT_ITEM) || item < 0 || item >= SR_MAX_ITEM || human < 0 || human >= SR_MAX_HUMAN)
+    if (!sv_plugins_wants(SV_EVENT_ITEM) || item < 0 || item >= SR_ITEM_CAPACITY || human < 0 || human >= SR_HUMAN_CAPACITY)
         return;
     sv_events_post_ex(SV_EVENT_ITEM, now(), player_of(human), sv_entity_at(SV_ENTITY_HUMAN, human), 0,
         sv_entity_at(SV_ENTITY_ITEM, item), 0, slot, in);

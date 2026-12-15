@@ -77,7 +77,7 @@ void human_collisionhuman(int human)
     float len, inv;
     int o, i, j;
 
-    for (o = human + 1; o < SR_MAX_HUMAN; o++) {
+    for (o = human + 1; o < SR_HUMAN_CAPACITY; o++) {
         const Human *other = &sr_humans[o];
         const vec3 *p = &other->bones[0].pos;
 

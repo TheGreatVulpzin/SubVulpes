@@ -32,7 +32,7 @@ void deletehuman(uint32_t human)
     Event *ev;
     int p, s, k;
 
-    if (human >= SR_MAX_HUMAN)
+    if (human >= SR_HUMAN_CAPACITY)
         return;
     hu = &sr_humans[human];
     p = hu->player_id;

@@ -27,10 +27,10 @@ static void command(const char *arguments)
 
 static void engine_force(int new_truck)
 {
-    int active[SR_MAX_OBJECT], i;
+    int active[SR_OBJECT_CAPACITY], i;
     Object *boosted = &sr_objects[old_truck], *baseline = &sr_objects[new_truck];
     /* Isolate one native engine pass from the other system fixtures. */
-    for (i = 0; i < SR_MAX_OBJECT; ++i) {
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i) {
         active[i] = sr_objects[i].active;
         sr_objects[i].active = i == old_truck || i == new_truck;
     }
@@ -44,7 +44,7 @@ static void engine_force(int new_truck)
     baseline->engine_power = 852;
     boosted->engine_rpm = baseline->engine_rpm = 0;
     boosted->throttle = baseline->throttle = 0;
-    for (i = 0; i < SR_MAX_OBJECT; ++i)
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i)
         sr_objects[i].active = active[i];
 }
 

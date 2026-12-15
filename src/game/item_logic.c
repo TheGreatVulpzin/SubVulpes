@@ -176,7 +176,7 @@ static void phone_dial(Item *it, int item)
 
     it->phone_number = 0;
     it->cooldown = PHONE_REDIAL;
-    for (j = 0; j < SR_MAX_ITEM; j++) {
+    for (j = 0; j < SR_ITEM_CAPACITY; j++) {
         Item *other = &sr_items[j];
 
         if (other->active != 0 && j != item && other->type == ITEM_CELL_PHONE &&
@@ -227,7 +227,7 @@ static void phone_use(Item *it, int item)
     int j;
 
     if (other == -1) {
-        for (j = 0; j < SR_MAX_ITEM; j++) {
+        for (j = 0; j < SR_ITEM_CAPACITY; j++) {
             Item *caller = &sr_items[j];
 
             if (caller->active != 0 && j != item && caller->type == ITEM_CELL_PHONE && caller->linked_item == item) {
@@ -298,7 +298,7 @@ static void bandage_logic(Item *it)
     int target = -1;
     int h;
 
-    for (h = 0; h < SR_MAX_HUMAN; h++) {
+    for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
         const Human *hu = &sr_humans[h];
 
         if (hu->active != 0 && hu->health > -5 && (hu->bleeding != 0 || hu->health < 10)) {
@@ -324,7 +324,7 @@ void itemlogic(void)
 {
     int i;
 
-    for (i = 0; i < SR_MAX_ITEM; i++) {
+    for (i = 0; i < SR_ITEM_CAPACITY; i++) {
         Item *it = &sr_items[i];
 
         if (it->active == 0)

@@ -140,7 +140,7 @@ static SvResult arm_target_set(int32_t index, uint32_t slot, SvVector value)
 
 int sv_props_arm_target(int32_t human, int32_t side, float target[3])
 {
-    if ((uint32_t)human >= SR_MAX_HUMAN || (uint32_t)side > 1 || !arms[human].owner ||
+    if ((uint32_t)human >= SR_HUMAN_CAPACITY || (uint32_t)side > 1 || !arms[human].owner ||
         !(arms[human].mask & (1 << side)) || arms[human].reset != sv_game_reset_sequence() ||
         sv_entity_resolve(SV_ENTITY_HUMAN, arms[human].human) != human)
         return 0;
@@ -193,7 +193,7 @@ static SvResult walk_check(int32_t index, SvValue value)
 
 float sv_props_walk_scale(int32_t human)
 {
-    if ((uint32_t)human >= SR_MAX_HUMAN || !walks[human].owner || walks[human].reset != sv_game_reset_sequence() ||
+    if ((uint32_t)human >= SR_HUMAN_CAPACITY || !walks[human].owner || walks[human].reset != sv_game_reset_sequence() ||
         sv_entity_resolve(SV_ENTITY_HUMAN, walks[human].human) != human || !walk_body(human))
         return 1.0f;
     return walks[human].scale;
@@ -206,7 +206,7 @@ static struct {
     SvEntity human;
     uint64_t reset;
     int32_t mask;
-} friends[SR_MAX_HUMAN];
+} friends[SR_HUMAN_CAPACITY];
 
 /* Forgets an entry of another human or of an older world, so a reused slot is a normal target again. */
 static void friend_fresh(int32_t index)
@@ -228,7 +228,7 @@ static void *human_ai_friend(int32_t i, uint32_t s)
 
 int sv_props_ai_friend(int32_t human, int32_t team)
 {
-    if ((uint32_t)human >= SR_MAX_HUMAN || (uint32_t)team > 7 || !friends[human].owner ||
+    if ((uint32_t)human >= SR_HUMAN_CAPACITY || (uint32_t)team > 7 || !friends[human].owner ||
         friends[human].reset != sv_game_reset_sequence() ||
         sv_entity_resolve(SV_ENTITY_HUMAN, friends[human].human) != human)
         return 0;
@@ -797,18 +797,18 @@ void sv_props_release(SvOwner owner)
     uint32_t id, slot;
     int i;
     /* The arms of the humans of a stopped plugin go back to the targets of the game. */
-    for (i = 0; i < SR_MAX_HUMAN; ++i)
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
         if (arms[i].owner == owner)
             memset(&arms[i], 0, sizeof arms[i]);
     /* The humans of a stopped plugin walk at the speed of the game again. */
-    for (i = 0; i < SR_MAX_HUMAN; ++i)
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
         if (walks[i].owner == owner)
             memset(&walks[i], 0, sizeof walks[i]);
     /* The bots take the humans of a stopped plugin as targets again. */
-    for (i = 0; i < SR_MAX_HUMAN; ++i)
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
         if (friends[i].owner == owner)
             memset(&friends[i], 0, sizeof friends[i]);
-    for (i = 0; i < SR_MAX_HUMAN; ++i) {
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i) {
         if (despawn_restore[i].owner != owner)
             continue;
         if (despawn_restore[i].reset == sv_game_reset_sequence() &&

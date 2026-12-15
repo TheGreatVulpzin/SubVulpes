@@ -38,7 +38,7 @@ static SvResult context(SvOwner owner, int write)
 static int basic_phone(int32_t index)
 {
     const Item *item;
-    if ((uint32_t)index >= SR_MAX_ITEM)
+    if ((uint32_t)index >= SR_ITEM_CAPACITY)
         return 0;
     item = &sr_items[index];
     return item->active && item->type == ITEM_CELL_PHONE &&
@@ -52,7 +52,7 @@ static int incoming(int32_t item, int32_t *caller)
 {
     int32_t i;
     *caller = -1;
-    for (i = 0; i < SR_MAX_ITEM; ++i)
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i)
         if (sr_items[i].active && sr_items[i].linked_item == item) {
             if (i == item || *caller != -1 || !basic_phone(i))
                 return 0;
@@ -100,7 +100,7 @@ static SvResult holder(int32_t item, SvEntity *human)
         int32_t container = phone->parent_item;
         if (container == -1)
             return SV_OK;
-        if ((uint32_t)container >= SR_MAX_ITEM || container == item || !sr_items[container].active ||
+        if ((uint32_t)container >= SR_ITEM_CAPACITY || container == item || !sr_items[container].active ||
             slot < 0 || slot >= 8 || sr_items[container].num_children < 0 || sr_items[container].num_children > 8 ||
             slot >= sr_items[container].num_children || sr_items[container].children[slot] != item)
             return SV_STATE;
@@ -109,7 +109,7 @@ static SvResult holder(int32_t item, SvEntity *human)
                 ++found;
         return found == 1 ? SV_OK : SV_STATE;
     }
-    if (phone->parent_item != -1 || (uint32_t)parent >= SR_MAX_HUMAN || !sr_humans[parent].active ||
+    if (phone->parent_item != -1 || (uint32_t)parent >= SR_HUMAN_CAPACITY || !sr_humans[parent].active ||
         (uint32_t)slot >= 8)
         return SV_STATE;
     for (i = 0; i < 8; ++i) {
@@ -414,7 +414,7 @@ static SvResult deliver_call(int32_t item)
 
 void sv_shop_phone_digit_added(int32_t item)
 {
-    if ((uint32_t)item < SR_MAX_ITEM && decisions_open(digit_event)) {
+    if ((uint32_t)item < SR_ITEM_CAPACITY && decisions_open(digit_event)) {
         if (!digit_waiting[item])
             ++digit_count;
         digit_waiting[item] = sv_entity_at(SV_ENTITY_ITEM, item);
@@ -430,7 +430,7 @@ int sv_shop_phone_call_wait(int32_t item)
 {
     SvEntity reference;
     int result;
-    if ((uint32_t)item >= SR_MAX_ITEM)
+    if ((uint32_t)item >= SR_ITEM_CAPACITY)
         return 0;
     if (!decisions_open(call_event)) {
         sv_action_cancel(call_event, item);
@@ -454,7 +454,7 @@ void sv_shop_poll(void)
     int32_t i, item, peer;
     if (!digit_count)
         return;
-    for (i = 0; i < (int32_t)SR_MAX_ITEM; ++i) {
+    for (i = 0; i < (int32_t)SR_ITEM_CAPACITY; ++i) {
         SvEntity reference = digit_waiting[i], human;
         if (!reference)
             continue;

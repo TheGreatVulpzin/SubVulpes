@@ -227,7 +227,7 @@ static SvResult SV_CALL read_object(SvOwner owner, SvEntity entity, SvObjectStat
     if (o->num_wheels < 0 || o->num_wheels > 32 || o->num_wheel_bodies < 0 ||
         o->num_wheel_bodies > 16 || o->num_seats < 0 || o->num_seats > 7)
         return SV_FAILED;
-    for (i = 0; i < SR_MAX_HUMAN && o->num_seats > 0; ++i) {
+    for (i = 0; i < SR_HUMAN_CAPACITY && o->num_seats > 0; ++i) {
         const Human *h = &sr_humans[i];
         if (!h->active || h->vehicle_id != index || h->vehicle_seat < 0 || h->vehicle_seat >= o->num_seats)
             continue;
@@ -383,11 +383,11 @@ static void line_run(vec3 from, vec3 to, uint32_t flags, int32_t ignore, SvLineH
             keep_hit(&best, SV_HIT_LEVEL, 0, 0, -1);
     }
     if (flags & SV_LINE_OBJECTS)
-        for (i = 0; i < SR_MAX_OBJECT; ++i)
+        for (i = 0; i < SR_OBJECT_CAPACITY; ++i)
             if (sr_objects[i].active && lineintersectobject(i, &from.x, &to.x, 1))
                 keep_hit(&best, SV_HIT_OBJECT, SV_ENTITY_OBJECT, i, -1);
     if (flags & SV_LINE_HUMANS)
-        for (i = 0; i < SR_MAX_HUMAN; ++i)
+        for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
             if (sr_humans[i].active && i != ignore && lineintersecthuman(i, &from.x, &to.x, 0.0f))
                 keep_hit(&best, SV_HIT_HUMAN, SV_ENTITY_HUMAN, i, sr_data_intersect.tri_particles[0]);
     sr_data_intersect = saved;

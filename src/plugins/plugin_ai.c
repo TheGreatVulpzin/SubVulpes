@@ -83,7 +83,7 @@ static int live_control(int32_t index)
 static SvResult writable(int32_t index)
 {
     int human = sr_players[index].human_id;
-    if ((uint32_t)human >= SR_MAX_HUMAN || !sr_humans[human].active ||
+    if ((uint32_t)human >= SR_HUMAN_CAPACITY || !sr_humans[human].active ||
         sr_humans[human].player_id != index)
         return SV_STATE;
     /* Foot points have no road topology. Never send them to ai_playercar. */
@@ -303,7 +303,7 @@ static SvResult SV_CALL release(SvOwner owner, SvEntity bot)
 static SvResult body_state(int32_t index)
 {
     int human = sr_players[index].human_id;
-    if ((uint32_t)human >= SR_MAX_HUMAN || !sr_humans[human].active ||
+    if ((uint32_t)human >= SR_HUMAN_CAPACITY || !sr_humans[human].active ||
         sr_humans[human].player_id != index)
         return SV_STATE;
     return SV_OK;
@@ -474,13 +474,13 @@ static double distance_squared(SvVector a, SvVector b)
 static int street_clear(SvVector position, double human_gap2, double object_gap2)
 {
     int i;
-    for (i = 0; i < SR_MAX_OBJECT; ++i)
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i)
         if (sr_objects[i].active) {
             vec3 p = sr_objects[i].pos;
             if (distance_squared(position, (SvVector){p.x, p.y, p.z}) < object_gap2)
                 return 0;
         }
-    for (i = 0; i < SR_MAX_HUMAN; ++i)
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
         if (sr_humans[i].active) {
             vec3 p = sr_humans[i].pos;
             if (distance_squared(position, (SvVector){p.x, p.y, p.z}) < human_gap2)
@@ -682,7 +682,7 @@ static int seat_state(int32_t index, int driver)
     if (body_state(index) != SV_OK)
         return 0;
     h = &sr_humans[sr_players[index].human_id];
-    if ((uint32_t)h->vehicle_id >= SR_MAX_OBJECT)
+    if ((uint32_t)h->vehicle_id >= SR_OBJECT_CAPACITY)
         return 0;
     o = &sr_objects[h->vehicle_id];
     if (!o->active || o->health <= 0 || o->type < 0 || o->type > 9 ||
@@ -1038,13 +1038,13 @@ static int armed_passenger(int32_t index)
     if (h->inventory[0].count != 1)
         return 0;
     item = h->inventory[0].items[0];
-    if ((uint32_t)item >= SR_MAX_ITEM || !sr_items[item].active)
+    if ((uint32_t)item >= SR_ITEM_CAPACITY || !sr_items[item].active)
         return 0;
     gun = &sr_items[item];
     if ((uint32_t)gun->type >= SV_ITEM_TYPE_COUNT || !sr_itemtypes[gun->type].is_gun || gun->num_children != 1)
         return 0;
     mag = gun->children[0];
-    return (uint32_t)mag < SR_MAX_ITEM && sr_items[mag].active && sr_items[mag].parent_item == item;
+    return (uint32_t)mag < SR_ITEM_CAPACITY && sr_items[mag].active && sr_items[mag].parent_item == item;
 }
 
 static SvResult SV_CALL set_seated_target(SvOwner owner, SvEntity bot, SvEntity player)

@@ -329,7 +329,7 @@ void ai_playercar(int player, int object)
 
   /* The other objects close in front: change lane (a chase car) or keep behind them. Most
    * objects are not active, so the loop only tests the flag and leaves the work to a helper. */
-  for (j = 0, oj = objs; j < 1024; j++, oj++)
+  for (j = 0, oj = objs; j < SR_OBJECT_CAPACITY; j++, oj++)
     if (j != object && oj->active)
       near_object(p, o, oj, &dc, &target);
 

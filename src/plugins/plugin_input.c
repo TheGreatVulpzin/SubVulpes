@@ -153,7 +153,7 @@ static int finite_in(float value, float low, float high)
 static int body_of(int32_t index, int32_t *human)
 {
     int h = sr_players[index].human_id;
-    if ((uint32_t)h >= SR_MAX_HUMAN || !sr_humans[h].active || sr_humans[h].player_id != index ||
+    if ((uint32_t)h >= SR_HUMAN_CAPACITY || !sr_humans[h].active || sr_humans[h].player_id != index ||
         sr_humans[h].health <= 0)
         return -1;
     *human = h;
@@ -163,7 +163,7 @@ static int body_of(int32_t index, int32_t *human)
 static SvEntity vehicle_of(int32_t human)
 {
     int v = sr_humans[human].vehicle_id;
-    return (uint32_t)v < SR_MAX_OBJECT ? sv_entity_at(SV_ENTITY_OBJECT, v) : 0;
+    return (uint32_t)v < SR_OBJECT_CAPACITY ? sv_entity_at(SV_ENTITY_OBJECT, v) : 0;
 }
 
 static int override_live(const Override *o, int32_t index)
