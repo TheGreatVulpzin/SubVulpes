@@ -4,6 +4,8 @@ A native plugin is a Windows x86 DLL. The server loads it and calls its entry po
 The API gives a plugin logs, commands, events and 13 capability tables for game reads and writes.
 The public headers are in the `include/` folder of the SDK.
 
+A plugin can also be a Lua script. See [the SDK quick start](sdk.md) and [Lua plugins](sdk-lua.md). The rest of this page applies to both kinds.
+
 Start with [the first plugin guide](sdk-first-steps.md). The [game API](plugin-game-api.md) describes copied snapshots,
 entity references, writes and property rows. The [manifest page](plugin-manifest.md) lists the keys of `plugin.ini`.
 
@@ -79,7 +81,7 @@ Worker-thread calls return `SV_STATE`.
 - `status` copies tick, player count, bot count and uptime into `SvStatus`. Set its `size` first.
 - `command` registers a unique name and callback with public, admin or local permission. The host reserves `plugins`.
 - `subscribe` replaces the module subscription. The mask may hold `SV_EVENT_TICK`, `SV_EVENT_STOP` and the game events `SV_EVENT_LOST`, `SV_EVENT_SPAWN`, `SV_EVENT_DEATH` and `SV_EVENT_LEAVE`, `SV_EVENT_CHAT`, `SV_EVENT_JOIN`, `SV_EVENT_PHONE_DIGIT` and `SV_EVENT_PHONE_CALL` and `SV_EVENT_CONFIG` (the change of a live setting of the plugin). A zero mask removes it. For a chat or join event the callback may answer `SV_DENIED` to drop the text or the player. For every other event `SV_DENIED` is a failure. `SV_EVENT_DAMAGE` is the exception that needs `unsafe_events=1`. Its callback can only read, and it answers `SV_OK`, `SV_DENIED` or a new amount in the field `new_amount` of `SvDamageEvent`. A game event record starts with the `SvEvent` of this ABI and has a larger `size`. See `sv_game_events.h` and [plugin events](plugin-events.md).
-- `get_api` obtains a versioned capability table within the current callback context. Game reads also need world readiness. The table `SvPlugins` (`SV_API_PLUGINS`, header `sv_plugins_api.h`) lets a plugin offer an API to other plugins and give a reason when it refuses to start. A library gets `SV_DENIED` for the game tables.
+- `get_api` obtains a versioned capability table within the current callback context. Game reads also need world readiness. The table `SvPlugins` (`SV_API_PLUGINS`, header `sv_plugins_api.h`) lets a plugin offer an API to other plugins and give a reason when it refuses to start. A library gets `SV_DENIED` for the game tables. A library that wants Lua plugins to call it offers a Lua bridge (`sv_lua_bridge.h`, see [the bridge](sdk-lua-bridge.md)).
 - `sv_drive.h` is a helper, not a table: inline code that steers a car toward a point or a target with `SvGameWrite.input_override`. See [the drive helper](game/bot-controls.md#drive-helper-of-the-sdk-sv_driveh).
 
 The limits are 32 modules and 128 commands across the host.

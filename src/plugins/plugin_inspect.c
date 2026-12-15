@@ -221,7 +221,7 @@ static HANDLE dev_stop_event, dev_warning_thread;
 
 static void dev_warning(void)
 {
-    sv_log("WARNING: Developer mode is active. Approval is not saved for future sessions.");
+    sv_warn("[Plugins] Developer mode is on. Approval is not saved for future sessions");
 }
 
 static DWORD WINAPI dev_warnings(void *unused)

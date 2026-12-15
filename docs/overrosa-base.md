@@ -2,7 +2,13 @@
 
 Plan to give SubVulpes Server (SVS) and the Workshop a base for the mods of OverRosa 0.1.
 OverRosa is a client that loads content from the server. Its host library runs inside a server.
-Status on 2026-12-04: steps 1 and 2 are done. Steps 3 to 9 are not started. See the table "Steps".
+Status on 2026-12-08: steps 1, 2, 3 and 5 are done, and the world hash is in the key of the saved world.
+Step 4 is done for the core: the vendored host, the option, the glue, the packet filter, the policy, the mod list
+marks and the consent motd, icon and detail lines work. Steps 6 to 9 are done. The owner tested a real OverRosa
+client against the server and it worked. The owner also tested the original game client (2026-12-09).
+The address override (request 1) is built in OverRosa (pull request 17, `HostModOverride`), and the glue uses it since
+the pin of 2026-12-08 (OverRosa `39bc56e`). The files of a mod are never rewritten. The player list stays off by decision of the owner.
+See the table "Steps".
 
 ## The option
 
@@ -14,7 +20,7 @@ There is no `subvulpes.ini` in SVS: `sv_main_loop_install` in `main_loop.c` is d
 
 | State | What happens |
 | --- | --- |
-| Off (default) | No host, no thread, no TCP socket, no packet filter, no new log line, no new launcher text. Same as today. |
+| Off (default) | No host, no thread, no TCP socket, no packet filter, no new log line, no new launcher text and no map mod: the folder `overrosa/mods` stays unread. Same as today. |
 | On | The server runs the OverRosa host (UDP filter on the game port, HTTP on the same TCP port). It reads the mod list, `host.ini` and the map mods. The launcher shows the mod list, the host policy and the map notice. |
 
 The host also stays off when the option is on and the mod list is empty.
@@ -34,7 +40,8 @@ A fetch at build time (as for Speex) needs the network, so CI and a clean checko
 - `tools/overrosa/update.ps1 -From <OverRosa checkout> -Tag vX.Y.Z` copies the files and writes the pin. It refuses a dirty checkout or a commit that is not the tag.
 - `tools/ci/check_overrosa_pin.py` compares each file with the pin. `check_repo.py` calls it. A hand edit fails CI.
   So the file rules (`media_check.c`, `map_check.c`, `mod_manifest.c`) are never forked. A change goes to OverRosa first.
-- First pin: `v0.1.0`. Newer commits of OverRosa are not a release.
+- First pin: the branch `modular-s1` at commit `6762b58` (the user chose the modular work over a tag).
+  The update script pins a commit, not a moving branch.
 
 **Name clash.** OverRosa `files.h` differs from the SVS one (it adds `sr_name_ok` and `checkfilespec`).
 So the vendored files build as a CMake OBJECT library with their own include order, and the SVS game code never sees `src/overrosa/`.
@@ -55,14 +62,78 @@ The build option is on for release builds. The runtime option decides whether th
 | Step | Result | State |
 | --- | --- | --- |
 | 1 | This page. | Done |
-| 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. The content rules and the hashes wait for step 3. |
-| 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Not started |
-| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Not started |
-| 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Not started |
-| 6 | Design for the holding game. Code only if small and safe. | Not started |
-| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Not started |
-| 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Not started |
-| 9 | Docs: `plugin-store.md`, Workshop README. | Not started |
+| 2 | `kind=mod` valid in `plugin.ini`, with `min_api` and `requires`. `--mod-validate-folder`. 81 tests: good mod, bad id, `..`, `scripts/`, links, code files. | Done. |
+| 3 | Pack source: `.svmod` or Workshop item to a checked folder, as a `HostFs`. Hostile archive rules. Tests. | Done for `.svmod`: the format ([svmod.md](svmod.md)), the reader with the hostile rules and the hashes, `--mod-unpack`, and a Python test. |
+| 4 | Option, glue, mod list in config (id, required or optional, address), `host.ini` options, and the fields of the consent screen (see below). | Done for the core: the option, the vendored host, the glue, the packet filter, the policy, the mod list marks ([mods.ini](#the-mod-list)) and the consent motd, icon and detail lines. The address override (request 1) is done. The player list and the launcher are open. |
+| 5 | Map mods before level load. `host_catalog_world_hash` in the key of the saved world. Mod list change while running: map stays, log asks for a restart. | Done for the core: `asset_mods_set` runs before `leveleditor_load`, and the block/city/building loaders read through `asset_open`/`asset_list`. A client that cannot load maps is refused. The key of the query reply mixes the world hash, so a map change gives a new world. |
+| 6 | Design for the holding game. Code only if small and safe. | Done for vanilla clients: the join goes through, the glue removes the human link, sends a chat message every 0.7 s and drops the connection after 30 s. An OverRosa client without map support keeps the refusal. |
+| 7 | Launcher: switch, mod list tab, policy, map notice. Test on and off. | Done: the switch "OverRosa Compatibility" (with the Restart required badge), "Allow Vanilla Clients" with the choice "If Not Allowed" (Refuse or Holding Game), the text fields and the **Map** choice in the Game section live in Server Settings, and the page Save writes `user/overrosa.ini` and `overrosa/host.ini`. The Map choice enables the chosen map mod and moves the other map mods to `overrosa/disabled`. With the mode on, the Plugins tab becomes Plugins & Mods and the table lists the mods of `overrosa/mods` with a Category column and a Required column (Map, Owner, All, Manifest or No). "Install Plugin/Mod…" (one button for both) unpacks a `.svmod`, and the switch of a mod moves its folder between `overrosa/mods` and `overrosa/disabled`. |
+| 8 | Workshop: kind `mod`, `tools/build_mod.ps1`, index fields, template. | Done: the builder reads the `mods/` folders, checks `mod.ini` (id, name, version, min_api, license) and the data-only rule, packs `packages/<id>-<version>.svmod` with `tools/build_mod.ps1`, and writes `kind=mod`, `min_api`, `requires`, `map` and the package. `templates/mod/` starts a mod. |
+| 9 | Docs: `plugin-store.md`, Workshop README. | Done: the index fields of a mod, the kinds, the layout, the mods section and the template. |
+
+## The mod list
+
+The owner sets the marks in `overrosa/mods.ini`, next to the mods folder. One `key=value` per line, `#`
+and `;` are comments. The server gives the marks to the host as overrides (`HostModOverride`), and the host
+applies them while it scans. The files of the mod stay as the author wrote them.
+
+| Key | Use |
+| --- | --- |
+| `required=<id>` | Mark one mod required. |
+| `optional=<id>` | Mark one mod optional. |
+| `require_all=1` | Mark every mod required. It wins over `optional`. |
+
+A mod that no line names keeps the `required=` of its `mod.ini`. The address override is per file: the
+client tries the GitHub raw address of the file first (offload), then the server. The server builds
+those addresses from the file list of the mod and gives them to the host as an override. There is no zip and the client
+does not read `.svmod`.
+
+A mod change (add, remove or edit) needs a restart, like a plugin. The files `motd.txt`, `icon.png` and
+`host.ini` reload while the server runs, and so do the consent detail lines. A map mod keeps the host
+off until the asset layer of step 5 loads it on the server.
+
+## The key of the saved world
+
+SVS keeps no world file. The game builds the level from the seed and from `data/city.sbc`, and the
+server saves only the accounts (`user/server.srk`). The key in the header of that save is the identity
+of the world for a client: `createclientaccount` makes the account ids of a player from the key, so a
+client that sees another key makes another account.
+
+With a map mod, the query reply sends a key that mixes the key of the save with
+`host_catalog_world_hash`:
+
+- The same map gives the same key on each start, so the players keep their accounts.
+- Another map gives another key, so each client makes new account ids. The accounts of the old map
+  stay in the file, unused. That is the new world that the plan asks for.
+- Removing the map mods returns the key of the save, so the server returns to its own accounts.
+- A mod with no map file (a texture or a sound) does not change the key.
+- The save keeps its random key. Only the query reply changes, so the file and the rest of the
+  server stay as they are.
+
+The hook is `sr_world_key_hook` in `src/net/server.h`. The glue sets it when a mod brings a map file,
+and a build without the host keeps it NULL. The list of the item mods with their versions is not in
+the key yet; it comes with the item ids of the plugin API.
+
+## The policy (host.ini)
+
+`overrosa/host.ini`, next to the mods folder, sets what the server does with each client. The file
+reloads while the server runs. A missing file means accept every client.
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `overrosa` | `accept`, `ignore` (no mods) or `refuse`: what a client with OverRosa gets. The launcher sets no value for it; it stays `accept` unless the owner edits the file. | `accept` |
+| `vanilla` | `accept`: a client without OverRosa may join, when no mod changes the map. `refuse`: the server turns it away. | `accept` |
+| `holding` | How a vanilla client is turned away: `1` the holding game, `0` a plain refusal. | `1` |
+| `holding_text` | The chat text of the holding game, at most 256 characters. The game shows 63 characters in one line, so the glue wraps the text at a space. | Your client is incompatible with this server. Please download the OverRosa client at https://github.com/TheGreatVulpzin/OverRosa |
+| `refusal` | The text of a refused client, at most 128 characters. | This server does not take this client. |
+| `connections`, `connections_per_ip` | The limits of the HTTP service. | The defaults of the host. |
+
+The launcher writes these keys in Server Settings, in the OverRosa section.
+
+`overrosa=` is an advanced key. The launcher does not write it and keeps the value that the owner sets.
+`accept` is the normal value: the host still refuses a client that cannot load a required mod or the map.
+`ignore` lets an OverRosa client join without the mods (for debugging). `refuse` closes the server to every
+OverRosa client.
 
 ## Required mods
 
@@ -73,7 +144,7 @@ The owner decides what a player must have. Three levels, from the strongest:
 3. **All required.** The key `require_all=1` makes every mod required. It overrides the marks `optional` of single mods.
 
 A player without a required mod cannot join. A player without an optional mod joins with the default file.
-The adapter writes the final mark into `required=` of the staged `mod.ini`. The launcher shows the final mark and why (map, owner, all).
+The adapter gives the final mark to the host as an override of `required`. The launcher shows the final mark and why (map, owner, all).
 
 ## Fields of the consent screen (step 4, proposed)
 
@@ -81,9 +152,9 @@ The host takes these fields from the server. Each one is checked by the host, an
 
 | Field | Source in SVS | Default |
 | --- | --- | --- |
-| Message of the day (up to 256 characters) | `user/overrosa/motd.txt`, or a box in the launcher | Empty |
-| Server image (PNG, up to 256 KB) | `user/overrosa/icon.png` | None |
-| Detail lines (game mode, map) | Built from the game state and the map name | On |
+| Message of the day (up to 256 characters) | `overrosa/motd.txt`. The launcher has the box **MOTD Message** in Server Info (250 characters at most). | Empty |
+| Server image (PNG, up to 256 KB) | `overrosa/icon.png`. The launcher has **Server Image** in Server Info, with a preview, **Choose…** and **Remove**. | None |
+| Detail lines (server name) | Built from the game state | On |
 | Names of the players | The player table, read at each offer | **Off.** The consent screen shows them to people who have not joined yet. |
 | List of plugins | The active plugins (`hide_plugins`) | **Hidden.** It shows how the server is set up. |
 
@@ -101,33 +172,64 @@ With the option off, only the plugin part runs and the plugin gets `SV_UNAVAILAB
 | `id`, `name`, `version`, `author`, `license`, `icon` | the same keys |
 | `kind=mod`, `side=client` | none (a mod is always client data) |
 | `api` | `min_api` (OverRosa API number) |
-| mod list mark `required` | `required=1` (the adapter writes it into the staged copy) |
+| mod list mark `required` | `required=1` (the adapter sets it as an override) |
 | `requires=<mod id> <min version>[, ...]` | `requires` (same text; OverRosa ignores it today, request 6) |
 | `library`, `live`, `capabilities`, `runtime`, `entry` | refused: a mod holds data only |
 
 A mod has no code. The adapter refuses `scripts/`, executables and archives inside the mod.
 
-## Clients without OverRosa (step 6, notes)
+## Step 6: holding game
 
-The host drops the join of a vanilla client on a map server. The player sees only "Connecting...".
-`HOST_HOLD` lets the server send such a client to a game of its own. Design comes in step 6.
+A client that cannot play the map (vanilla, or no map support) sees a game and a message, not
+"Connecting..." forever. The owner's idea: the server tricks the client into showing a map, sends a
+chat message, and kicks the client after a few seconds.
+
+The host drops the join of a `HOST_HOLD` decision, so the glue accepts the client and holds it in the
+game (`overrosa_server_tick` in `src/server/overrosa_glue.c`, one call each tick):
+
+1. A vanilla client is allowed when the owner allows vanilla clients and no mod changes the map. When
+   it is not allowed, the server turns it away with the style of `holding`: the holding game, or a plain
+   refusal. `holding=0` turns the holding game off. An OverRosa client without map support keeps the
+   refusal, because the offer would name the map mod that it cannot load.
+2. The client joins, so it receives the world from its own files. The glue removes the human link of
+   the held player, so it does not move, hit anything or trade. The client sends normal input, which the
+   game needs to start the state packets after the new game packet. A vanilla client may wait for a
+   state packet before it sends input, so after the new game packet the glue moves the game id of the
+   held connection to the round: the state packets then start.
+3. The glue writes the holding text on the client about every 0.7 seconds, as chat lines of at most 63
+   characters. The text repeats until the kick, so it stays in the chat. The default text points to the
+   OverRosa repository: "Your client is incompatible with this server. Please download the OverRosa
+   client at https://github.com/TheGreatVulpzin/OverRosa". The owner changes it with `holding_text` in
+   `host.ini` or in the launcher. The glue does not move the event ack of the client: the client needs
+   the events of the join to end its "Synchronizing..." screen.
+4. After 30 seconds the glue drops the connection (the old `idle_ticks` path). It does not block the
+   address, so the player can install OverRosa and join again.
+
+Limits:
+- The client's default map and the server's mod map differ. The objects sit at odd places.
+- The held player stays in the player table for 30 seconds, with an account.
+- A client that cannot load the map must not crash on the world. The original game client was not
+  tested yet. A synthetic vanilla client (46-byte joins, zero inputs, real event acks) proved the
+  policy hold, the join, the state packets, the message text and the kick.
 
 ## Done and open
 
 | Done | Open |
 | --- | --- |
-| The plan, the option and the vendored copy choice. | The vendored copy, its pin and its CI check (step 4). |
-| `kind=mod`, `min_api`, `requires`, `--mod-validate-folder`, 81 tests. | The content rules and the hashes of a mod (step 3). |
-| The design of the plugin API for mod content. | The code of that API. It waits for S2 and S3 of OverRosa. |
-| The design of the required marks, the consent fields and bundles. | The config file `user/overrosa.ini`, the glue, the map loading, the launcher (steps 4 to 7). |
-| | A test with a real OverRosa client. Nothing was run against one yet. |
-| | The Workshop side (step 8): no change was made in `SubVulpes-Workshop`. |
+| The plan, the option and the vendored host with its pin and CI check (steps 1 and 4). | The address override (request 1) and the player list (step 4). |
+| `kind=mod`, `min_api`, `requires` and `--mod-validate-folder` (step 2). | The code of the plugin API for mod content. It waits for S2 and S3 of OverRosa. |
+| The `.svmod` reader, `--mod-unpack` and its test (step 3). | A test with the original client and with a real OverRosa client. Nothing ran against them yet. |
+| The glue, the mod list marks, the consent fields, the map loading and the world key (steps 4 and 5). | |
+| The holding game for vanilla clients (step 6). | |
+| The launcher with the switch in Server Settings, the mods in Plugins & Mods and the enable switch of a mod (step 7). | |
+| The Workshop side: `kind=mod`, `tools/build_mod.ps1`, the index fields and the template (step 8). | |
+| The docs of the mod kind and of the Workshop (step 9). | |
 
 ## Requests for OverRosa
 
 For the owner to decide later. No change was made in OverRosa.
 
-1. **The `required` mark and the address live in files of the mod** (`mod.ini`, `urls.txt`). The server owner wants to set them in the server config. Request: a field in the host API, or a mod list parameter, that overrides `required` and adds addresses. Until then the adapter stages a copy of the mod with those files rewritten.
+1. **The `required` mark and the address live in files of the mod** (`mod.ini`, `urls.txt`). The server owner wants to set them in the server config. Request: a field in the host API, or a mod list parameter, that overrides `required` and adds addresses. Done: `HostModOverride` (pull request 17), used by the glue.
 2. **`host_net.c` is Windows only and holds the file system and sockets.** Request: the declaration of `sr_name_ok` in its own header, so a vendored copy need not take `files.h`.
 3. **No archive reader.** Request: say if `overrosa_pack` will read a `.svmod`. SVS does it in step 3.
 4. **A shared reader for item files** (`items/<name>.ini`) in `src/common`, so the SVS server reads the record with the code of the client. Also a call that gives the host the item numbers before the server builds its tables.
@@ -138,6 +240,12 @@ For the owner to decide later. No change was made in OverRosa.
 ## Plugin API for mod content (design only)
 
 Nothing here is built. It follows the plan `docs/modular.md` of OverRosa (slices S1 to S7). Every call is a new table of the plugin API, named `SvOverRosa`, with its own capability `overrosa` and the danger level `high`.
+
+**A plugin that depends on OverRosa (decided 2026-12-08).** A plugin may use these calls even when it ships no mod, for example to play a sound or to show a widget. That plugin makes the server depend on OverRosa. This is allowed, and the docs of the plugin must say it: the manifest names the capability `overrosa`, and the page of the plugin says that OverRosa is required. With `overrosa_compat` off, the calls do nothing and return `SV_UNAVAILABLE`, so the plugin does not crash. A vanilla client gets no effect from the calls.
+
+**A bridge to remove the dependency (idea, 2026-12-08).** A bridge plugin, like ViaVersion in Minecraft, can translate each call for a client that has no OverRosa: a sound becomes a base sound, a widget becomes a chat line, a new item becomes its stand-in. A call with no vanilla equivalent is dropped. The plugin then names `overrosa=optional` and the server runs without OverRosa. The vanilla client sees a picture of the effect, not the effect. The design is in OverRosa `docs/modular.md` (section 7). It is not built.
+
+**Widened limits in the existing calls (decided 2026-12-09).** The existing calls of the plugin API stay as they are, and they grow with OverRosa. When `overrosa_compat` is on, a call that has a fixed numeric limit today (for example the item type number of the item and shop calls) takes the larger limit of OverRosa. When it is off, the limit and the error are the same as today. A new table is for what is genuinely new (names of mod content, client state, sound and widget calls). A plugin that only needs bigger numbers uses the old calls and needs no new capability. This does not break the ABI: a table or a record only grows at its end, and a limit is not a field. Every limit and table size sits in one file of OverRosa (`limits.h`), so a test can change it. OverRosa builds and tests the larger tables first. SVS follows, with the list in OverRosa `docs/svs-followups.md`.
 
 ### 1. Names and calls
 
@@ -176,7 +284,7 @@ The mod `demo-gun` has `items/rifle.ini`, a model, a texture and a sound. What S
 
 1. **The shop call.** A plugin calls `shop_add(shop, "demo-gun:rifle", price)`. SVS has `SvGameShop`. The new call takes the item number from the registry and writes the same record of the shop. The price in the file of the mod is the default.
 2. **The item id.** The first free number after the base items, in the order of the offer (27 are used, so ids 27 to 63). The host gives the number to the game before the server builds its item table, so the table is the same as on the client. The server reads the file `items/rifle.ini` with the same reader as the client (request 4). SVS must change nothing in the simulation: it reads the record from the table.
-3. **The saved world.** An item id is saved in the world, and the id depends on the mods. So the key of the saved world has the world hash (step 5) and the list of the item mods with their versions. A change gives a new world, and the log asks for a restart. A world that has an item of a mod that is gone loads the item as nothing, and the log says so.
+3. **The saved world.** An item id is saved in the world, and the id depends on the mods. So the key of the saved world has the world hash (step 5) and the list of the item mods with their versions. The hash part is done; the list of the item mods comes with the item ids. A change gives a new world, and the log asks for a restart. A world that has an item of a mod that is gone loads the item as nothing, and the log says so.
 4. **A client without OverRosa.** The item changes the wire (a type number above the base range), so the host refuses or holds that client, as for a map mod. With the holding game (step 6) it sees the holding game. With an optional mod and a stand-in, it sees the base gun.
 5. **The shop price and the budget.** The shop price comes from the plugin. The fire delay and the bullets come from the file, and the server and client both read them.
 

@@ -18,10 +18,15 @@ namespace SubVulpes
         Control statsRow;
         TableLayoutPanel serverLayout;
         FlatButton restartButton, killButton;
-        Dropdown levelBox;
         SearchBox consoleSearch;
         TextField commandBox;
         string levelFilter = "all";
+        // The groups of log lines that the Filter menu hides. The names are in LogGroups.
+        readonly HashSet<string> hiddenGroups = new HashSet<string>();
+        IconButton filterButton;
+        // The log view keeps the first two numbers of an IP address (a region, not a person) and hides the rest. The log file and the lines in memory keep the real text.
+        bool hideIps = true;
+        static readonly Regex IpAddress = new Regex(@"\b(\d{1,3})\.(\d{1,3})(\.\d{1,3}){2}\b");
         bool consoleExpanded;
         int dashHeight = 196, dashWidth = 290, errorCount, warnCount;
         bool graphShown = true;
@@ -39,9 +44,9 @@ namespace SubVulpes
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, dashHeight));
-            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
             page.Controls.Add(ServerToolbar(), 0, 0);
             page.Controls.Add(StatsPanel(), 0, 1);
             page.Controls.Add(ConsoleBar(), 0, 2);
@@ -187,22 +192,35 @@ namespace SubVulpes
 
         Control ConsoleBar()
         {
-            var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 6, 0, 4) };
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+            var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 6, 0, 8) };
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            levelBox = new Dropdown(138) { Anchor = AnchorStyles.Left, Height = 34 };
-            levelBox.Items.AddRange(new object[] { "All levels", "Info", "Warnings", "Errors" });
-            string[] keys = { "all", "i", "w", "e" };
-            levelBox.SelectedIndex = 0;
-            levelBox.SelectedIndexChanged += delegate { levelFilter = keys[levelBox.SelectedIndex]; RenderConsole(); };
-            UI.Tips.SetToolTip(levelBox, "Filter by log level.");
             consoleSearch = new SearchBox(240) { Height = 34 };
             UI.Tips.SetToolTip(consoleSearch, "Filter the log by text.");
             consoleSearch.TextChanged += delegate { RenderConsole(); };
-            bar.Controls.Add(levelBox, 0, 0);
-            bar.Controls.Add(consoleSearch, 1, 0);
+            filterButton = new IconButton("filter");
+            hideIps = settings.Get("log_hide_ip", "1") != "0";
+            foreach (string name in settings.Get("log_hidden", "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                if (Array.IndexOf(LogGroups, name) >= 0) hiddenGroups.Add(name);
+            filterButton.Click += delegate { FilterMenu(); };
+            UpdateFilterButton();
+            bar.Controls.Add(consoleSearch, 0, 0);
             return bar;
+        }
+
+        // Another program can hold the clipboard for a moment. The call tries again a few times, then tells the user.
+        bool CopyText(string text)
+        {
+            try
+            {
+                Clipboard.SetDataObject(text, true, 10, 100);
+                return true;
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                MessageBox.Show(this, "The text was not copied. Another program uses the clipboard. Try again.", "Copy", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
         }
 
         Control ConsoleBox()
@@ -219,7 +237,7 @@ namespace SubVulpes
             clear.Caption = "Clear the console.";
             save.Caption = "Save the log to a file.";
             clear.Click += delegate { ClearConsole(); };
-            copy.Click += delegate { if (console.TextLength > 0) Clipboard.SetText(console.Text); };
+            copy.Click += delegate { if (console.TextLength > 0) CopyText(console.Text); };
             save.Click += async delegate { await SaveLog(); };
             expand.Click += delegate
             {
@@ -229,20 +247,20 @@ namespace SubVulpes
                 expand.Glyph = consoleExpanded ? "collapse" : "expand";
                 expand.Invalidate();
             };
-            IconButton[] icons = { expand, copy, clear, save };
-            // The icons float in the top right corner, the same distance from the top and from the right edge.
+            IconButton[] icons = { expand, filterButton, copy, save, clear };
+            // The icons float in the top right corner, left of the scroll bar of the console.
             foreach (var icon in icons) { holder.Controls.Add(icon); icon.BringToFront(); }
             holder.Resize += delegate
             {
                 for (int i = 0; i < icons.Length; i++)
-                    icons[i].Location = new Point(holder.Width - 8 - (icons.Length - i) * 28 - (icons.Length - 1 - i) * 6, 8);
+                    icons[i].Location = new Point(holder.Width - SystemInformation.VerticalScrollBarWidth - 8 - (icons.Length - i) * 28 - (icons.Length - 1 - i) * 6, 8);
             };
             return holder;
         }
 
         Control CommandRow()
         {
-            var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 8, 0, 0) };
+            var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 8, 0, 12) };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88));
             commandBox = new TextField(200, false) { Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 8, 0), Height = 34 };
@@ -259,18 +277,92 @@ namespace SubVulpes
 
         // ------------------------------------------------------------ console text
 
+        // The server writes "[12:34:56] [WARN]: text". The level comes from that tag. A line without it (the banner) is INFO.
+        static readonly Regex LevelTag = new Regex(@"^\[\d\d:\d\d:\d\d\] \[(INFO|WARN|ERROR)\]: ");
+
         static string LevelOf(string line)
         {
-            if (Regex.IsMatch(line, @"\b(ERROR|FATAL|CRASH)\b|[Ff]ailed|[Cc]annot")) return "e";
-            if (Regex.IsMatch(line, @"\bWARN(ING)?\b|[Ww]arning")) return "w";
-            return "i";
+            Match m = LevelTag.Match(line);
+            if (!m.Success) return "i";
+            return m.Groups[1].Value == "ERROR" ? "e" : m.Groups[1].Value == "WARN" ? "w" : "i";
+        }
+
+        // The groups for the Filter menu. The server writes these lines in fixed forms, so the form tells the group.
+        static readonly string[] LogGroups = { "Chat", "Joins and leaves", "Deaths", "Rounds", "Commands", "Plugins" };
+        static readonly Regex ChatLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: (\[Phone\] |\[Dead\] )?<[^>]*> ");
+        static readonly Regex JoinLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .* (is joining from \d+\.\d+\.\d+\.\d+ as an? (vanilla|OverRosa) client|left the game)$");
+        static readonly Regex DeathLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .*( died| was killed by .*)$");
+        static readonly Regex RoundLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: Round \d+ (started|ended)$");
+        static readonly Regex CommandLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[INFO\]: .* issued command: /");
+        static readonly Regex PluginLine = new Regex(@"^\[\d\d:\d\d:\d\d\] \[(INFO|WARN|ERROR)\]: \[(Plugins|[a-z0-9_]+(\.[a-z0-9_]+)+)\] ");
+
+        // A chat line starts with the name in angle brackets, so a player cannot write a line of another group.
+        static string GroupOf(string line)
+        {
+            if (ChatLine.IsMatch(line)) return "Chat";
+            if (CommandLine.IsMatch(line)) return "Commands";
+            if (JoinLine.IsMatch(line)) return "Joins and leaves";
+            if (DeathLine.IsMatch(line)) return "Deaths";
+            if (RoundLine.IsMatch(line)) return "Rounds";
+            if (PluginLine.IsMatch(line)) return "Plugins";
+            return "";
+        }
+
+        void FilterMenu()
+        {
+            var menu = Dropdown.Menu();
+            menu.ShowCheckMargin = true;
+            string[] levelNames = { "All levels", "Info", "Warnings", "Errors" };
+            string[] levelKeys = { "all", "i", "w", "e" };
+            for (int i = 0; i < levelNames.Length; i++) {
+                string key = levelKeys[i];
+                var item = new ToolStripMenuItem(levelNames[i]) { Checked = levelFilter == key, ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+                item.Click += delegate { levelFilter = key; UpdateFilterButton(); RenderConsole(); };
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new ToolStripSeparator());
+            var ipItem = new ToolStripMenuItem("Hide IP addresses") { Checked = hideIps, ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+            ipItem.Click += delegate {
+                hideIps = !hideIps;
+                settings.Set("log_hide_ip", hideIps ? "1" : "0");
+                settings.Save();
+                RenderConsole();
+            };
+            menu.Items.Add(ipItem);
+            menu.Items.Add(new ToolStripSeparator());
+            foreach (string group in LogGroups) {
+                string name = group;
+                var item = new ToolStripMenuItem(name) { Checked = !hiddenGroups.Contains(name), ForeColor = UI.T.Fg, Padding = new Padding(2, 4, 2, 4) };
+                item.Click += delegate {
+                    if (!hiddenGroups.Remove(name)) hiddenGroups.Add(name);
+                    settings.Set("log_hidden", string.Join("|", hiddenGroups.ToArray()));
+                    settings.Save();
+                    UpdateFilterButton();
+                    RenderConsole();
+                };
+                menu.Items.Add(item);
+            }
+            menu.Show(filterButton, new Point(0, filterButton.Height));
+        }
+
+        void UpdateFilterButton()
+        {
+            filterButton.Active = hiddenGroups.Count > 0 || levelFilter != "all";
+            filterButton.Caption = filterButton.Active ? "Filter the log. A filter is on." : "Filter the log by level and by group.";
+            filterButton.Invalidate();
+        }
+
+        string LineText(string[] line)
+        {
+            return hideIps ? IpAddress.Replace(line[1], "$1.$2.x.x") : line[1];
         }
 
         bool ShowsLine(string[] line)
         {
+            if (hiddenGroups.Count > 0 && line.Length > 2 && line[2].Length > 0 && hiddenGroups.Contains(line[2])) return false;
             if (levelFilter != "all" && line[0] != levelFilter) return false;
             string term = consoleSearch == null ? "" : consoleSearch.Text.Trim();
-            return term.Length == 0 || line[1].IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+            return term.Length == 0 || LineText(line).IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         void PutLine(string[] line)
@@ -278,7 +370,7 @@ namespace SubVulpes
             Color color = line[0] == "w" ? UI.T.Warn : line[0] == "e" ? UI.T.Bad : UI.T.ConsoleFg;
             console.SelectionStart = console.TextLength;
             console.SelectionColor = color;
-            console.AppendText(line[1] + "\n");
+            console.AppendText(LineText(line) + "\n");
         }
 
         void RenderConsole()
@@ -303,7 +395,7 @@ namespace SubVulpes
             // The plugin list lines are for the table, not for people.
             if (line.StartsWith("PLUGIN\t", StringComparison.Ordinal) || line.StartsWith("SETTING\t", StringComparison.Ordinal)) return;
             string shown = RedactLog(line, config.Get("serverpassword", ""));
-            var entry = new[] { LevelOf(shown), shown };
+            var entry = new[] { LevelOf(shown), shown, GroupOf(shown) };
             if (entry[0] == "e") { errorCount++; stats.Set("Errors", errorCount.ToString()); }
             else if (entry[0] == "w") { warnCount++; stats.Set("Warnings", warnCount.ToString()); }
             logLines.Add(entry);
@@ -335,8 +427,12 @@ namespace SubVulpes
         void ShowSpeed(double ticks, int players, string bots)
         {
             stats.Set("Tick rate", ticks.ToString("0.0", CultureInfo.InvariantCulture) + " ticks/s");
-            stats.Set("Lowest minute", speeds.Min().ToString("0.0", CultureInfo.InvariantCulture));
-            chart.Values = speeds.Skip(Math.Max(0, speeds.Count - AreaChart.Slots)).ToArray();
+            if (speeds.Count > 0)
+                stats.Set("Lowest minute", speeds.Min().ToString("0.0", CultureInfo.InvariantCulture));
+            // The graph gets one value for each second.
+            rates.Add(ticks);
+            if (rates.Count > AreaChart.Slots) rates.RemoveAt(0);
+            chart.Values = rates.ToArray();
             chart.Invalidate();
             if (players < 0) return;
             stats.Set("Players", players.ToString() + (bots != "0" ? " (+" + bots + " bots)" : ""));

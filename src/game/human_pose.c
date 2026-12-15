@@ -14,6 +14,7 @@
 #define g_xaxis sr_data_xaxis /* (1 0 0) */
 #define g_body sr_data_body   /* the bone tree: the parent and the offset of each bone */
 
+#define NUM_HUMANS SR_HUMAN_CAPACITY
 #define NUM_BONES 15
 #define MAX_KNEE 0.785398185f /* pi / 4 */
 

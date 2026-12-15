@@ -184,7 +184,7 @@ static float bullet_find_hit(Bullet *b, Hit *hit)
     float best = 1.0f;
     int h, o;
 
-    for (h = 0; h < 0x200; h++) {
+    for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
         int pid = sr_humans[h].player_id;
 
         if (sr_humans[h].active != 0 && lineintersecthuman(h, &b->pos_prev.x, &b->pos.x, 0.0f) &&
@@ -199,7 +199,7 @@ static float bullet_find_hit(Bullet *b, Hit *hit)
             hit->human = h;
         }
     }
-    for (o = 0; o < 0x400; o++) {
+    for (o = 0; o < SR_OBJECT_CAPACITY; o++) {
         if (g_object[o].active != 0 && lineintersectobject(o, &b->pos_prev.x, &b->pos.x, 1) &&
             g_intersect.fraction < best) {
             memcpy(&hit->pos, g_intersect.pos, sizeof hit->pos);
@@ -229,7 +229,7 @@ void bulletsimulation(void)
         b->pos_prev = b->pos;
         b->vel.y = (float)(b->vel.y - b->gravity);
         s = bullet_speed(b);
-        f = (float)(-s * s * g_bullettypes[b->type].drag);
+        f = (float)(-s * s * bullettype_get(b->type)->drag);
         normalizevector(&n, &b->vel);
         hit.human = -1;
         hit.object = -1;

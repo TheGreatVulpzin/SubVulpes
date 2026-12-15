@@ -52,7 +52,8 @@ def main():
     for name, reason in bad:
         print(f'{name}: {reason}')
     print(f'{len(files)} files checked, {len(bad)} problem(s)')
-    return bool(bad)
+    pin = subprocess.run(['python', '-I', 'tools/ci/check_overrosa_pin.py'], cwd=ROOT)
+    return bool(bad) or pin.returncode != 0
 
 
 if __name__ == '__main__':

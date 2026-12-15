@@ -7,9 +7,20 @@ endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# The item types, the kick list and the tables of the game take their sizes from src/overrosa/common/content_limits.h.
+add_compile_definitions(SR_OVERROSA_TABLES)
 
 file(GLOB SV_GAME_SOURCES CONFIGURE_DEPENDS src/common/*.c src/net/*.c src/game/*.c src/server/*.c src/plugins/*.c)
 list(APPEND SV_GAME_SOURCES src/platform/os_calls.c)
+# Lua 5.4 runs the script plugins. tools/sdk/fetch_runtimes.py --only lua fetches it into build/runtimes, with a pinned hash. Without it the
+# server builds, and a Lua plugin cannot start.
+set(SV_LUA_DIR "${CMAKE_SOURCE_DIR}/build/runtimes/lua-5.4.9/src")
+set(SV_LUA_SOURCES)
+if(EXISTS "${SV_LUA_DIR}/lua.h")
+    file(GLOB SV_LUA_SOURCES CONFIGURE_DEPENDS "${SV_LUA_DIR}/*.c")
+    list(REMOVE_ITEM SV_LUA_SOURCES "${SV_LUA_DIR}/lua.c" "${SV_LUA_DIR}/luac.c")
+    list(APPEND SV_GAME_SOURCES ${SV_LUA_SOURCES})
+endif()
 # Speex gives the voice encoder of voice_play. tools/voice/fetch_speex.ps1 fetches it into third_party/speex. Without it the server builds
 # and voice_play answers SV_INCOMPATIBLE.
 set(SV_SPEEX_DIR "${CMAKE_SOURCE_DIR}/third_party/speex")
@@ -23,7 +34,8 @@ if(EXISTS "${SV_SPEEX_DIR}/libspeex/speex.c")
     list(APPEND SV_GAME_SOURCES ${SV_SPEEX_SOURCES})
 endif()
 add_executable(subvulpes-server
-    src/standalone/main.c src/platform/x87_math.c
+    src/standalone/main.c src/standalone/banner.c src/standalone/server_log.c src/standalone/server_status.c
+    src/platform/x87_math.c
     ${SV_GAME_SOURCES})
 target_include_directories(subvulpes-server PRIVATE
     src/include src/platform src/common src/net src/game src/plugins)
@@ -36,6 +48,16 @@ target_compile_options(subvulpes-server PRIVATE /W4 /WX /utf-8)
 set_source_files_properties(${SV_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "/arch:IA32;/Z7")
 set_source_files_properties(src/game/ai_car.c
     PROPERTIES COMPILE_OPTIONS "/arch:IA32;/W0;/WX-;/we4013;/Z7")
+if(SV_LUA_SOURCES)
+    # The Lua files are not our code: no warning stops the build.
+    set_source_files_properties(${SV_LUA_SOURCES} PROPERTIES
+        COMPILE_DEFINITIONS "_CRT_SECURE_NO_WARNINGS"
+        INCLUDE_DIRECTORIES "${SV_LUA_DIR}"
+        COMPILE_OPTIONS "/arch:IA32;/W0;/WX-;/Z7")
+    set_source_files_properties(src/plugins/runtime_lua.c PROPERTIES
+        COMPILE_DEFINITIONS "SV_HAVE_LUA"
+        INCLUDE_DIRECTORIES "${SV_LUA_DIR}")
+endif()
 if(SV_SPEEX_SOURCES)
     # The Speex files are not our code: no warning stops the build.
     set_source_files_properties(${SV_SPEEX_SOURCES} PROPERTIES
@@ -45,6 +67,18 @@ if(SV_SPEEX_SOURCES)
     set_source_files_properties(src/plugins/voice_encode.c PROPERTIES
         COMPILE_DEFINITIONS "SV_HAVE_SPEEX;EXPORT="
         INCLUDE_DIRECTORIES "${SV_SPEEX_DIR}/include;${SV_SPEEX_GEN}")
+endif()
+# miniz packs the old logs into gzip files. tools/log/fetch_miniz.ps1 fetches it into third_party/miniz. Without it the server
+# builds, and an old log is renamed but not packed.
+set(SV_MINIZ_DIR "${CMAKE_SOURCE_DIR}/third_party/miniz")
+if(EXISTS "${SV_MINIZ_DIR}/miniz.c")
+    target_sources(subvulpes-server PRIVATE "${SV_MINIZ_DIR}/miniz.c")
+    set_source_files_properties("${SV_MINIZ_DIR}/miniz.c" PROPERTIES
+        COMPILE_DEFINITIONS "_CRT_SECURE_NO_WARNINGS"
+        COMPILE_OPTIONS "/W0;/WX-;/Z7")
+    set_source_files_properties(src/standalone/server_log.c PROPERTIES
+        COMPILE_DEFINITIONS "SV_HAVE_MINIZ"
+        INCLUDE_DIRECTORIES "${SV_MINIZ_DIR}")
 endif()
 
 set(SV_STORAGE_HEADERS)
@@ -63,6 +97,25 @@ set_property(SOURCE src/game/human_body.c src/game/human_arms.c src/game/human_p
 target_link_options(subvulpes-server PRIVATE /LARGEADDRESSAWARE /MAP /DEBUG)
 set_target_properties(subvulpes-server PROPERTIES OUTPUT_NAME subvulpes_server)
 
+# The vendored OverRosa host module (src/overrosa). It builds as an OBJECT library with its own
+# include order so its files.h wins over the SVS one (the SVS game code never sees src/overrosa).
+# SV_OVERROSA_COMPAT compiles the host and the glue; the runtime option overrosa_compat decides
+# whether the host starts.
+option(SV_OVERROSA_COMPAT "Compile the OverRosa host and glue" ON)
+# src/game/assets.c includes assets.h always, so the vendored common headers are always in the path
+# (src/common comes first, so the SVS files.h wins).
+target_include_directories(subvulpes-server PRIVATE src/overrosa/common)
+if(SV_OVERROSA_COMPAT)
+    file(GLOB SV_OVERROSA_SOURCES CONFIGURE_DEPENDS src/overrosa/host/*.c src/overrosa/common/*.c)
+    add_library(sv-overrosa-host OBJECT ${SV_OVERROSA_SOURCES})
+    target_include_directories(sv-overrosa-host PRIVATE src/overrosa/host src/overrosa/common)
+    target_compile_definitions(sv-overrosa-host PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-overrosa-host PRIVATE /arch:IA32 /W0 /WX- /Z7)
+    target_sources(subvulpes-server PRIVATE $<TARGET_OBJECTS:sv-overrosa-host>)
+    target_include_directories(subvulpes-server PRIVATE src/overrosa/host src/overrosa/common)
+    target_compile_definitions(subvulpes-server PRIVATE SV_OVERROSA_COMPAT)
+endif()
+
 include(tools/sdk/sv_plugin.cmake)
 sv_add_plugin(sv-status ID sv.status MANIFEST "${CMAKE_SOURCE_DIR}/plugins/status/plugin.ini"
     SOURCES plugins/status/status.c)
@@ -77,7 +130,7 @@ set(SV_SDK_VERSION "v0.0.0-dev" CACHE STRING "The version of the SDK package")
 set(SV_LAUNCHER "${CMAKE_SOURCE_DIR}/build/launcher/subvulpes_launcher.exe")
 add_custom_command(OUTPUT "${SV_LAUNCHER}"
     COMMAND cmd /c "${CMAKE_SOURCE_DIR}/tools/launcher/build.bat"
-    DEPENDS tools/launcher/Launcher.cs tools/launcher/LauncherUi.cs tools/launcher/LauncherUiMore.cs tools/launcher/LauncherServer.cs tools/launcher/LauncherSettings.cs tools/launcher/LauncherPlugins.cs tools/launcher/LauncherHelp.cs tools/launcher/LauncherStore.cs tools/launcher/LauncherFolders.cs tools/launcher/help.md tools/launcher/index-public.pem tools/release/version-names.csv tools/launcher/build.bat tools/release/default-config.ini
+    DEPENDS tools/launcher/Launcher.cs tools/launcher/LauncherUi.cs tools/launcher/LauncherUiMore.cs tools/launcher/LauncherServer.cs tools/launcher/LauncherSettings.cs tools/launcher/LauncherPlugins.cs tools/launcher/LauncherOverRosa.cs tools/launcher/LauncherFolders.cs tools/launcher/LauncherHelp.cs tools/launcher/LauncherStore.cs tools/launcher/help.md tools/launcher/index-public.pem tools/release/version-names.csv tools/launcher/build.bat tools/release/default-config.ini
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" VERBATIM)
 add_custom_target(subvulpes-launcher ALL DEPENDS "${SV_LAUNCHER}")
 
@@ -111,6 +164,22 @@ if(BUILD_TESTING)
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     endforeach()
     target_compile_definitions(sv-plugin-library PRIVATE FIXTURE_LIBRARY)
+    add_library(sv-plugin-ayalog MODULE tests/plugin_ayalog_fixture.c)
+    target_include_directories(sv-plugin-ayalog PRIVATE src/plugins)
+    target_compile_definitions(sv-plugin-ayalog PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-plugin-ayalog PRIVATE /W4 /WX /utf-8)
+    target_link_options(sv-plugin-ayalog PRIVATE /EXPORT:sv_plugin_entry)
+    set_target_properties(sv-plugin-ayalog PROPERTIES PREFIX "" OUTPUT_NAME ayalog-fixture
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+    add_library(sv-plugin-bridge MODULE tests/plugin_bridge_fixture.c)
+    target_include_directories(sv-plugin-bridge PRIVATE src/plugins)
+    target_compile_definitions(sv-plugin-bridge PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-plugin-bridge PRIVATE /W4 /WX /utf-8)
+    target_link_options(sv-plugin-bridge PRIVATE /EXPORT:sv_plugin_entry)
+    set_target_properties(sv-plugin-bridge PROPERTIES PREFIX "" OUTPUT_NAME bridge-fixture
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_library(sv-plugin-helper SHARED tests/plugin_dependency_helper.c)
     set_target_properties(sv-plugin-helper PROPERTIES PREFIX "" OUTPUT_NAME sv_test_helper_0e9b6
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
@@ -133,13 +202,13 @@ if(BUILD_TESTING)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-plugin-test tests/plugin_host_test.c src/plugins/plugin_host.c
         src/plugins/plugin_files.c src/plugins/plugin_control.c src/plugins/plugin_events.c src/plugins/plugin_config.c
-        src/plugins/plugin_manifest.c)
+        src/plugins/plugin_manifest.c src/plugins/svmod.c src/plugins/runtime_lua.c ${SV_LUA_SOURCES})
     target_include_directories(sv-plugin-test PRIVATE src/plugins)
     target_compile_definitions(sv-plugin-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(sv-plugin-test PRIVATE /W4 /WX /utf-8)
     set_target_properties(sv-plugin-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-capability-test tests/sdk_caps_test.c src/plugins/plugin_manifest.c
-        src/plugins/plugin_config.c src/plugins/plugin_files.c)
+        src/plugins/plugin_config.c src/plugins/plugin_files.c tests/runtime_stub.c)
     target_include_directories(sv-capability-test PRIVATE src/plugins)
     target_compile_definitions(sv-capability-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(sv-capability-test PRIVATE /W4 /WX /utf-8)
@@ -152,6 +221,21 @@ if(BUILD_TESTING)
     set_target_properties(sv-drive-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_test(NAME sdk-drive-helper COMMAND sv-drive-test)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    # A native library whose Lua bridge comes from the generator of the SDK.
+    set(SV_GENBRIDGE_DIR "${CMAKE_BINARY_DIR}/genbridge")
+    add_custom_command(OUTPUT "${SV_GENBRIDGE_DIR}/sv_genlib_lua.c" "${SV_GENBRIDGE_DIR}/sv_genlib_lua.h"
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/sdk/gen_bridge.py"
+            "${CMAKE_SOURCE_DIR}/tests/genbridge/sv_genlib.h" -I "${CMAKE_SOURCE_DIR}/src/plugins" -o "${SV_GENBRIDGE_DIR}"
+        DEPENDS tools/sdk/gen_bridge.py tools/sdk/gen_bindings.py tests/genbridge/sv_genlib.h src/plugins/sv_lua_bridge.h
+        VERBATIM)
+    add_library(sv-plugin-genlib MODULE tests/plugin_genlib_fixture.c "${SV_GENBRIDGE_DIR}/sv_genlib_lua.c")
+    target_include_directories(sv-plugin-genlib PRIVATE src/plugins tests/genbridge "${SV_GENBRIDGE_DIR}")
+    target_compile_definitions(sv-plugin-genlib PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(sv-plugin-genlib PRIVATE /W4 /WX /utf-8)
+    target_link_options(sv-plugin-genlib PRIVATE /EXPORT:sv_plugin_entry)
+    set_target_properties(sv-plugin-genlib PROPERTIES PREFIX "" OUTPUT_NAME genlib-fixture
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
     add_executable(sv-abi-snapshot tests/abi_snapshot.c)
     set_property(SOURCE tests/abi_snapshot.c APPEND PROPERTY OBJECT_DEPENDS "${SV_PLUGIN_HEADERS}")
     target_include_directories(sv-abi-snapshot PRIVATE src/plugins)
@@ -165,6 +249,13 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/tests/sdk/test_runtime_download.py")
     add_test(NAME plugin-lifecycle COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_plugins.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME lua-services COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/test_lua_services.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME lua-limits COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/test_lua_limits.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME gen-bridge COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tests/test_gen_bridge.py")
+    add_test(NAME lua-genbridge COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/test_lua_genbridge.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME plugin-inspect COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/sdk_inspect_test.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME plugin-trust COMMAND "${Python3_EXECUTABLE}"
@@ -179,6 +270,8 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/tests/test_manifest.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME mod-manifest-rules COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/tests/test_mod_manifest.py" "${CMAKE_BINARY_DIR}")
+    add_test(NAME svmod-unpack COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/svmod_test.py" "${CMAKE_BINARY_DIR}")
     add_test(NAME version-names COMMAND "${Python3_EXECUTABLE}" "-I"
         "${CMAKE_SOURCE_DIR}/tests/test_version_names.py")
     add_executable(sv-codec-test tests/codec_bounds.c tests/platform_support.c
@@ -241,7 +334,7 @@ if(BUILD_TESTING)
     set(SV_LAUNCHER_TEST "${CMAKE_SOURCE_DIR}/build/launcher/launcher-update-tests.exe")
     add_custom_command(OUTPUT "${SV_LAUNCHER_TEST}"
         COMMAND cmd /c "${CMAKE_SOURCE_DIR}/tools/launcher/build.bat" test
-        DEPENDS tools/launcher/Launcher.cs tools/launcher/LauncherUi.cs tools/launcher/LauncherUiMore.cs tools/launcher/LauncherServer.cs tools/launcher/LauncherSettings.cs tools/launcher/LauncherPlugins.cs tools/launcher/LauncherHelp.cs tools/launcher/LauncherStore.cs tools/launcher/LauncherFolders.cs tools/launcher/help.md tools/launcher/index-public.pem tools/release/version-names.csv tools/launcher/build.bat tests/launcher_update_test.cs
+        DEPENDS tools/launcher/Launcher.cs tools/launcher/LauncherUi.cs tools/launcher/LauncherUiMore.cs tools/launcher/LauncherServer.cs tools/launcher/LauncherSettings.cs tools/launcher/LauncherPlugins.cs tools/launcher/LauncherOverRosa.cs tools/launcher/LauncherFolders.cs tools/launcher/LauncherHelp.cs tools/launcher/LauncherStore.cs tools/launcher/help.md tools/launcher/index-public.pem tools/release/version-names.csv tools/launcher/build.bat tests/launcher_update_test.cs
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" VERBATIM)
     add_custom_target(sv-launcher-tests ALL DEPENDS "${SV_LAUNCHER_TEST}")
     add_test(NAME launcher-update-paths COMMAND "${SV_LAUNCHER_TEST}" "${CMAKE_BINARY_DIR}")
@@ -259,3 +352,18 @@ if(BUILD_TESTING)
     target_sources(sv-game-test PRIVATE tests/plugin_world_test.c)
     target_sources(sv-game-read-fixture PRIVATE tests/plugin_world_fixture.c)
 endif()
+
+# The game files include the headers of the vendored OverRosa common code. The test programs that build
+# them need the same include folder as the server. src/common stays first, so its files.h wins.
+get_property(SV_ALL_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(sv_target IN LISTS SV_ALL_TARGETS)
+    get_target_property(sv_type ${sv_target} TYPE)
+    if(sv_type STREQUAL "EXECUTABLE" AND NOT sv_target STREQUAL "subvulpes-server")
+        target_include_directories(${sv_target} PRIVATE src/overrosa/common)
+        # A program that builds the game files also needs the code of the host that they call.
+        get_target_property(sv_sources ${sv_target} SOURCES)
+        if(SV_OVERROSA_COMPAT AND sv_sources MATCHES "block_mesh\\.c")
+            target_sources(${sv_target} PRIVATE $<TARGET_OBJECTS:sv-overrosa-host>)
+        endif()
+    endif()
+endforeach()

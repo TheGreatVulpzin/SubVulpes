@@ -20,12 +20,12 @@ static int command_failed, owner_restored, save_failed;
 
 static void command_log(const char *line)
 {
-    if (strstr(line, "Plugin command finished:") ||
+    if (strstr(line, "finished with result") ||
         strstr(line, "Plugin command result:") || strstr(line, "Infrastructure fixture failed"))
         command_failed = 1;
     if (strstr(line, "INFRA_OWNER_RESTORED"))
         owner_restored = 1;
-    if (strstr(line, "Account save failed."))
+    if (strstr(line, "Can't save the accounts"))
         save_failed = 1;
     if (previous_log)
         previous_log(line);

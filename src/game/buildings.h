@@ -20,6 +20,8 @@ void newspaper_send_line(int line);
 int newspaper_set_line(int line, const char *text);
 int newspaper_get_line(int line, char out[NEWS_TEXT_MAX + 1]);
 void building_load(const char *name, int header_only);
+/* The chunks of the building that building_load read last (a file of version 11), or an empty record. */
+const struct BuildingChunks *building_loaded_chunks(void);
 void building_save(const char *name);
 void building_setupbuild(void);
 void building_setupfloorplannewer(void);

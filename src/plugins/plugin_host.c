@@ -283,6 +283,18 @@ static SvResult SV_CALL host_get_api(SvOwner owner, uint32_t capability, uint32_
     return sv_game_api(capability, version, api);
 }
 
+void *sv_plugins_runtime_data(SvOwner owner)
+{
+    SvModule *module = owner_module(owner);
+    return module ? module->runtime_data : NULL;
+}
+
+const char *sv_plugins_module_id(SvOwner owner)
+{
+    SvModule *module = owner_module(owner);
+    return module ? module->id : "";
+}
+
 static SvResult SV_CALL host_log(SvOwner owner, const char *text)
 {
     SvModule *module = owner_module(owner);
@@ -616,8 +628,12 @@ static void deactivate(uint32_t index, SvModuleState state, const char *reason)
     snprintf(module->reason, sizeof module->reason, "%s", reason);
     if (module->required && state != SV_MODULE_ACTIVE && !stopping)
         failed = 1;
-    if (state == SV_MODULE_FAILED)
-        sv_log("Plugin failed: %s: %s", module->id, module->reason);
+    if (state == SV_MODULE_FAILED) {
+        /* The reason ends with a period for the plugin table. A log line has none. */
+        size_t length = strlen(module->reason);
+        sv_error("[Plugins] Can't run %s. %.*s", module->id, (int)(length && module->reason[length - 1] == '.' ? length - 1 : length),
+                 module->reason);
+    }
 }
 
 static SvResult activate(uint32_t index, int initial)
@@ -702,7 +718,7 @@ static SvResult activate(uint32_t index, int initial)
     module->enabling = 0;
     module->state = SV_MODULE_ACTIVE;
     module->reason[0] = 0;
-    sv_log("Plugin active: %s %s", module->id, module->version);
+    sv_log("[Plugins] %s %s enabled", module->id, module->version);
     return SV_OK;
 }
 
@@ -717,7 +733,7 @@ SvResult sv_plugins_enable(const char *id)
         return SV_INCOMPATIBLE;
     /* Refuse before the state is saved, so a restart does not let the plugin take the place of the other one. */
     if (modules[index].state != SV_MODULE_ACTIVE && (other = conflicting((uint32_t)index, 0)) >= 0) {
-        sv_log("Plugin %s conflicts with plugin %s. Disable %s first.", id, modules[other].id, modules[other].id);
+        sv_error("[Plugins] Can't enable %s. It conflicts with %s", id, modules[other].id);
         return SV_CONFLICT;
     }
     if (!sv_plugin_save_state(id, 1))
@@ -762,20 +778,42 @@ static void list_module(const SvModule *module, const char *state)
         module->name, module->description, module->author, module->homepage);
 }
 
-void sv_plugins_list(void)
+static const char *state_text(const SvModule *module)
 {
     static const char *states[] = { "disabled", "active", "failed", "restart" };
+    return module->state == SV_MODULE_ACTIVE && !module->wanted ? "restart" : states[module->state];
+}
+
+/* One readable table of the plugins, for the log at start. */
+static void print_table(void)
+{
+    size_t id_width = 2, version_width = 7;
+    uint32_t i;
+    for (i = 0; i < module_count; ++i) {
+        size_t id = strlen(modules[i].id), version = strlen(modules[i].version);
+        if (id > id_width)
+            id_width = id;
+        if (version > version_width)
+            version_width = version;
+    }
+    sv_log("  %-*s  %-*s  %-7s  %s", (int)id_width, "Id", (int)version_width, "Version", "Runtime", "State");
+    for (i = 0; i < module_count; ++i)
+        sv_log("  %-*s  %-*s  %-7s  %s", (int)id_width, modules[i].id, (int)version_width, modules[i].version,
+               sv_manifest_runtime_name(modules[i].runtime), state_text(&modules[i]));
+}
+
+void sv_plugins_list(void)
+{
     uint32_t i;
     for (i = 0; i < module_count; ++i) {
         SvModule *module = &modules[i];
-        list_module(module, module->state == SV_MODULE_ACTIVE && !module->wanted ? "restart" : states[module->state]);
-        if (module->unsafe && (module->events & SV_EVENT_DAMAGE))
-            sv_log("Plugin %s can change or cancel some events while the game calculates it. If it is slow or has an error, the server can lag or even crash.", module->id);
+        list_module(module, state_text(module));
         if (module->calls)
-            sv_log("Plugin metrics: %s, %llu callbacks, %llu us total.", module->id,
+            sv_log("[Plugins] %s: %llu callbacks, %llu us total", module->id,
                    (unsigned long long)module->calls, (unsigned long long)module->elapsed_us);
     }
-    sv_log("Plugins: %u configured.", module_count);
+    if (module_count)
+        sv_log("[Plugins] %u configured", module_count);
 }
 
 int sv_plugins_start(void)
@@ -796,19 +834,19 @@ int sv_plugins_start(void)
     if (!sv_game_start()) {
         failed = 1;
         module_count = 0;
-        sv_log("The plugin system could not start, so the server did not start.");
+        sv_error("[Plugins] Can't start the plugin system. The server stops");
         return 0;
     }
     profile_lock = sv_plugin_lock();
     if (profile_lock == INVALID_HANDLE_VALUE) {
         failed = 1;
         module_count = 0;
-        sv_log("Cannot use the plugin files because another server or installer is already using this folder.");
+        sv_error("[Plugins] Can't use the plugin files. The folder is in use");
         return 0;
     }
     if (!sv_plugin_profile(modules, &module_count)) {
         failed = 1;
-        sv_log("Plugin profile is invalid. Normal startup refused.");
+        sv_error("[Plugins] Can't start. The plugin profile is invalid");
         return 0;
     }
     for (i = 0; i < module_count; ++i) {
@@ -818,6 +856,8 @@ int sv_plugins_start(void)
             failed = 1;
     }
     sv_plugins_list();
+    if (module_count)
+        print_table();
     return !failed;
 }
 
@@ -1212,7 +1252,7 @@ int sv_plugins_command(uint64_t actor, const char *text)
             return 1;
         }
         if (actor) {
-            sv_log("Plugin commands only work in the server console.");
+            sv_warn("Plugin commands only work in the server console");
             return 1;
         }
         if (!strcmp(arguments, "list")) {
@@ -1230,7 +1270,7 @@ int sv_plugins_command(uint64_t actor, const char *text)
             static const char *results[] = { "OK", "invalid request", "wrong state", "resource limit",
                 "conflict", "denied", "not found", "incompatible API", "I/O failure",
                 "dependency blocked", "restart required", "callback failure" };
-            sv_log("Plugin management finished: %s (%d)",
+            sv_log("[Plugins] Plugin management finished: %s (%d)",
                    result >= SV_OK && result <= SV_FAILED ? results[result] : "unknown failure", result);
         }
         sv_plugins_list();
@@ -1244,14 +1284,14 @@ int sv_plugins_command(uint64_t actor, const char *text)
             continue;
         if (actor && (command.permission == SV_COMMAND_LOCAL ||
             (command.permission == SV_COMMAND_ADMIN && !sv_game_actor_admin(actor)))) {
-            sv_log("Plugin command denied: %s", name);
+            sv_warn("[Plugins] Can't run %s. Denied", name);
             return 1;
         }
         control = enter(command.owner - 1);
         result = command.callback(command.owner, actor, arguments);
         leave(control);
         if (result != SV_OK)
-            sv_log("Plugin command finished: %s %d", name, result);
+            sv_warn("[Plugins] %s finished with result %d", name, result);
         return 1;
     }
     return 0;
@@ -1262,6 +1302,8 @@ int sv_plugins_cli(int argc, char **argv)
     SvModule module;
     if (argc == 3 && !strcmp(argv[1], "--mod-validate-folder"))
         return sv_mod_validate_folder(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "--mod-unpack"))
+        return sv_mod_unpack(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "--plugin-validate-folder"))
         return sv_plugin_validate_folder(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--plugins-list")) {
@@ -1269,7 +1311,7 @@ int sv_plugins_cli(int argc, char **argv)
         int other;
         sv_log("SubVulpes-plugin-cli-v1");
         if (!sv_plugin_profile(modules, &module_count)) {
-            sv_log("Plugin profile is invalid.");
+            sv_log("Can't use the plugin profile. It is invalid");
             return 2;
         }
         for (i = 0; i < module_count; ++i) {
@@ -1295,28 +1337,28 @@ int sv_plugins_cli(int argc, char **argv)
         uint32_t i;
         HANDLE lock = sv_plugin_lock();
         if (lock == INVALID_HANDLE_VALUE) {
-            sv_log("Stop the server before you enable or disable plugins with this command.");
+            sv_log("Can't change plugins while the server runs");
             return 2;
         }
         if (!sv_plugin_profile(modules, &module_count) || (index = find_module(argv[2])) < 0) {
             CloseHandle(lock);
-            sv_log("Plugin is not in a valid installed profile.");
+            sv_log("Can't find the plugin in a valid profile");
             return 2;
         }
         if (!enabled && modules[index].required) {
             CloseHandle(lock);
-            sv_log("This plugin cannot be disabled.");
+            sv_log("Can't disable this plugin");
             return 2;
         }
         if (enabled && !modules[index].metadata_valid) {
             CloseHandle(lock);
-            sv_log("Cannot enable invalid plugin metadata. Install a compatible package first.");
+            sv_log("Can't enable the plugin. Its metadata is invalid");
             return 2;
         }
         for (i = 0; i < module_count; ++i) {
             if (!enabled && modules[i].wanted && needs(&modules[i], argv[2])) {
                 CloseHandle(lock);
-                sv_log("This plugin is required by other plugins. Disable them first.");
+                sv_log("Can't disable the plugin. Other plugins need it");
                 return 2;
             }
         }
@@ -1324,18 +1366,17 @@ int sv_plugins_cli(int argc, char **argv)
             int other = conflicting((uint32_t)index, 1);
             if (other >= 0) {
                 CloseHandle(lock);
-                sv_log("Cannot enable %s because it conflicts with %s. Disable %s first.", argv[2], modules[other].id,
-                    modules[other].id);
+                sv_log("Can't enable %s. It conflicts with %s", argv[2], modules[other].id);
                 return 2;
             }
         }
         if (!sv_plugin_save_state(argv[2], enabled)) {
             CloseHandle(lock);
-            sv_log("Cannot save the plugin changes.");
+            sv_log("Can't save the plugin changes");
             return 2;
         }
         CloseHandle(lock);
-        sv_log("Plugin changes saved. They will apply at the next server start.");
+        sv_log("Plugin changes saved. They apply at the next server start");
         return 0;
     }
     /* The launcher: list the settings of a plugin, set one, or put one back to the default. The server must be stopped. */
@@ -1350,14 +1391,14 @@ int sv_plugins_cli(int argc, char **argv)
         if (argc != 3) {
             lock = sv_plugin_lock();
             if (lock == INVALID_HANDLE_VALUE) {
-                sv_log("Stop the server before changing settings with an offline command.");
+                sv_log("Can't change settings while the server runs");
                 return 2;
             }
         }
         if (!sv_plugin_declared(argv[2], &inspected) || !inspected.metadata_valid) {
             if (lock != INVALID_HANDLE_VALUE)
                 CloseHandle(lock);
-            sv_log("Plugin is not installed or its manifest is invalid.");
+            sv_log("Can't find the plugin, or its manifest is invalid");
             return 2;
         }
         if (argc == 3) {
@@ -1372,10 +1413,10 @@ int sv_plugins_cli(int argc, char **argv)
         result = sv_config_store(&inspected.config, argv[2], argv[3], argc == 5 ? argv[4] : NULL, 0, &applied, (char[SV_CONFIG_TEXT_MAX + 1]){ 0 }, (char[SV_CONFIG_TEXT_MAX + 1]){ 0 });
         CloseHandle(lock);
         if (result != SV_OK) {
-            sv_log("Setting refused (%d).", result);
+            sv_log("Can't save the setting (%d)", result);
             return 2;
         }
-        sv_log("Setting saved. It will apply at the next server start.");
+        sv_log("Setting saved. It applies at the next server start");
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--plugins-check")) {
@@ -1389,7 +1430,7 @@ int sv_plugins_cli(int argc, char **argv)
     }
     if (argc == 3 && !strcmp(argv[1], "--plugin-hash")) {
         if (!sv_plugin_inspect(argv[2], &module)) {
-            sv_log("Cannot inspect the plugin metadata or x86 DLL.");
+            sv_log("Can't inspect the plugin metadata or x86 DLL");
             return 2;
         }
         sv_log("This plugin has full access to the server. It can read private data, freeze it or crash it.");
@@ -1403,7 +1444,7 @@ int sv_plugins_cli(int argc, char **argv)
         if (sv_plugin_inspect(argv[2], &module) && module.unsafe)
             sv_log("This plugin can change or cancel some events while the game calculates it. If it is slow or has an error, the server can lag or even crash.");
         if (!sv_plugin_approve(argv[2], argv[3])) {
-            sv_log("The plugin was not approved. Check that the SHA-256 is the current one for the plugin file, and that the server can write to its user folder.");
+            sv_log("Can't approve the plugin. The SHA-256 is not current, or the server can't write to its user folder");
             return 2;
         }
         sv_log("Plugin approved: %s", argv[2]);

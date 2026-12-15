@@ -15,6 +15,7 @@
 #include "sr_runtime.h"
 #include "sr_server.h"
 
+#define MAX_ITEMS SR_ITEM_CAPACITY
 #define sr_market sr_data_market
 
 /* The player that a private message is for, by ring slot. Zero means no target. The tick and the
@@ -72,7 +73,7 @@ void createevent_updateitem(uint32_t item)
     int param;
     if (sr_server == 0 || item >= SR_MAX_ITEM)
         return;
-    param = (it->active + it->type * 2) * 0x400 + (int)item;
+    param = (it->active + it->type * 2) * (1 << SR_ITEM_KEY_BITS) + (int)item;
     index = *count;
     ev = &events[index];
     ev->type = 5;

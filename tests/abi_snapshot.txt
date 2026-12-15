@@ -6,6 +6,8 @@ SvPlugin size=92
 SvConfig size=20
 SvConfigEvent size=176
 SvPlugins size=24
+SvLuaValues size=120
+SvLuaBridge size=20
 SvVector size=12
 SvPlayerState size=208
 SvHumanState size=224
@@ -65,6 +67,8 @@ SvHost functions=8 prefix=0 first=log:8 last=random:36
 SvPlugin functions=2 prefix=0 first=enable:84 last=disable:88
 SvConfig functions=3 prefix=0 first=get_int:8 last=get_text:16
 SvPlugins functions=4 prefix=0 first=refuse:8 last=borrow:20
+SvLuaValues functions=26 prefix=0 first=kind:16 last=fail:116
+SvLuaBridge functions=1 prefix=0 first=call:16 last=call:16
 SvGameRead functions=21 prefix=0 first=entities:8 last=account_number:88
 SvGameWrite functions=39 prefix=0 first=message:8 last=input_override_state:160
 SvGameProps functions=5 prefix=0 first=find:8 last=add:24

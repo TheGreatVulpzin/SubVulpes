@@ -1201,6 +1201,25 @@ SR_STATIC_ASSERT(offsetof(Object, net_tick_prev) == 0x8220, "Object.net_tick_pre
 SR_STATIC_ASSERT(offsetof(Object, net_pos_prev) == 0x8224, "Object.net_pos_prev");
 
 /* connection[]: record of 0xf170 bytes. */
+/* The items and the objects that the build holds. The native build of OverRosa takes them from
+ * src/common/content_limits.h. Every other build keeps the original 1024, so the differential verification stays exact. */
+#ifdef SR_OVERROSA_TABLES
+#include "../overrosa/common/content_limits.h"
+#define SR_ITEM_CAPACITY CONTENT_ITEMS
+#define SR_OBJECT_CAPACITY CONTENT_OBJECTS
+/* The items and the objects that a server uses while a peer of the original protocol is connected. */
+#define SR_ITEM_NARROW CONTENT_ITEMS_BASE
+#define SR_OBJECT_NARROW CONTENT_OBJECTS_BASE
+/* The bits of the item index inside the key of event 5, in memory. The wire has 10 or 12 bits (net/packet.h). */
+#define SR_ITEM_KEY_BITS CONTENT_WIRE_WIDE_INDEX_BITS
+#else
+#define SR_ITEM_CAPACITY 1024
+#define SR_OBJECT_CAPACITY 1024
+#define SR_ITEM_NARROW 1024
+#define SR_OBJECT_NARROW 1024
+#define SR_ITEM_KEY_BITS 10
+#endif
+
 typedef union Connection { struct {
     uint32_t ip;                         /* +0x0000 manager (ANALISE-NPCS.md) */
     int port;                            /* +0x0004 manager (ANALISE-NPCS.md) */
@@ -1217,13 +1236,16 @@ typedef union Connection { struct {
     float voice_key;                     /* +0x0050 addvoice compares it with 65536: the slot before voice[0] */
     VoiceSlot voice[8];                  /* +0x0054 calculateplayervoice, addvoice, serversend type 8 */
     int spectate;                        /* +0x0154 serverrecv type 4: 8 bits, 0xff is -1 */
-    NetPriority obj_priority[1024];      /* +0x0158 packobjectpacket: score of each object */
+    NetPriority obj_priority[SR_OBJECT_CAPACITY]; /* +0x0158 packobjectpacket: score of each object */
     NetPriority human_priority[1024];    /* +0x7158 packobjectpacket: score of each human */
-    uint8_t pad_e158[0x1000];
+    uint32_t item_cursor;                /* +0xe158 OverRosa only: where the scan of the items goes on in the next packet (the original game leaves it unused) */
+    uint8_t pad_e15c[0xffc];
     vec3 camera_pos;                     /* +0xf158 packobjectpacket: copyvector for distance */
     vec3 listener_pos;                   /* +0xf164 packevent: vectordistance for sound range */
 }; uint8_t lf_raw[0xf170]; } Connection;
+#ifndef SR_OVERROSA_TABLES
 SR_STATIC_ASSERT(sizeof(Connection) == 0xf170, "Connection");
+#endif
 SR_STATIC_ASSERT(offsetof(Connection, ip) == 0x0, "Connection.ip");
 SR_STATIC_ASSERT(offsetof(Connection, port) == 0x4, "Connection.port");
 SR_STATIC_ASSERT(offsetof(Connection, game_id) == 0x8, "Connection.game_id");
@@ -1238,11 +1260,65 @@ SR_STATIC_ASSERT(offsetof(Connection, voice_key) == 0x50, "Connection.voice_key"
 SR_STATIC_ASSERT(offsetof(Connection, voice) == 0x54, "Connection.voice");
 SR_STATIC_ASSERT(offsetof(Connection, spectate) == 0x154, "Connection.spectate");
 SR_STATIC_ASSERT(offsetof(Connection, obj_priority) == 0x158, "Connection.obj_priority");
+#ifndef SR_OVERROSA_TABLES
 SR_STATIC_ASSERT(offsetof(Connection, human_priority) == 0x7158, "Connection.human_priority");
 SR_STATIC_ASSERT(offsetof(Connection, camera_pos) == 0xf158, "Connection.camera_pos");
 SR_STATIC_ASSERT(offsetof(Connection, listener_pos) == 0xf164, "Connection.listener_pos");
+#endif
 
-/* itemtype[]: record of 0x198 bytes. */
+/* The number of item types that the build holds. The native build of OverRosa takes it from
+ * src/common/content_limits.h (SR_OVERROSA_TABLES). Every other build keeps the original 64, so the
+ * differential verification stays exact. */
+#ifdef SR_OVERROSA_TABLES
+#include "../overrosa/common/content_limits.h"
+#define SR_ITEMTYPE_CAPACITY CONTENT_ITEM_TYPES
+#define SR_OBJECTTYPE_CAPACITY CONTENT_OBJECT_TYPES
+#define SR_OBJECTTYPE_NARROW CONTENT_OBJECT_TYPES_BASE
+/* The humans, the human models and the human textures that the build holds (docs/world-limits.md). */
+#define SR_SHADOW_VERTICES CONTENT_SHADOW_VERTICES
+#define SR_WINDOW_QUADS CONTENT_WINDOW_QUADS
+#define SR_HUMAN_CAPACITY CONTENT_HUMANS
+/* The humans that a server uses while a peer of the original protocol is connected. */
+#define SR_HUMAN_NARROW CONTENT_HUMANS_BASE
+/* The humans that the frame draws: the original game draws the first 256. */
+#define SR_HUMAN_DRAWN CONTENT_HUMANS
+SR_STATIC_ASSERT(SR_HUMAN_CAPACITY <= 1023, "human index over the 10 bit fields");
+SR_STATIC_ASSERT(SR_OBJECTTYPE_CAPACITY <= (1 << CONTENT_WIRE_WIDE_INDEX_BITS), "object types over the wide field");
+SR_STATIC_ASSERT(SR_OBJECTTYPE_NARROW <= 256, "narrow object types over the 8 bit field");
+SR_STATIC_ASSERT(SR_ITEM_CAPACITY <= (1 << CONTENT_WIRE_WIDE_INDEX_BITS) - 1, "item index over the wide fields");
+SR_STATIC_ASSERT(SR_OBJECT_CAPACITY <= (1 << CONTENT_WIRE_WIDE_INDEX_BITS) - 1, "object index over the wide fields");
+SR_STATIC_ASSERT(SR_ITEM_NARROW <= SR_ITEM_CAPACITY && SR_OBJECT_NARROW <= SR_OBJECT_CAPACITY, "narrow over the table");
+/* An item type must fit in the wide bits of the packets. A vanilla packet carries only the base types
+ * (CONTENT_ITEM_TYPES_BASE), see net/packet.h. */
+SR_STATIC_ASSERT(SR_ITEMTYPE_CAPACITY <= (1 << CONTENT_WIRE_WIDE_TYPE_BITS), "item types over the wide bits");
+SR_STATIC_ASSERT(CONTENT_ITEM_TYPES_BASE <= (1 << CONTENT_WIRE_SHOP_TYPE_BITS), "base types over the shop bits");
+SR_STATIC_ASSERT(CONTENT_ITEM_TYPES_BASE <= (1 << CONTENT_WIRE_ITEM_TYPE_BITS), "base types over the event bits");
+SR_STATIC_ASSERT(SR_ITEMTYPE_CAPACITY >= CONTENT_ITEM_TYPES_BASE, "item types under the base");
+/* The tables of the sounds, the models and the textures. The same rule: the original sizes for the verification builds. */
+#define SR_SOUND_BUFFERS CONTENT_SOUND_TABLE
+#define SR_MODEL_SLOTS CONTENT_MODEL_TABLE
+#define SR_GL_TEXTURES CONTENT_TEXTURE_END
+#define SR_TEXTURE_SLOTS (CONTENT_TEXTURE_END > 4096 ? CONTENT_TEXTURE_END : 4096)
+SR_STATIC_ASSERT(SR_SOUND_BUFFERS >= 256 && SR_MODEL_SLOTS >= 1024 && SR_GL_TEXTURES >= 0x800, "tables under the original size");
+#else
+#define SR_ITEMTYPE_CAPACITY 64
+#define SR_OBJECTTYPE_CAPACITY 128
+#define SR_OBJECTTYPE_NARROW 128
+/* The lists of the shadows and of the windows of the original game (the build that uses its memory has no more room). */
+#define SR_SHADOW_VERTICES 262144
+#define SR_WINDOW_QUADS 16384
+#define SR_HUMAN_CAPACITY 512
+#define SR_HUMAN_NARROW 512
+#define SR_HUMAN_DRAWN 256
+#define SR_SOUND_BUFFERS 256
+#define SR_MODEL_SLOTS 1024
+#define SR_GL_TEXTURES 0x800
+#define SR_TEXTURE_SLOTS 4096
+#endif
+/* The fixed fields of an item type come before fits_in. */
+#define SR_ITEMTYPE_HEAD_SIZE 0x98
+
+/* itemtype[]: one record for each item type. */
 typedef union ItemType { struct {
     int price;                           /* +0x0000 setupitemtypes: the price in the shop (AK-47 500, Magnum 10000, Bandage 100) */
     float mass;                          /* +0x0004 createitem copies it to item.mass */
@@ -1262,9 +1338,14 @@ typedef union ItemType { struct {
     float shape[4];                      /* +0x0070 setupitemtypes only (likely client model sizes) */
     vec3 size;                           /* +0x0080 setupitemtypes: products of 0x80/0x84/0x88 (likely: dimensions for mass) */
     vec3 inv_inertia;                    /* +0x008c setupitemtypes: 1 / ((b * b + c * c) / 3) from size: the inverse of the moment of inertia of a box, for a mass of 1 */
-    int fits_in[64];                     /* +0x0098 linkitemtoitem: a child item goes into a parent only when fits_in[parent type] != 0 (one int for each of the 64 item types) */
+    int fits_in[SR_ITEMTYPE_CAPACITY];   /* +0x0098 linkitemtoitem: a child item goes into a parent only when fits_in[parent type] != 0 (one int for each item type) */
+#ifdef SR_OVERROSA_TABLES
+}; uint8_t lf_raw[SR_ITEMTYPE_HEAD_SIZE + 4 * SR_ITEMTYPE_CAPACITY]; } ItemType;
+SR_STATIC_ASSERT(sizeof(ItemType) == SR_ITEMTYPE_HEAD_SIZE + 4 * SR_ITEMTYPE_CAPACITY, "ItemType");
+#else
 }; uint8_t lf_raw[0x198]; } ItemType;
 SR_STATIC_ASSERT(sizeof(ItemType) == 0x198, "ItemType");
+#endif
 SR_STATIC_ASSERT(offsetof(ItemType, price) == 0x0, "ItemType.price");
 SR_STATIC_ASSERT(offsetof(ItemType, mass) == 0x4, "ItemType.mass");
 SR_STATIC_ASSERT(offsetof(ItemType, is_gun) == 0x8, "ItemType.is_gun");
@@ -2744,23 +2825,40 @@ SR_STATIC_ASSERT(offsetof(BondHuman, active) == 0x0, "BondHuman.active");
 SR_STATIC_ASSERT(offsetof(BondHuman, mask) == 0x4, "BondHuman.mask");
 SR_STATIC_ASSERT(offsetof(BondHuman, bones) == 0x10, "BondHuman.bones");
 
-/* tempmesh[]: record of 0x2d1850 bytes. */
+/* tempmesh[]: record of 0x2d1850 bytes. The original program holds 16384 vertices, quads and triangles. The native client takes a larger
+ * number with SR_MESH_CAPACITY, because a building block of a mod may have many triangles. The offsets below are those of the original. */
+#ifndef SR_MESH_CAPACITY
+#ifdef SR_CLIENT_NATIVE
+#define SR_MESH_CAPACITY 65536
+#else
+#define SR_MESH_CAPACITY 16384
+#endif
+#endif
 typedef union TempMesh { struct {
     int num_verts;                       /* +0x0000 addbeziersurface adds 1 for each vertex */
-    vec3 verts[16384];                   /* +0x0004 0x4 + 16384 * 12 = 0x30004 */
-    vec3 normals[16384];                 /* +0x30004 addbeziersurface: unit cross of the two derivatives */
-    vec3 tangents[16384];                /* +0x60004 addbeziersurface: the unit u derivative */
-    vec3 uvs[16384];                     /* +0x90004 x and y only (stride 12); area_setupsblock (0x1e50) copies 2 floats */
-    uint8_t pad_c0004[0x50000];
+    vec3 verts[SR_MESH_CAPACITY];                   /* +0x0004 0x4 + 16384 * 12 = 0x30004 */
+    vec3 normals[SR_MESH_CAPACITY];                 /* +0x30004 addbeziersurface: unit cross of the two derivatives */
+    vec3 tangents[SR_MESH_CAPACITY];                /* +0x60004 addbeziersurface: the unit u derivative */
+    vec3 uvs[SR_MESH_CAPACITY];                     /* +0x90004 x and y only (stride 12); area_setupsblock (0x1e50) copies 2 floats */
+    vec3 colors[SR_MESH_CAPACITY];                  /* +0xc0004 area_buildsectormodel: the color of each vertex */
+    int keys[SR_MESH_CAPACITY];                     /* +0xf0004 area_buildsectormodel: x, y and z of the vertex in the sector, without the fraction, in bits 0, 10 and 20 */
+    uint8_t pad_100004[4 * SR_MESH_CAPACITY];
     int num_quads;                       /* +0x110004 addbeziersurface adds steps_u * steps_v quads */
-    MeshQuad quads[16384];               /* +0x110008 0x110008 + 16384 * 16 = 0x150008 */
-    int quad_slots[16384];               /* +0x150008 low 16 bits: the texture slot; bits 16 to 19: the UV axis 1..6 (area_setupsblock) */
-    uint8_t pad_160008[0x40000];
+    MeshQuad quads[SR_MESH_CAPACITY];               /* +0x110008 0x110008 + 16384 * 16 = 0x150008 */
+    int quad_slots[SR_MESH_CAPACITY];               /* +0x150008 low 16 bits: the texture slot; bits 16 to 19: the UV axis 1..6 (area_setupsblock) */
+    vec3 quad_normals[SR_MESH_CAPACITY];            /* +0x160008 area_buildsectormodel: the normal of each quad */
+    int quad_done[SR_MESH_CAPACITY];                /* +0x190008 tempmesh_optimize2: 1 when the quad starts no more joins (a window material, or no partner in a scan) */
     int num_tris;                        /* +0x1a0008 area_setupsblock (0x1e50) copies num_tris * 12 bytes */
-    MeshTri tris[16384];                 /* +0x1a000c 0x1a000c + 16384 * 12 = 0x1d000c */
-    int tri_slots[16384];                /* +0x1d000c area_setupsblock (0x1e50) copies them to AreaBlock.tri_slots */
-    uint8_t pad_1e000c[0xf1844];
+    MeshTri tris[SR_MESH_CAPACITY];                 /* +0x1a000c 0x1a000c + 16384 * 12 = 0x1d000c */
+    int tri_slots[SR_MESH_CAPACITY];                /* +0x1d000c area_setupsblock (0x1e50) copies them to AreaBlock.tri_slots */
+    vec3 tri_normals[SR_MESH_CAPACITY];             /* +0x1e000c area_buildsectormodel: the normal of each triangle */
+    MeshTri neighbors[SR_MESH_CAPACITY];            /* +0x21000c area_interior_buildsectormodel: the triangle on the other side of each edge or -1 */
+    vec3 edge_normals[3 * SR_MESH_CAPACITY];            /* +0x24000c area_interior_buildsectormodel: the normal of that triangle for each edge or zero */
+    int block_verts[16];                 /* +0x2d000c area_submitsectormodel: the mesh vertex of each vertex of the block in work */
+    int num_specials;                    /* +0x2d004c area_buildsectormodel: the special blocks of the sector in work */
+    int specials[1536];                  /* +0x2d0050 area_buildsectormodel: x, y and z of each special block in the area */
 }; uint8_t lf_raw[0x2d1850]; } TempMesh;
+#if SR_MESH_CAPACITY == 16384
 SR_STATIC_ASSERT(sizeof(TempMesh) == 0x2d1850, "TempMesh");
 SR_STATIC_ASSERT(offsetof(TempMesh, num_verts) == 0x0, "TempMesh.num_verts");
 SR_STATIC_ASSERT(offsetof(TempMesh, verts) == 0x4, "TempMesh.verts");
@@ -2773,6 +2871,13 @@ SR_STATIC_ASSERT(offsetof(TempMesh, quad_slots) == 0x150008, "TempMesh.quad_slot
 SR_STATIC_ASSERT(offsetof(TempMesh, num_tris) == 0x1a0008, "TempMesh.num_tris");
 SR_STATIC_ASSERT(offsetof(TempMesh, tris) == 0x1a000c, "TempMesh.tris");
 SR_STATIC_ASSERT(offsetof(TempMesh, tri_slots) == 0x1d000c, "TempMesh.tri_slots");
+SR_STATIC_ASSERT(offsetof(TempMesh, tri_normals) == 0x1e000c, "TempMesh.tri_normals");
+SR_STATIC_ASSERT(offsetof(TempMesh, neighbors) == 0x21000c, "TempMesh.neighbors");
+SR_STATIC_ASSERT(offsetof(TempMesh, edge_normals) == 0x24000c, "TempMesh.edge_normals");
+SR_STATIC_ASSERT(offsetof(TempMesh, block_verts) == 0x2d000c, "TempMesh.block_verts");
+SR_STATIC_ASSERT(offsetof(TempMesh, num_specials) == 0x2d004c, "TempMesh.num_specials");
+SR_STATIC_ASSERT(offsetof(TempMesh, specials) == 0x2d0050, "TempMesh.specials");
+#endif
 
 /* track[]: record of 0x578000 bytes. */
 typedef union Track { struct {

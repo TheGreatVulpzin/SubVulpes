@@ -7,6 +7,8 @@
 #include "sr_runtime.h"
 #include "sr_types.h"
 
+/* The most objects that the server uses now (object_create.c). */
+extern int sr_object_limit;
 int createobject(int type, const vec3 *pos, const vec3 *vel, const vec3 rot[3], int color);
 int createvehicle(int type, const vec3 *pos, vec3 rot[3]);
 

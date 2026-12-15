@@ -136,7 +136,10 @@ function Read-Manifest([byte[]]$Bytes) {
     }
     Assert-Id $values.id
     Assert-Id $values.library
-    if ($values.library -cnotmatch '\.dll$' -or $values.library.Length -lt 5 -or
+    $runtime = if ($values.ContainsKey('runtime')) { $values.runtime } else { 'native' }
+    if ($runtime -cnotin @('native', 'lua')) { throw 'This installer carries native and Lua plugins only.' }
+    $extension = if ($runtime -ceq 'lua') { '\.lua$' } else { '\.dll$' }
+    if ($values.library -cnotmatch $extension -or $values.library.Length -lt 5 -or
         $values.version -cnotmatch '^[A-Za-z0-9.+-]{1,23}$' -or $values.api -cne '1' -or $values.live -cnotmatch '^[01]$') {
         throw 'Invalid library, version, API or live setting.'
     }
@@ -148,16 +151,24 @@ function Read-Manifest([byte[]]$Bytes) {
     if ($values.ContainsKey('icon') -and ($values.icon -cnotmatch '^[a-z0-9][a-z0-9._-]{0,43}\.png$' -or $values.icon.Contains('..'))) {
         throw 'Invalid icon file name.'
     }
-    # The server checks the values of the display keys and the capability list. This installer carries a DLL, so it takes native code only.
-    if ($values.ContainsKey('runtime') -and $values.runtime -cne 'native') { throw 'This installer carries native plugins only.' }
+    # The server checks the values of the display keys and the capability list.
     $dependencyList = Read-IdList $(if ($values.ContainsKey('dependencies')) { $values.dependencies } else { '' }) $values.id $true
     $conflictList = Read-IdList $(if ($values.ContainsKey('conflicts')) { $values.conflicts } else { '' }) $values.id $false
     foreach ($id in $conflictList.Ids) {
         if ($id -cin $dependencyList.Ids) { throw 'A module cannot depend on a module that it conflicts with.' }
     }
-    return [pscustomobject]@{ Id=$values.id; Version=$values.version; Library=$values.library;
+    return [pscustomobject]@{ Id=$values.id; Version=$values.version; Library=$values.library; Runtime=$runtime;
         Icon=$(if ($values.ContainsKey('icon')) { $values.icon } else { $null });
         Dependencies=$dependencyList.Ids; DependencyMinimum=$dependencyList.Minimum }
+}
+# A Lua script is plain text of at most 1 MiB. The server parses it when it checks the folder, and nothing of it runs here.
+function Assert-Script([byte[]]$Bytes) {
+    if ($Bytes.Length -lt 1 -or $Bytes.Length -gt 1048576 -or ($Bytes -contains 0)) {
+        throw 'The package script must be a text file of 1 byte to 1 MiB.'
+    }
+}
+function Assert-Payload([byte[]]$Bytes, [string]$Runtime) {
+    if ($Runtime -ceq 'lua') { Assert-Script $Bytes } else { Assert-Dll $Bytes }
 }
 function Assert-Dll([byte[]]$Bytes) {
     if ($Bytes.Length -lt 90 -or $Bytes.Length -gt 67108864 -or $Bytes[0] -ne 0x4d -or $Bytes[1] -ne 0x5a) {
@@ -257,8 +268,8 @@ try {
     if (-not $names.ContainsKey($manifest.Library) -or $names[$manifest.Library].FullName -cne $manifest.Library) {
         throw 'The ZIP DLL does not match the manifest.'
     }
-    [byte[]]$dllBytes = Read-Entry $names[$manifest.Library] 67108864
-    Assert-Dll $dllBytes
+    [byte[]]$dllBytes = Read-Entry $names[$manifest.Library] $(if ($manifest.Runtime -ceq 'lua') { 1048576 } else { 67108864 })
+    Assert-Payload $dllBytes $manifest.Runtime
     [byte[]]$iconBytes = $null
     if ($zip.Entries.Count -ne $(if ($manifest.Icon) { 3 } else { 2 })) { throw 'A package must contain only plugin.ini, its DLL and its icon.' }
     if ($manifest.Icon) {
@@ -372,7 +383,7 @@ try {
         $oldDllPath = Join-Path $moduleDir $oldManifest.Library
         Assert-FileTarget $oldDllPath
         $oldDllBytes = [IO.File]::ReadAllBytes($oldDllPath)
-        Assert-Dll $oldDllBytes
+        Assert-Payload $oldDllBytes $oldManifest.Runtime
         if ($oldManifest.Icon) {
             $oldIconPath = Join-Path $moduleDir $oldManifest.Icon
             Assert-FileTarget $oldIconPath
@@ -479,6 +490,7 @@ try {
         throw
     }
     if ($Approve) { Write-Output "Installed and approved module: $($manifest.Id)." }
+    elseif ($manifest.Runtime -ceq 'lua') { Write-Output "Installed module: $($manifest.Id)." }
     else { Write-Output "Installed module: $($manifest.Id). Native approval remains a separate action." }
     if ($backupPath) { Write-Output "Rollback package: $backupPath" }
 } finally {

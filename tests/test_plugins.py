@@ -112,19 +112,19 @@ run(RUNNER, ['start-list'], profile({'test.library': 'enabled'}, extra={'test.li
     contains=['PASS'], absent=['fixture step failed'])
 # A plugin that refuses to start gives its reason to the log and to the list.
 output = run(RUNNER, ['consumer-failed'], profile(pair, dependencies={'test.consumer': 'test.library'}, extra={'test.library': ROLE}),
-    mode='refuse', contains=['Plugin failed: test.consumer: Refused to start: needs a newer server', 'PASS'])
+    mode='refuse', contains=["Can't run test.consumer. Refused to start: needs a newer server", 'PASS'])
 assert 'test.consumer\t0.1.0\tfailed\t0\t' in output and '\tRefused to start: needs a newer server' in output
 # Conflicts: the plugin that comes first wins, from either side, and a runtime enable that conflicts is refused unsaved.
 CONFLICT = ROLE + 'conflicts=test.fixture\n'
 run(RUNNER, ['start-list'], profile({'test.fixture': 'enabled', 'test.library': 'enabled'}, extra={'test.library': CONFLICT}),
-    contains=['Plugin failed: test.library: Conflicts with active plugin test.fixture.', 'PASS'], absent=['test.library enabled'])
+    contains=["Can't run test.library. Conflicts with active plugin test.fixture", 'PASS'], absent=['test.library enabled'])
 run(RUNNER, ['start-list'], profile({'test.library': 'enabled', 'test.fixture': 'enabled'}, extra={'test.library': CONFLICT}),
-    contains=['Plugin failed: test.fixture: Conflicts with active plugin test.library.', 'PASS'], absent=['fixture enabled'])
+    contains=["Can't run test.fixture. Conflicts with active plugin test.library", 'PASS'], absent=['fixture enabled'])
 run(RUNNER, ['start-list'], profile({'test.library': 'enabled', 'test.fixture': 'enabled'},
     extra={'test.library': ROLE, 'test.fixture': 'conflicts=test.library\n'}),
-    contains=['Plugin failed: test.fixture: Conflicts with active plugin test.library.', 'PASS'])
+    contains=["Can't run test.fixture. Conflicts with active plugin test.library", 'PASS'])
 folder = profile({'test.fixture': 'enabled', 'test.library': 'disabled'}, extra={'test.library': CONFLICT})
-run(RUNNER, ['conflict-enable'], folder, contains=['conflicts with plugin test.fixture', 'PASS'])
+run(RUNNER, ['conflict-enable'], folder, contains=['conflicts with test.fixture', 'PASS'])
 state = (folder / 'user/plugins/state.ini').read_text()
 assert 'test.library=enabled' in state and 'test.fixture=disabled' in state, state
 folder = profile({'test.fixture': 'enabled', 'test.library': 'disabled'}, extra={'test.library': CONFLICT})
@@ -157,7 +157,7 @@ run(RUNNER, ['required-event-fail'], profile({'test.fixture': 'required'}), mode
 # Actor 7 is an administrator and actor 8 is not. Actor 0 is the local operator.
 run(RUNNER, ['permissions'], profile(fixture), mode='permissions',
     contains=['ran perm_public 0', 'ran perm_admin 0', 'ran perm_local 0', 'ran perm_public 8', 'ran perm_admin 7',
-              'command denied: perm_admin', 'command denied: perm_local', 'PASS'],
+              "Can't run perm_admin. Denied", "Can't run perm_local. Denied", 'PASS'],
     absent=['ran perm_admin 8', 'ran perm_local 7', 'ran perm_local 8'])
 header = (Path(__file__).resolve().parents[1] / 'src/plugins/plugin_host.h').read_text()
 command_max = int(re.search(r'SV_PLUGIN_COMMAND_MAX\s+(\d+)', header).group(1))
@@ -165,22 +165,22 @@ output = run(RUNNER, ['limit'], profile(fixture), mode='limit', contains=['PASS'
 assert output.count(f'commands registered {command_max}') == 2, 'The command table did not fill, then clear.'
 # The status answer goes to the server log, so a player must not run it.
 output = run(RUNNER, ['status-local'], profile({'sv.status': 'enabled'}),
-             contains=['Status: tick 42', 'Plugin command denied: status', 'PASS'])
+             contains=['Status: tick 42', "Can't run status. Denied", 'PASS'])
 assert output.count('Status: tick') == 1, 'A player ran the status command.'
-run(RUNNER, ['metrics'], profile(fixture), mode='normal', contains=['Plugin metrics: test.fixture, 3 callbacks', 'fixture stop event'])
-run(RUNNER, ['metrics'], profile(fixture), mode='resubscribe', contains=['PASS'], absent=['Plugin metrics'])
+run(RUNNER, ['metrics'], profile(fixture), mode='normal', contains=['test.fixture: 3 callbacks', 'fixture stop event'])
+run(RUNNER, ['metrics'], profile(fixture), mode='resubscribe', contains=['PASS'], absent=['callbacks'])
 run(RUNNER, ['lifecycle'], profile(fixture), contains=['fixture stop event'])
 run(RUNNER, ['fpu'], profile(fixture), mode='fpu', contains=['PASS'])
 # A decision inside the simulation needs unsafe_events=1. Without it the subscribe call is refused (every other run above
 # checks that in the fixture). A slow plugin and a failing plugin are disabled at the next tick.
 optional = {'test.fixture': 'enabled'}
 run(RUNNER, ['unsafe-budget'], profile(optional, unsafe='1'), mode='unsafe-budget',
-    contains=['Plugin failed: test.fixture: Too many slow damage decisions.', 'PASS'])
+    contains=["Can't run test.fixture. Too many slow damage decisions", 'PASS'])
 run(RUNNER, ['unsafe-fail'], profile(optional, unsafe='1'), mode='unsafe-fail',
-    contains=['Plugin failed: test.fixture: Event callback reported failure.', 'PASS'])
-# The plugin list tells the administrator that this plugin takes damage decisions inside the simulation.
+    contains=["Can't run test.fixture. Event callback reported failure", 'PASS'])
+# The plugin list has no extra warning for a plugin that takes damage decisions. The review of the package shows the risk.
 run(RUNNER, ['metrics'], profile(fixture, unsafe='1'), mode='unsafe-budget',
-    contains=['can change or cancel some events while the game calculates it', 'PASS'])
+    contains=['PASS'], absent=['can change or cancel'])
 # The settings of a plugin (N23): every type, every error, a restart, an update of the manifest, the file command, and the
 # declarations that the host refuses.
 SETTINGS = """
@@ -262,9 +262,9 @@ run(SERVER, ['--plugin-config', 'test.fixture', 'extra', '11'], folder, contains
 run(SERVER, ['--plugin-config', 'test.fixture'], folder, contains=['SETTING\ttest.fixture\textra\tint\t11\t9'])
 run(SERVER, ['--plugin-config', 'test.fixture', 'extra'], folder, contains=['Setting saved'])
 run(SERVER, ['--plugin-config', 'test.fixture'], folder, contains=['SETTING\ttest.fixture\textra\tint\t9\t9'])
-run(SERVER, ['--plugin-config', 'test.fixture', 'extra', '100'], folder, code=2, contains=['Setting refused'])
-run(SERVER, ['--plugin-config', 'test.fixture', 'nosuch', '1'], folder, code=2, contains=['Setting refused'])
-run(SERVER, ['--plugin-config', 'missing'], folder, code=2, contains=['not installed'])
+run(SERVER, ['--plugin-config', 'test.fixture', 'extra', '100'], folder, code=2, contains=["Can't save the setting"])
+run(SERVER, ['--plugin-config', 'test.fixture', 'nosuch', '1'], folder, code=2, contains=["Can't save the setting"])
+run(SERVER, ['--plugin-config', 'missing'], folder, code=2, contains=["Can't find the plugin"])
 BAD = {
     'unknown type': '[setting.a]\ntype=nosuch\ndefault=1\nlabel=A\n',
     'int range': '[setting.a]\ntype=int\ndefault=1\nmin=5\nmax=2\nlabel=A\n',
@@ -293,12 +293,12 @@ run(RUNNER, ['control'], profile(fixture), input='x' * 400 + '\nplugins disable 
 
 folder = profile({'sv.status': 'required'}, approval=False)
 run(SERVER, ['--plugins-check'], folder, code=2, contains=['approval required'])
-run(SERVER, ['--allow-unapproved-native', '--plugins-check'], folder, contains=['WARNING:', '\tactive\t'])
+run(SERVER, ['--allow-unapproved-native', '--plugins-check'], folder, contains=['runs without approval', '\tactive\t'])
 run(SERVER, ['--allow-unapproved-native', '--plugins-check'],
     profile({'sv.status': 'required'}, approval=False, abi='999'), code=2, contains=['failed'])
 hash_value = hashlib.sha256(SOURCE['sv.status'].read_bytes()).hexdigest()
 run(SERVER, ['--plugin-hash', 'sv.status'], folder, contains=[hash_value, 'crash'])
-run(SERVER, ['--plugin-approve', 'sv.status', '0' * 64], folder, code=2, contains=['was not approved'])
+run(SERVER, ['--plugin-approve', 'sv.status', '0' * 64], folder, code=2, contains=["Can't approve the plugin"])
 run(SERVER, ['--plugin-approve', 'sv.status', hash_value], folder, contains=['approved'])
 assert hash_value in (folder / 'user/plugins/native-approvals.ini').read_text()
 run(SERVER, ['--plugins-check'], folder, contains=['\tactive\t'])
@@ -328,10 +328,10 @@ output = run(SERVER, ['--plugins-check'], folder, contains=['\tdisabled\t'])
 assert '\tactive\t' not in output
 run(SERVER, ['--plugin-enable', 'sv.status'], folder, contains=['changes saved'])
 run(SERVER, ['--plugins-check'], folder, contains=['\tactive\t'])
-run(SERVER, ['--plugin-disable', 'sv.status'], profile({'sv.status': 'required'}), code=2, contains=['cannot be disabled'])
+run(SERVER, ['--plugin-disable', 'sv.status'], profile({'sv.status': 'required'}), code=2, contains=["Can't disable this plugin"])
 folder = profile(fixture, abi='999')
 run(RUNNER, ['invalid-metadata'], folder, contains=['PASS'])
-run(SERVER, ['--plugin-enable', 'test.fixture'], folder, code=2, contains=['invalid plugin metadata'])
+run(SERVER, ['--plugin-enable', 'test.fixture'], folder, code=2, contains=['Its metadata is invalid'])
 folder = profile({'test.fixture': 'disabled'}, live='0')
 run(RUNNER, ['restart-enable'], folder, mode='restart', contains=['PASS'])
 assert 'test.fixture=enabled' in (folder / 'user/plugins/state.ini').read_text()
@@ -365,11 +365,11 @@ try:
         assert line, 'The host exited before obtaining its profile lock.'
         if line.strip() == 'READY':
             break
-    run(SERVER, ['--plugins-check'], folder, code=2, contains=['Cannot use the plugin files'])
-    run(SERVER, ['--plugin-disable', 'test.fixture'], folder, code=2, contains=['Stop the server'])
+    run(SERVER, ['--plugins-check'], folder, code=2, contains=["Can't use the plugin files"])
+    run(SERVER, ['--plugin-disable', 'test.fixture'], folder, code=2, contains=['while the server runs'])
     # The listing of the settings only reads files, so it works beside a running server. A change needs the stopped server.
     run(SERVER, ['--plugin-config', 'test.fixture'], folder, contains=['SubVulpes-plugin-config-v1'])
-    run(SERVER, ['--plugin-config', 'test.fixture', 'anykey', '1'], folder, code=2, contains=['Stop the server'])
+    run(SERVER, ['--plugin-config', 'test.fixture', 'anykey', '1'], folder, code=2, contains=['while the server runs'])
     output, error = process.communicate(timeout=5)
     assert process.returncode == 0 and 'PASS' in output, output + error
     completed += 1

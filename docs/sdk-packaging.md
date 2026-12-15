@@ -50,12 +50,12 @@ The target `sdk-package` runs `tools/sdk/make_sdk.ps1`. It makes `SubVulpes-sdk-
 
 | Folder | Content |
 | --- | --- |
-| `include/` | The 17 public headers `sv_*.h`. No other header. `sv_drive.h` holds plugin code (inline functions) and no table. |
+| `include/` | The 18 public headers `sv_*.h`. No other header. `sv_drive.h` holds plugin code (inline functions) and no table. |
 | `template/` | A small plugin: `hello.c`, `plugin.ini`, `build.bat`, `CMakeLists.txt` and `test.svtest`. |
 | `tools/` | `pack.ps1`, `validate_plugin.ps1`, `install_plugin.ps1`, `sv_plugin.cmake`, the test script, the runner and the probe plugin. |
 | `docs/` | The pages of the API, starting with the first steps, the SDK page, the manifest page and the ABI rules. |
 | `examples/status/` | The source of the status plugin. |
 
 The package has a fixed order and a fixed time stamp, so the same sources give the same hash.
-The script stops when the count of public headers is not 16. A new public header must be a decision.
+The script stops when the count of public headers is not 18. A new public header must be a decision.
 The SDK does not carry the server program. The scripts ask for `-ServerExe`, because the server holds the manifest rules and the author knows which server runs the plugin.

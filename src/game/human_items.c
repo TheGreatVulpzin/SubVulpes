@@ -23,6 +23,8 @@
 #include "sr_server.h"
 #include "vectors.h"
 
+#define MAX_ITEMS SR_ITEM_CAPACITY
+#define NUM_SLOTS 7 /* the slots that hold items on the body: two hands and five pockets */
 #define NUM_POCKETS 5
 #define FIRST_POCKET 2
 #define BODY_SLOTS (FIRST_POCKET + NUM_POCKETS) /* two hands and five pockets */
