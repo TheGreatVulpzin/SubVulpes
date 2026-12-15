@@ -8,7 +8,7 @@
 #define SR_VEHICLE_CATALOG_H
 
 #include "item_catalog.h"
-#include "vehicle_records.h"
+#include "../overrosa/common/vehicle_records.h"
 
 typedef struct VehicleCatalogEntry {
     char mod[VEHICLE_RECORD_NAME_SIZE];

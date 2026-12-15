@@ -9,8 +9,8 @@
 
 #include <stddef.h>
 
-#include "content_file.h"
-#include "item_records.h"
+#include "../overrosa/common/content_file.h"
+#include "../overrosa/common/item_records.h"
 
 #define ITEM_SOURCE_PATH_SIZE 192
 

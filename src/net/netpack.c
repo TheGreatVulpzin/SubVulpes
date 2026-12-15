@@ -536,7 +536,7 @@ static void write_humans(const ObjectPacket *op)
         pbitwrite((const uint32_t *)&mode, 1);
         if (mode != 0)
             continue;
-        pbitwrite((const uint32_t *)&hm->vehicle_id, wire_index_bits());
+        pbitwrite((const uint32_t *)&hm->vehicle_id, wire_vehicle_bits());
         pbitwrite((const uint32_t *)&hm->vehicle_seat, 4);
         /* Clamp only the wire value. Check bounds before addition to avoid overflow. */
         if (hm->health < -10)

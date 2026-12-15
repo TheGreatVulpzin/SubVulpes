@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-#include "content_limits.h"
+#include "../overrosa/common/content_limits.h"
 #include "sr_types.h"
 
 /* The key of an item in event 5, in memory: the item index, the active flag and the item type. The index has
@@ -42,6 +42,11 @@ extern int sr_wide_items;
 static __inline uint32_t wire_index_bits(void)
 {
     return sr_wide_items ? CONTENT_WIRE_WIDE_INDEX_BITS : CONTENT_WIRE_INDEX_BITS;
+}
+/* The bits of the vehicle of a human in the packets: 8 for the original game, 12 for two peers of version 2. */
+static __inline uint32_t wire_vehicle_bits(void)
+{
+    return sr_wide_items ? CONTENT_WIRE_WIDE_INDEX_BITS : 8;
 }
 
 void sendpacket(uint32_t ip, uint16_t port);

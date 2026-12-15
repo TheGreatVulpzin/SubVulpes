@@ -20,7 +20,7 @@
 #include "packet.h"
 #include "player.h"
 #include "plugin_game_events.h"
-#include "wire.h"
+#include "../overrosa/common/wire.h"
 #include "profiler.h"
 #include "sr_math.h"
 #include "sr_os.h"

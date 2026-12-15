@@ -256,7 +256,7 @@ static void read_humans(ObjectPacket *op, uint32_t *id, uint32_t *kind)
         if (*kind != 0)
             continue;
         hm = &sr_humans[*id];
-        read_or_none(&hm->vehicle_id, &tmp, wire_index_bits());
+        read_or_none(&hm->vehicle_id, &tmp, wire_vehicle_bits());
         if ((uint32_t)hm->vehicle_id >= SR_OBJECT_CAPACITY && hm->vehicle_id != -1)
             hm->vehicle_id = -1;
         pbitread((uint32_t *)&hm->vehicle_seat, 4);
