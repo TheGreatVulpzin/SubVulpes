@@ -18,6 +18,9 @@ void objecttype_calcquadweights(float weights[4], const vec3 *q, const vec3 p[4]
 void setupobjecttypeweight(int type);
 void calculatepointscale(float *out, int n, const vec3 *points, const vec3 *light);
 
+struct VehicleRecord;
+void vehicletype_setup_mod(int type, const struct VehicleRecord *record);
+
 void setupobjecttypes_cars(void);
 void setupobjecttypes_helicopters(void);
 void setupobjectypes_train(void);

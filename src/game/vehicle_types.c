@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "object_types.h"
+#include "vehicle_records.h"
 #include "sr_math.h"
 #include "sr_runtime.h"
 #include "vectors.h"
@@ -170,20 +171,41 @@ typedef struct {
   float s2;
 } WheelRow;
 
-static void add_wheels(int type, const WheelRow *rows, int n, float mass, float inv_inertia, float ride_height)
+/* The tuning of the wheels of the car that is built now (the keys axle_front, axle_rear and wheel_ride of a record). It is zero for
+ * a base car, so the base cars do not change. */
+static struct {
+  int flags;
+  float front, rear, ride;
+} g_tune;
+
+static void add_wheels(int type, const WheelRow *rows, int n, float mass, float inv_inertia, float ride_height, float radius)
 {
   int k;
 
+  if (g_tune.flags & VEHICLE_TUNE_WHEEL_RIDE)
+    ride_height = g_tune.ride;
   for (k = 0; k < n; k++) {
     float w[2];
 
     w[0] = rows[k].w0;
     w[1] = rows[k].w1;
-    objecttype_addwheel(type, 0, rows[k].a, rows[k].b, w, 0.375f, mass, inv_inertia, ride_height, 0.25f, 0.5f,
+    /* The first two rows are the front axle, the next two the rear axle. The weight is the part of the line from the first
+     * particle to the second where the wheel sits. */
+    if ((g_tune.flags & VEHICLE_TUNE_AXLE_FRONT) && k < 2) {
+      w[1] = g_tune.front;
+      w[0] = 1.0f - g_tune.front;
+    }
+    if ((g_tune.flags & VEHICLE_TUNE_AXLE_REAR) && k >= 2 && k < 4) {
+      w[1] = g_tune.rear;
+      w[0] = 1.0f - g_tune.rear;
+    }
+    objecttype_addwheel(type, 0, rows[k].a, rows[k].b, w, radius, mass, inv_inertia, ride_height, 0.25f, 0.5f,
                         rows[k].s2);
   }
 }
 
+/* The radius of every wheel of the base game. */
+#define WHEEL_RADIUS 0.375f
 #define INERTIA_CAR 14.222222328186035f
 #define INERTIA_VAN 11.377778053283691f
 
@@ -264,7 +286,7 @@ typedef struct {
   const CabinFace *cabin;
   int ncabin;
   const WheelRow *wheels;
-  float wheel_mass, wheel_inertia, wheel_ride;
+  float wheel_mass, wheel_inertia, wheel_ride, wheel_radius;
   float wheelbase, seat_y, seat_z[2];
   int seat_rows;
 } Car16;
@@ -278,37 +300,37 @@ static const WheelRow wheels_turbo[] = { { 0, 2, 0.25f, 0.75f, 0.5f }, { 1, 3, 0
 
 static const Car16 car16_town = {
   "Town Car", 1000, 1000.0f, 1.0f, 1.0f, 0.4375f, { -3.0625f, -1.3125f, 1.75f, 2.625f }, 0,
-  { 0.875f, 1.09375f, -0.4375f, 1.3125f, 0.5f }, cabin_a, 7, wheels_front_light, 12.0f, INERTIA_CAR, -0.125f,
+  { 0.875f, 1.09375f, -0.4375f, 1.3125f, 0.5f }, cabin_a, 7, wheels_front_light, 12.0f, INERTIA_CAR, -0.125f, WHEEL_RADIUS,
   3.1171875f, -0.375f, { -0.25f, 1.0f }, 2
 };
 static const Car16 car16_town2 = {
   "Town Car 2", 1000, 1000.0f, 1.0f, 1.0f, 0.4375f, { -3.0625f, -1.3125f, 1.75f, 2.625f }, 0,
-  { 0.875f, 1.09375f, -0.4375f, 1.3125f, 0.5f }, cabin_a, 7, wheels_front_light, 24.0f, INERTIA_CAR, -0.125f,
+  { 0.875f, 1.09375f, -0.4375f, 1.3125f, 0.5f }, cabin_a, 7, wheels_front_light, 24.0f, INERTIA_CAR, -0.125f, WHEEL_RADIUS,
   3.1171875f, -0.375f, { -0.25f, 1.0f }, 2
 };
 static const Car16 car16_metro = {
   "Metro", 100, 600.0f, 0.4375f, 1.0f, 0.4375f, { -2.40625f, -1.3125f, 1.3125f, 2.1875f }, 0,
-  { 0.875f, 1.09375f, -0.4375f, 0.875f, 0.5f }, cabin_b, 5, wheels_front_light, 12.0f, INERTIA_CAR, -0.125f,
+  { 0.875f, 1.09375f, -0.4375f, 0.875f, 0.5f }, cabin_b, 5, wheels_front_light, 12.0f, INERTIA_CAR, -0.125f, WHEEL_RADIUS,
   2.5703125f, -0.375f, { 0.0f }, 1
 };
 static const Car16 car16_limo = {
   "Limo", 100, 1500.0f, 1.0f, 1.0f, 0.4375f, { -3.9375f, -2.1875f, 2.625f, 3.5f }, 0,
-  { 0.875f, 1.09375f, -1.3125f, 2.1875f, 0.5f }, cabin_c, 9, wheels_front_light, 12.0f, INERTIA_CAR, -0.125f,
+  { 0.875f, 1.09375f, -1.3125f, 2.1875f, 0.5f }, cabin_c, 9, wheels_front_light, 12.0f, INERTIA_CAR, -0.125f, WHEEL_RADIUS,
   4.6484375f, -0.375f, { -1.25f, 2.0f }, 2
 };
 static const Car16 car16_turbo = {
   "Turbo", 20000, 800.0f, 1.25f, 1.0f, 0.3828125f, { -2.40625f, -0.875f, 1.75f, 2.1875f }, 1,
-  { 0.75f, 0.95703125f, -0.21875f, 0.875f, 0.5f }, cabin_d, 5, wheels_turbo, 12.0f, INERTIA_VAN, 0.0f,
+  { 0.75f, 0.95703125f, -0.21875f, 0.875f, 0.5f }, cabin_d, 5, wheels_turbo, 12.0f, INERTIA_VAN, 0.0f, WHEEL_RADIUS,
   2.3515625f, -0.5f, { 0.125f }, 1
 };
 static const Car16 car16_turbo_s = {
   "Turbo S", 40000, 750.0f, 1.75f, 1.0f, 0.3828125f, { -2.40625f, -0.875f, 1.75f, 2.1875f }, 2,
-  { 0.75f, 0.95703125f, -0.21875f, 0.875f, 0.375f }, cabin_d, 5, wheels_turbo, 12.0f, INERTIA_VAN, 0.0f,
+  { 0.75f, 0.95703125f, -0.21875f, 0.875f, 0.375f }, cabin_d, 5, wheels_turbo, 12.0f, INERTIA_VAN, 0.0f, WHEEL_RADIUS,
   2.3515625f, -0.375f, { 0.125f }, 1
 };
 static const Car16 car16_beamer = {
   "Beamer", 10000, 900.0f, 1.25f, 1.0f, 0.39374998211860657f, { -2.5f, -1.375f, 1.25f, 2.0f }, 3,
-  { 0.875f, 0.9843749403953552f, -0.75f, 0.75f, 0.375f }, cabin_a, 7, wheels_beamer, 12.0f, INERTIA_CAR, -0.125f,
+  { 0.875f, 0.9843749403953552f, -0.75f, 0.75f, 0.375f }, cabin_a, 7, wheels_beamer, 12.0f, INERTIA_CAR, -0.125f, WHEEL_RADIUS,
   2.578125f, -0.5f, { -0.25f, 0.625f }, 2
 };
 
@@ -336,15 +358,36 @@ static void setup_car16(int type, const Car16 *c)
   }
   box_bonds(type, 0, cabin_box, 8);
   cabin_faces(type, c->cabin, c->ncabin, 0);
-  add_wheels(type, c->wheels, 4, c->wheel_mass, c->wheel_inertia, c->wheel_ride);
+  add_wheels(type, c->wheels, 4, c->wheel_mass, c->wheel_inertia, c->wheel_ride, c->wheel_radius);
   add_seats(type, c->wheelbase, 1.0f, c->seat_y, c->seat_z, c->seat_rows);
   setupobjecttypeweight(type);
 }
 
-/* The particles of a van: 12 grid points, then the roof. */
-static void setup_van(int type, const char *name, int price, float mass, float power, float x, float y,
-                      const float *zs, float roof_x, float roof_y, float roof_z0, float roof_z1, float wheelbase,
-                      float axle_width, const float *seat_z)
+/* The base cars that a record of a mod can start from, in the order of vehicle_base_names. */
+static const Car16 *const car16_bases[7] = { &car16_town, &car16_town2, &car16_metro, &car16_limo,
+                                              &car16_turbo, &car16_turbo_s, &car16_beamer };
+
+/* The numbers of a van that a record can scale. "light" is 1 for the Minivan: it has other wheel rows and a lower seat. */
+typedef struct {
+  const char *name;
+  int price;
+  float mass, power, x, y, zs[3], roof_x, roof_y, roof_z0, roof_z1, wheelbase, axle_width, seat_z[3];
+  int light;
+} VanBase;
+
+static const VanBase van_base = {
+  "Van", 3000, 2100.0f, 1.0f, 1.125f, 0.625f, { -2.75f, -1.75f, 2.5f }, 0.984375f, 1.375f, -1.25f, 2.375f, 3.4375f,
+  1.125f, { -0.5f, 0.875f, 2.25f }, 0
+};
+static const VanBase van_minivan = {
+  "Minivan", 100, 1200.0f, 0.5f, 1.0f, 0.44999998807907104f, { -2.5f, -1.875f, 2.25f }, 0.875f, 1.149999976158142f,
+  -1.125f, 2.125f, 3.09375f, 1.0f, { -0.4375f, 0.765625f, 1.96875f }, 1
+};
+
+/* The particles of a van: 12 grid points, then the roof. The scale (width, height, length) moves the points together.
+ * "wheel_mass" and "wheel_radius" are 0 to keep the value of the base van. */
+static void setup_van(int type, const VanBase *v, const char *name, int price, float mass, float power, const float *scale,
+                      float wheel_mass, float wheel_radius)
 {
   ObjectType *t = &sr_objecttypes[type];
   static const int cabin_box[8] = { 8, 9, 11, 10, 12, 13, 15, 14 };
@@ -352,9 +395,16 @@ static void setup_van(int type, const char *name, int price, float mass, float p
                                          { 2, 4, 0.25f, 0.75f, 0.5f }, { 3, 5, 0.25f, 0.75f, 0.5f } };
   static const WheelRow wheels_mini[] = { { 0, 2, 0.0f, 1.0f, 0.375f }, { 1, 3, 0.0f, 1.0f, 0.375f },
                                           { 2, 4, 0.25f, 0.75f, 0.25f }, { 3, 5, 0.25f, 0.75f, 0.25f } };
+  const float sx = scale[0], sy = scale[1], sz = scale[2];
+  const float x = v->x * sx, y = v->y * sy;
+  float zs[3], seat_z[3];
   int corners[8];
   int i, s;
 
+  for (i = 0; i < 3; i++) {
+    zs[i] = v->zs[i] * sz;
+    seat_z[i] = v->seat_z[i] * sz;
+  }
   set_header(type, name, 1, price, mass, power);
   for (i = 0; i < 12; i++) {
     float py = (i < 6) ? -y : y;
@@ -363,7 +413,7 @@ static void setup_van(int type, const char *name, int price, float mass, float p
       py = (float)(py * 0.5);
     objecttype_addparticle(type, (i & 1) ? x : -x, py, zs[(i >> 1) % 3], (i < 4) ? 2.0f : 1.0f);
   }
-  roof_particles(type, roof_x, roof_y, roof_z0, roof_z1, 0.5f);
+  roof_particles(type, v->roof_x * sx, v->roof_y * sy, v->roof_z0 * sz, v->roof_z1 * sz, 0.5f);
   t->num_frame_particles = 12;
 
   for (s = 0; s < 2; s++) {
@@ -373,19 +423,151 @@ static void setup_van(int type, const char *name, int price, float mass, float p
   }
   box_bonds(type, 0, cabin_box, 8);
   cabin_faces(type, cabin_e, 9, 0);
-  if (type == 7)
-    add_wheels(type, wheels_van, 4, 20.0f, INERTIA_VAN, -0.125f);
+  if (wheel_radius <= 0.0f)
+    wheel_radius = WHEEL_RADIUS;
+  if (!v->light)
+    add_wheels(type, wheels_van, 4, wheel_mass > 0.0f ? wheel_mass : 20.0f, INERTIA_VAN, -0.125f * sy, wheel_radius);
   else
-    add_wheels(type, wheels_mini, 4, 12.0f, INERTIA_VAN, -0.125f);
-  add_seats(type, wheelbase, axle_width, (type == 7) ? -0.25f : -0.375f, seat_z, 3);
+    add_wheels(type, wheels_mini, 4, wheel_mass > 0.0f ? wheel_mass : 12.0f, INERTIA_VAN, -0.125f * sy, wheel_radius);
+  add_seats(type, v->wheelbase * sz, v->axle_width * sx, (v->light ? -0.375f : -0.25f) * sy, seat_z, 3);
   setupobjecttypeweight(type);
 }
 
-static void setup_truck(void)
+static void setup_truck(int type, const char *name, int price, float mass, float power, const float *scale, float wheel_mass,
+                        float wheel_radius);
+
+/* The cabin tables of the 16 point cars, for the key "cabin" of a record (1 is the first). */
+static const struct {
+  const CabinFace *rows;
+  int count;
+} cabin_tables[5] = { { cabin_a, 7 }, { cabin_b, 5 }, { cabin_c, 9 }, { cabin_d, 5 }, { cabin_e, 9 } };
+
+/* The body of the base "custom" (slice S5): the particles, bonds, faces, wheels and seats of the record. The record has checked every
+ * index and number. */
+static void setup_custom(int type, const VehicleRecord *record, const float *scale)
 {
-  ObjectType *t = &sr_objecttypes[9];
+  const VehicleShape *sh = &record->shape;
+  ObjectType *t = &sr_objecttypes[type];
+  int i, k;
+
+  set_header(type, record->title, record->state, record->price > 0 ? record->price : 1000, record->mass,
+             record->power > 0.0f ? record->power : 1.0f);
+  for (i = 0; i < sh->particle_count; i++)
+    objecttype_addparticle(type, sh->particle[i][0] * scale[0], sh->particle[i][1] * scale[1], sh->particle[i][2] * scale[2],
+                           sh->particle[i][3]);
+  t->num_frame_particles = record->frame > 0 ? record->frame : sh->particle_count;
+  for (i = 0; i < sh->bond_count; i++)
+    objecttype_addbond(type, 0, sh->bond[i][0], sh->bond[i][1]);
+  for (i = 0; i < sh->face_count; i++) {
+    const VehicleFace *f = &sh->face[i];
+
+    objecttype_addface(type, f->corners, f->v[0], f->v[1], f->v[2], f->corners == 4 ? f->v[3] : 0, 1.0f, f->armor);
+    t->faces[t->num_faces - 1].is_window = f->window;
+  }
+  for (i = 0; i < sh->wheel_count; i++) {
+    const VehicleWheel *w = &sh->wheel[i];
+    float weights[2];
+
+    weights[0] = 1.0f - w->weight_b;
+    weights[1] = w->weight_b;
+    objecttype_addwheel(type, 0, w->a, w->b, weights, w->radius, w->mass, INERTIA_VAN, w->ride, 0.25f, 0.5f, 0.5f);
+  }
+  t->num_seats = sh->seat_count;
+  for (i = 0; i < sh->seat_count; i++)
+    for (k = 0; k < 3; k++)
+      (&t->seats[i].x)[k] = sh->seat[i][k] * scale[k];
+  t->axle_width = record->axle_width > 0.0f ? record->axle_width : 1.0f;
+  t->wheelbase = record->wheelbase > 0.0f ? record->wheelbase : 3.0f;
+  setupobjecttypeweight(type);
+}
+
+static void setup_mod_body(int type, const VehicleRecord *record);
+
+/* Make the type of a car of a mod: a base car of the tables above, with the changes of the record. The record has checked every
+ * number. The scale moves the particles, the roof, the wheelbase and the seats together, so the car keeps its shape. */
+static void setup_mod_body(int type, const VehicleRecord *record)
+{
+  float scale[3];
+  int i;
+
+  memset(&sr_objecttypes[type], 0, sizeof sr_objecttypes[type]);
+  /* The record is good, so the scale is good. A bad record keeps the base size. */
+  if (!vehicle_record_scale(record, scale))
+    scale[0] = scale[1] = scale[2] = 1.0f;
+  if (record->base == VEHICLE_BASE_CUSTOM) {
+    setup_custom(type, record, scale);
+    return;
+  }
+  if (record->base == VEHICLE_BASE_TRUCK) {
+    setup_truck(type, record->title, record->price > 0 ? record->price : 1000, record->mass > 0.0f ? record->mass : 9000.0f,
+                record->power > 0.0f ? record->power : 1.0f, scale, record->wheel_mass, record->wheel_radius);
+    return;
+  }
+  if (record->base >= VEHICLE_BASE_CARS) {
+    const VanBase *v = record->base == VEHICLE_BASE_CARS ? &van_base : &van_minivan;
+
+    setup_van(type, v, record->title, record->price > 0 ? record->price : v->price,
+              record->mass > 0.0f ? record->mass : v->mass, record->power > 0.0f ? record->power : v->power, scale,
+              record->wheel_mass, record->wheel_radius);
+    return;
+  }
+  {
+    Car16 c = *car16_bases[record->base];
+
+    c.name = record->title;
+    if (record->price > 0)
+      c.price = record->price;
+    if (record->mass > 0.0f)
+      c.mass = record->mass;
+    if (record->power > 0.0f)
+      c.power = record->power;
+    if (record->wheel_mass > 0.0f)
+      c.wheel_mass = record->wheel_mass;
+    if (record->wheel_radius > 0.0f)
+      c.wheel_radius = record->wheel_radius;
+    if (record->cabin > 0) {
+      c.cabin = cabin_tables[record->cabin - 1].rows;
+      c.ncabin = cabin_tables[record->cabin - 1].count;
+    }
+    if (record->body > 0)
+      c.mod = record->body - 1;
+    c.x *= scale[0];
+    c.y *= scale[1];
+    for (i = 0; i < 4; i++)
+      c.zs[i] *= scale[2];
+    c.roof[0] *= scale[0];
+    c.roof[1] *= scale[1];
+    c.roof[2] *= scale[2];
+    c.roof[3] *= scale[2];
+    c.wheelbase *= scale[2];
+    c.seat_y *= scale[1];
+    c.wheel_ride *= scale[1];
+    for (i = 0; i < 2; i++)
+      c.seat_z[i] *= scale[2];
+    setup_car16(type, &c);
+  }
+}
+
+/* The truck. The scale (width, height, length) moves the points together. "wheel_mass" and "wheel_radius" are 0 to keep the
+ * value of the base truck. */
+/* The public entry: set the wheel tuning of the record, build the body, clear the tuning. */
+void vehicletype_setup_mod(int type, const VehicleRecord *record)
+{
+  g_tune.flags = record->tune;
+  g_tune.front = record->axle_front;
+  g_tune.rear = record->axle_rear;
+  g_tune.ride = record->wheel_ride;
+  setup_mod_body(type, record);
+  memset(&g_tune, 0, sizeof g_tune);
+}
+
+static void setup_truck(int type, const char *name, int price, float mass, float power, const float *scale, float wheel_mass,
+                        float wheel_radius)
+{
+  ObjectType *t = &sr_objecttypes[type];
+  const float sx = scale[0], sy = scale[1], sz = scale[2];
   static const float zs[3] = { -2.0f, 0.0f, 2.5f };
-  static const float seat_z[1] = { -0.875f };
+  float seat_z[1];
   static const int top_box[8] = { 6, 7, 9, 8, 12, 13, 15, 14 };
   static const int pipe_box[4] = { 4, 5, 18, 19 };
   static const int cabin_box[8] = { 12, 13, 15, 14, 16, 17, 19, 18 };
@@ -395,35 +577,37 @@ static void setup_truck(void)
   int corners[8];
   int i, s, k;
 
-  set_header(9, "Truck", 1, 1000, 9000.0f, 1.0f);
+  seat_z[0] = -0.875f * sz;
+  set_header(type, name, 1, price, mass, power);
   for (i = 0; i < 12; i++)
-    objecttype_addparticle(9, (i & 1) ? 1.125f : -1.125f, (i < 6) ? -0.5f : -0.125f, zs[(i >> 1) % 3],
+    objecttype_addparticle(type, ((i & 1) ? 1.125f : -1.125f) * sx, ((i < 6) ? -0.5f : -0.125f) * sy, zs[(i >> 1) % 3] * sz,
                            (i < 4) ? 4.0f : (i < 6) ? 2.0f : 1.0f);
   for (i = 0; i < 8; i++)
-    objecttype_addparticle(9, (i & 1) ? 1.125f : -1.125f, (i < 4) ? 1.25f : 1.875f, ((i & 3) < 2) ? -2.0f : 0.0f,
+    objecttype_addparticle(type, ((i & 1) ? 1.125f : -1.125f) * sx, ((i < 4) ? 1.25f : 1.875f) * sy, (((i & 3) < 2) ? -2.0f : 0.0f) * sz,
                            0.5f);
   t->num_frame_particles = 20;
-  objecttype_addparticle(9, 0.0f, 0.125f, 1.5f, 2.0f);
+  objecttype_addparticle(type, 0.0f, 0.125f, 1.5f * sz, 2.0f);
 
   for (s = 0; s < 2; s++) {
     grid_corners12(s, corners);
-    box_bonds(9, 0, corners, 8);
+    box_bonds(type, 0, corners, 8);
     if (s == 1)
       for (k = 0; k < 8; k++)
-        objecttype_addbond(9, 0, corners[k], 20);
-    segment_faces(9, corners, s == 0 ? SEG_FRONT | SEG_SIDE : SEG_SIDE | SEG_BACK | SEG_TOP);
+        objecttype_addbond(type, 0, corners[k], 20);
+    segment_faces(type, corners, s == 0 ? SEG_FRONT | SEG_SIDE : SEG_SIDE | SEG_BACK | SEG_TOP);
   }
-  box_bonds(9, 0, top_box, 8);
-  objecttype_addface(9, 4, 12, 14, 8, 6, 1.0f, 1.0f);
-  objecttype_addface(9, 4, 13, 12, 6, 7, 1.0f, 1.0f);
-  objecttype_addface(9, 4, 15, 13, 7, 9, 1.0f, 1.0f);
-  objecttype_addface(9, 4, 14, 15, 9, 8, 1.0f, 1.0f);
-  box_bonds(9, 0, pipe_box, 4);
-  box_bonds(9, 0, cabin_box, 8);
-  cabin_faces(9, cabin_e, 9, 4);
-  add_wheels(9, wheels, 6, 80.0f, INERTIA_VAN, -0.125f);
-  add_seats(9, 3.375f, 1.125f, 0.125f, seat_z, 1);
-  setupobjecttypeweight(9);
+  box_bonds(type, 0, top_box, 8);
+  objecttype_addface(type, 4, 12, 14, 8, 6, 1.0f, 1.0f);
+  objecttype_addface(type, 4, 13, 12, 6, 7, 1.0f, 1.0f);
+  objecttype_addface(type, 4, 15, 13, 7, 9, 1.0f, 1.0f);
+  objecttype_addface(type, 4, 14, 15, 9, 8, 1.0f, 1.0f);
+  box_bonds(type, 0, pipe_box, 4);
+  box_bonds(type, 0, cabin_box, 8);
+  cabin_faces(type, cabin_e, 9, 4);
+  add_wheels(type, wheels, 6, wheel_mass > 0.0f ? wheel_mass : 80.0f, INERTIA_VAN, -0.125f * sy,
+             wheel_radius > 0.0f ? wheel_radius : WHEEL_RADIUS);
+  add_seats(type, 3.375f * sz, 1.125f * sx, 0.125f * sy, seat_z, 1);
+  setupobjecttypeweight(type);
 }
 
 static void setup_trailer(void)
@@ -460,7 +644,7 @@ static void setup_trailer(void)
   }
   box_bonds(10, 0, box_a, 8);
   box_bonds(10, 0, box_b, 8);
-  add_wheels(10, wheels, 4, 80.0f, INERTIA_VAN, -0.125f);
+  add_wheels(10, wheels, 4, 80.0f, INERTIA_VAN, -0.125f, WHEEL_RADIUS);
   t->wheelbase = 11.4375f;
   t->num_seats = 0;
   t->axle_width = 1.125f;
@@ -470,10 +654,7 @@ static void setup_trailer(void)
 /* Set up the object types 0 to 10: the cars, the trucks and the trailer. */
 void setupobjecttypes_cars(void)
 {
-  static const float seats_van[3] = { -0.5f, 0.875f, 2.25f };
-  static const float seats_mini[3] = { -0.4375f, 0.765625f, 1.96875f };
-  static const float zs_van[3] = { -2.75f, -1.75f, 2.5f };
-  static const float zs_mini[3] = { -2.5f, -1.875f, 2.25f };
+  static const float unit_scale[3] = { 1.0f, 1.0f, 1.0f };
 
   setup_car16(0, &car16_town);
   setup_car16(1, &car16_town2);
@@ -481,12 +662,11 @@ void setupobjecttypes_cars(void)
   setup_car16(3, &car16_limo);
   setup_car16(4, &car16_turbo);
   setup_car16(5, &car16_turbo_s);
-  setup_van(7, "Van", 3000, 2100.0f, 1.0f, 1.125f, 0.625f, zs_van, 0.984375f, 1.375f, -1.25f, 2.375f, 3.4375f,
-            1.125f, seats_van);
-  setup_van(8, "Minivan", 100, 1200.0f, 0.5f, 1.0f, 0.44999998807907104f, zs_mini, 0.875f, 1.149999976158142f,
-            -1.125f, 2.125f, 3.09375f, 1.0f, seats_mini);
+  setup_van(7, &van_base, van_base.name, van_base.price, van_base.mass, van_base.power, unit_scale, 0.0f, 0.0f);
+  setup_van(8, &van_minivan, van_minivan.name, van_minivan.price, van_minivan.mass, van_minivan.power, unit_scale, 0.0f,
+            0.0f);
   setup_car16(6, &car16_beamer);
-  setup_truck();
+  setup_truck(9, "Truck", 1000, 9000.0f, 1.0f, unit_scale, 0.0f, 0.0f);
   setup_trailer();
 }
 

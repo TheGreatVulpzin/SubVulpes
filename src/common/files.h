@@ -12,4 +12,7 @@ void removeflieextentions(int list);
 /* The qsort order of two names: unsigned byte compare, -1, 0 or 1. */
 int __cdecl comparestrings(const void *a, const void *b);
 
+/* 1 when the name of a model, block or building file is safe to use in a path. */
+int sr_name_ok(const char *name);
+
 #endif /* SR_FILES_H */

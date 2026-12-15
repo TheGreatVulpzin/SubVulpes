@@ -234,6 +234,9 @@ int packet_complete(uint8_t type)
  * counts as 0 bytes. The first byte compares as a signed char, so an id byte of 0x80 or more
  * never matches. */
 PacketFilter sr_packet_filter;
+PeerApi sr_peer_api;
+int sr_wide_allowed = 1;
+int sr_wide_items;
 
 int recvpacket(void)
 {

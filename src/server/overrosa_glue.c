@@ -457,6 +457,28 @@ static int filter(uintptr_t socket, const uint8_t *packet, int length, const voi
     return verdict == HOST_PACKET_HOST;
 }
 
+/* The version of the protocol of the peer of a connection of the game (sr_peer_api). */
+static int peer_api(uint32_t ip, int port)
+{
+    HostAddress peer;
+    int api;
+
+    if (g_host == NULL)
+        return 0;
+    memset(&peer, 0, sizeof peer);
+    /* The game keeps the address as a number in the order of the host. The host library takes the bytes of the network. */
+    peer.ip[0] = (uint8_t)(ip >> 24);
+    peer.ip[1] = (uint8_t)(ip >> 16);
+    peer.ip[2] = (uint8_t)(ip >> 8);
+    peer.ip[3] = (uint8_t)ip;
+    peer.ip_length = 4;
+    peer.port = (uint16_t)port;
+    lock_module(NULL);
+    api = host_peer_api(g_host, &peer);
+    unlock_module(NULL);
+    return api;
+}
+
 /* This thread takes the connections. A thread of the pool serves each one (host_net.c), with time limits. */
 static DWORD WINAPI http_thread(void *unused)
 {
@@ -890,6 +912,7 @@ static void reload(void)
     }
     lock_module(NULL);
     g_policy = new_policy;
+    sr_wide_allowed = g_policy.vanilla == HOST_REFUSE;
     host_net_pool_limits(g_pool, g_policy.connections, g_policy.per_ip);
     host_apply(g_host, scan);
     catalog = host_catalog(g_host);
@@ -1001,6 +1024,9 @@ int overrosa_server_start(uint16_t port)
     g_config.policy = policy;
     g_config.random = host_net_random;
     policy_read(&g_policy);
+    /* A server that accepts a client of the original game keeps the tables of the original game. A wide index would
+     * keep that client out. */
+    sr_wide_allowed = g_policy.vanilla == HOST_REFUSE;
     overrides_build(&g_config);
     g_config.overrides = g_overrides;
     g_config.override_count = g_override_count;
@@ -1076,6 +1102,7 @@ int overrosa_server_start(uint16_t port)
         return 0;
     }
     sr_packet_filter = filter;
+    sr_peer_api = peer_api;
     g_watcher = CreateThread(NULL, 0, watch_thread, NULL, 0, NULL);
     if (g_watcher == NULL)
         sv_error("[OverRosa] Can't start the folder watcher");
@@ -1089,6 +1116,7 @@ void overrosa_server_stop(void)
     if (g_host == NULL)
         return;
     sr_packet_filter = NULL;
+    sr_peer_api = NULL;
     g_hold_count = 0;
     InterlockedExchange(&g_stop, 1);
     if (g_watcher != NULL) {

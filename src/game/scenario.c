@@ -13,6 +13,9 @@
 #include "player.h"
 #include "sr_os.h"
 #include "vectors.h"
+#ifdef SR_OVERROSA_TABLES
+#include "vehicle_mods.h"
+#endif
 
 #define g_yaxis sr_data_yaxis
 #define BUILDING_FIELD(field, building) \
@@ -155,6 +158,12 @@ void scenario_createtraffic2(int n)
         dist = (float)((double)(k & 3) * 8.0 + 16.0);
         r = os_rand() & 15;
         type = r < 2 ? 7 : r < 6 ? 2 : r < 12 ? 0 : r < 14 ? 8 : (r < 15) * 4 + 3;
+#ifdef SR_OVERROSA_TABLES
+        /* A car of a mod with traffic=1 replaces one car of eight. With no such car nothing is drawn, so the random numbers of the
+         * base game stay the same. */
+        if (vehicle_mods_traffic_count() > 0 && (os_rand() & 7) == 0)
+            type = vehicle_mods_traffic_type(os_rand() & 0x7fff);
+#endif
         color = os_rand() % 6;
         car = scenario_createcar(type, color, road, ra & 1, rb & 1, dist);
         if (car < 0) {
