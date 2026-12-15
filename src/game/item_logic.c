@@ -15,6 +15,8 @@
 #include "sr_runtime.h"
 #include "vectors.h"
 
+#define MAX_ITEMS SR_ITEM_CAPACITY
+#define MAX_HUMANS SR_HUMAN_CAPACITY
 #define NO_LIMIT 0xffff       /* time_to_live of an item that stays */
 #define LOOSE_LIFE 18000      /* the longest life of a loose item, in ticks */
 #define PHONE_RING_LIFE 0x2ff /* the ticks that a phone rings before the call ends */
@@ -59,7 +61,7 @@ static void gun_shot(Item *it, int item, const ItemType *type, Human *hu)
     vec3 v, rnd, muzzle;
     float rnd2[2];
     float speed = -type->bullet_speed;
-    float bm = g_bullettypes[type->bullet_type].mass;
+    float bm = bullettype_get(type->bullet_type)->mass;
     float k;
     int owner = hu->player_id;
 
@@ -158,7 +160,7 @@ static void key_logic(const Item *it)
     uint32_t vehicle = (uint32_t)it->vehicle_id;
     int human;
 
-    if (vehicle >= SR_MAX_ITEM)
+    if (vehicle >= SR_OBJECT_CAPACITY)
         return;
     human = it->parent_human;
     g_object[vehicle].key_away = 1;

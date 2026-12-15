@@ -131,7 +131,7 @@ static void give_phone(int player)
     uint32_t it;
     if (human == -1)
         return;
-    for (i = 0; i < SR_MAX_ITEM; i++) {
+    for (i = 0; i < SR_ITEM_CAPACITY; i++) {
         Item *item = &sr_items[i];
         if (item->active != 0 && item->type == 0x17 && item->phone_id == PHONE_ID) {
             if (item->linked_item != -1) {
@@ -147,7 +147,7 @@ static void give_phone(int player)
     human = sr_players[player].human_id;
     it = createitem(0x17, &sr_humans[human].bones[0].pos, NULL, sr_humans[human].bones[0].rot);
     human = sr_players[player].human_id;
-    if (it >= SR_MAX_ITEM)
+    if (it >= SR_ITEM_CAPACITY)
         return;
     sr_items[it].phone_id = PHONE_ID;
     if (human == -1) {

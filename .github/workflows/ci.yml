@@ -33,6 +33,9 @@ jobs:
       - name: Fetch the Speex source for the voice encoder
         shell: pwsh
         run: ./tools/voice/fetch_speex.ps1
+      - name: Fetch the Lua runtime
+        shell: pwsh
+        run: python -I tools/sdk/fetch_runtimes.py --only lua
       - name: Build server and launcher
         shell: cmd
         run: tools\build_hook.bat

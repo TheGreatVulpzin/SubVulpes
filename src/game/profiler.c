@@ -13,7 +13,7 @@
 void stoptimer(int timer)
 {
     Timer *t = &g_timer[timer];
-    uint64_t now = __rdtsc();
+    uint64_t now = profiler_ticks();
     uint64_t start = (uint64_t)(uint32_t)t->start_hi << 32 | (uint32_t)t->start_lo;
     uint64_t total = ((uint64_t)(uint32_t)t->total_hi << 32 | (uint32_t)t->total_lo) + (now - start);
     double cycles, ms;

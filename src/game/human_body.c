@@ -17,6 +17,10 @@
 #define g_body sr_data_body /* the bone tree: the parent and the offset of each bone */
 
 #define INVENTORY_SLOTS 8 /* the length of Human.inventory, used or not */
+#define NUM_HUMANS SR_HUMAN_CAPACITY
+
+/* The humans that the server uses now: the tables of the original game, or all of them when every peer is wide. */
+int sr_human_limit = SR_HUMAN_NARROW;
 #define NUM_BONES 15
 #define EVENT_HUMAN 0x11 /* attach_type 1: a new human, 0: the end of a human */
 
@@ -229,7 +233,7 @@ void setupbody(void)
 }
 
 /* Makes a human at pos, turned by rot (3 rows of 3 floats), for player `player` (-1: a human with
- * no player, with random colors). It returns the human, or -1 when all 512 are in use or fewer than 28 bonds are free. */
+ * no player, with random colors). It returns the human, or -1 when all sr_human_limit are in use or fewer than 28 bonds are free. */
 int createhuman(float *posp, float *rot, int player)
 {
     Human *humans = sr_data_human;
@@ -246,10 +250,10 @@ int createhuman(float *posp, float *rot, int player)
 
     if (!bonds_available(28))
         return -1;
-    for (h = 0; h < SR_MAX_HUMAN; h++)
+    for (h = 0; h < sr_human_limit; h++)
         if (humans[h].active == 0)
             break;
-    if (h == SR_MAX_HUMAN)
+    if (h == sr_human_limit)
         return -1;
     hu = &humans[h];
     memset(hu, 0, sizeof *hu);

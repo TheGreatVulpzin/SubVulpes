@@ -7,6 +7,8 @@ endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# The item types, the kick list and the tables of the game take their sizes from src/overrosa/common/content_limits.h.
+add_compile_definitions(SR_OVERROSA_TABLES)
 
 file(GLOB SV_GAME_SOURCES CONFIGURE_DEPENDS src/common/*.c src/net/*.c src/game/*.c src/server/*.c src/plugins/*.c)
 list(APPEND SV_GAME_SOURCES src/platform/os_calls.c)
@@ -350,3 +352,18 @@ if(BUILD_TESTING)
     target_sources(sv-game-test PRIVATE tests/plugin_world_test.c)
     target_sources(sv-game-read-fixture PRIVATE tests/plugin_world_fixture.c)
 endif()
+
+# The game files include the headers of the vendored OverRosa common code. The test programs that build
+# them need the same include folder as the server. src/common stays first, so its files.h wins.
+get_property(SV_ALL_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(sv_target IN LISTS SV_ALL_TARGETS)
+    get_target_property(sv_type ${sv_target} TYPE)
+    if(sv_type STREQUAL "EXECUTABLE" AND NOT sv_target STREQUAL "subvulpes-server")
+        target_include_directories(${sv_target} PRIVATE src/overrosa/common)
+        # A program that builds the game files also needs the code of the host that they call.
+        get_target_property(sv_sources ${sv_target} SOURCES)
+        if(SV_OVERROSA_COMPAT AND sv_sources MATCHES "block_mesh\\.c")
+            target_sources(${sv_target} PRIVATE $<TARGET_OBJECTS:sv-overrosa-host>)
+        endif()
+    endif()
+endforeach()

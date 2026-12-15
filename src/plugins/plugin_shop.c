@@ -208,8 +208,8 @@ static SvResult SV_CALL phone_idle(SvOwner owner, SvEntity reference)
 }
 
 /* The phones that wait for a decision of the plugins. */
-static SvEntity digit_waiting[SR_MAX_ITEM], call_phone[SR_MAX_ITEM];
-static int32_t call_number[SR_MAX_ITEM];
+static SvEntity digit_waiting[SR_ITEM_CAPACITY], call_phone[SR_ITEM_CAPACITY];
+static int32_t call_number[SR_ITEM_CAPACITY];
 static uint32_t digit_count;
 
 SvResult sv_shop_phone_retire(SvEntity reference)

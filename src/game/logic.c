@@ -215,7 +215,7 @@ void logic_setteammanager(int team, int player)
     vec3 pos, rot[3];
     if (*manager != -1)
         return;
-    for (item = 0; item < 1024; ++item)
+    for (item = 0; item < SR_ITEM_CAPACITY; ++item)
         if (sr_items[item].active && sr_items[item].type == 23) {
             if ((uint32_t)sr_items[item].phone_id == first)
                 close_team_phone(item);

@@ -14,9 +14,13 @@
 #include <string.h>
 
 #include "events.h"
+#include "humans.h"
+#include "items.h"
+#include "objects.h"
 #include "packet.h"
 #include "player.h"
 #include "plugin_game_events.h"
+#include "../overrosa/common/wire.h"
 #include "profiler.h"
 #include "sr_math.h"
 #include "sr_os.h"
@@ -182,7 +186,7 @@ void calculateplayervoice(int conn, int player)
             set_voice(&slots[k], d, q, h, -1);
     }
 
-    for (i = 0; i < SR_MAX_ITEM; i++) {
+    for (i = 0; i < SR_ITEM_CAPACITY; i++) {
         const Item *it = &sr_items[i];
         int linked, ph, k, found = 0;
         float d;
@@ -343,7 +347,7 @@ static void adopt_humans(int player, int account)
 {
     Player *pl = &sr_players[player];
     int h;
-    for (h = 0; h < SR_MAX_HUMAN; h++) {
+    for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
         Human *hm = &sr_humans[h];
         if (hm->active != 0 && hm->account == account) {
             hm->player_id = player;
@@ -358,6 +362,43 @@ static void adopt_humans(int player, int account)
             createevent_updatehuman(h, player);
         }
     }
+}
+
+/* True when the peer at this address talks the wide protocol (net/packet.h). A peer that the host does not know is not. */
+static int peer_is_wide(uint32_t ip, int port)
+{
+    return sr_peer_api != NULL && sr_peer_api(ip, port) >= WIRE_API_WIDE_ITEMS;
+}
+
+/* The humans, the items and the objects of the original game have an index below SR_HUMAN_NARROW, SR_ITEM_NARROW and
+ * SR_OBJECT_NARROW. One above it exists only while every connected peer is wide, because a peer of the original game has
+ * no place for it. */
+static void update_entity_limits(void)
+{
+    int i, wide = sr_peer_api != NULL && sr_wide_allowed;
+
+    for (i = 0; i < sr_numofconnections && wide; i++)
+        wide = peer_is_wide(sr_connections[i].ip, sr_connections[i].port);
+    sr_human_limit = wide ? SR_HUMAN_CAPACITY : SR_HUMAN_NARROW;
+    sr_item_limit = wide ? SR_ITEM_CAPACITY : SR_ITEM_NARROW;
+    sr_object_limit = wide ? SR_OBJECT_CAPACITY : SR_OBJECT_NARROW;
+}
+
+/* True when an entity lives where only a wide peer has room for it. */
+static int has_wide_entity(void)
+{
+    int i;
+
+    for (i = SR_HUMAN_NARROW; i < SR_HUMAN_CAPACITY; i++)
+        if (sr_humans[i].active != 0)
+            return 1;
+    for (i = SR_ITEM_NARROW; i < SR_ITEM_CAPACITY; i++)
+        if (sr_items[i].active != 0)
+            return 1;
+    for (i = SR_OBJECT_NARROW; i < SR_OBJECT_CAPACITY; i++)
+        if (sr_objects[i].active != 0)
+            return 1;
+    return 0;
 }
 
 /* Add the connection of the sender for a player. */
@@ -393,6 +434,9 @@ static void handle_join(uint32_t *ver)
         return;
     }
     if (sr_serverinfo.num_players >= sr_serverinfo.max_players)
+        return;
+    /* A peer of the original game cannot see a human above its table. It waits until those humans are gone. */
+    if (!peer_is_wide(sender_ip(), sender_port()) && has_wide_entity())
         return;
     if ((unsigned)sr_numofconnections >= SR_MAX_CONNECTION) {
         uint8_t join[40];
@@ -618,6 +662,8 @@ void serverrecv(void)
                 sr_connections[i].idle_ticks = 3000;
         }
     }
+    /* After the joins and the drops of this tick, before the game makes a human. */
+    update_entity_limits();
 }
 
 /* The packet that tells a client the game changed: the round number, the game type and the
@@ -640,6 +686,13 @@ static void send_new_game(Connection *c)
     sendpacket(c->ip, (uint16_t)c->port);
 }
 
+#define BUILDING_KIND_GUN_STORE 7 /* the building type of logic_gunstore_buy */
+
+static int shop_is_gun_store(int building)
+{
+    return *(const int *)((const uint8_t *)&sr_city.building_type + building * 0x9dc) == BUILDING_KIND_GUN_STORE;
+}
+
 /* The rows of the shop of the building that a player looks at (menu 10). */
 static void write_shop(int building)
 {
@@ -647,7 +700,16 @@ static void write_shop(int building)
     int count = shop[0], k;
     pbitwrite((const uint32_t *)&shop[0], 8);
     for (k = 0; k < count; k++) {
-        pbitwrite((const uint32_t *)&shop[1 + 3 * k], 8);
+        uint32_t type = (uint32_t)shop[1 + 3 * k];
+        if (sr_wide_items) {
+            pbitwrite(&type, CONTENT_WIRE_WIDE_TYPE_BITS);
+        } else {
+            /* A narrow peer sees only the base types (net/packet.h). */
+            if ((type >= CONTENT_ITEM_TYPES_BASE && shop_is_gun_store(building)) ||
+                type >= (1u << CONTENT_WIRE_SHOP_TYPE_BITS))
+                type = 0;
+            pbitwrite(&type, CONTENT_WIRE_SHOP_TYPE_BITS);
+        }
         pbitwrite((const uint32_t *)&shop[2 + 3 * k], 24);
         pbitwrite((const uint32_t *)&shop[3 + 3 * k], 4);
     }
@@ -673,6 +735,8 @@ static void send_state(Connection *c, int conn)
     int p = c->player_id, k, hid, ack, count, size, bit, end_size, end_bit;
     Player *pl = &sr_players[p];
     vec3 vel = { 0.0f, 0.0f, 0.0f };
+    /* Every field of this packet that depends on the protocol version follows the version of this peer. */
+    sr_wide_items = peer_is_wide(c->ip, c->port);
     if (p == -1 || (hid = pl->human_id) == -1 || sr_humans[hid].health < -4)
         c->listener_pos = c->camera_pos;
     else
@@ -752,6 +816,8 @@ static void send_voice(Connection *c, int conn)
     bs->send_buf[4] = 8;
     bs->send_bit = 0;
     bs->send_size = 5;
+    /* The human and the item of a slot have 10 bits between two peers of version 2, else 8 bits. */
+    const uint32_t id_bits = peer_is_wide(c->ip, c->port) ? CONTENT_WIRE_WIDE_ID_BITS : CONTENT_WIRE_ID_BITS;
     calculateplayervoice(conn, c->player_id);
     for (s = 0; s < VOICE_SLOTS; s++) {
         const VoiceSlot *slot = &c->voice[s];
@@ -761,8 +827,8 @@ static void send_voice(Connection *c, int conn)
                                                                  : &sr_speex.voice_ring[slot->player];
             uint32_t k = (uint32_t)(ring->head - 4) & 0x3f;
             sv_voice_note_sent(slot->player);
-            pbitwrite((const uint32_t *)&slot->human, 8);
-            pbitwrite((const uint32_t *)&slot->item, 8);
+            pbitwrite((const uint32_t *)&slot->human, id_bits);
+            pbitwrite((const uint32_t *)&slot->item, id_bits);
             while ((int)k != ring->head) {
                 pbitwrite(&k, 6);
                 pbitwrite((const uint32_t *)&ring->size[k], 8);

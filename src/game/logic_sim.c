@@ -344,7 +344,7 @@ void logicsimulation_round(void)
         int t = --sr_game.timer, no_money = 1, all_out = 1, team, slot;
         if (t % 0xe10 == 0)
             reset_purchases();
-        for (i = 0; i < 1024; ++i)
+        for (i = 0; i < SR_ITEM_CAPACITY; ++i)
             if (sr_items[i].active && sr_items[i].type == 16)
                 no_money = 0;
         for (team = 0; team < 3; ++team)
