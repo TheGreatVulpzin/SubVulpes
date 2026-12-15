@@ -656,7 +656,7 @@ int object_translate(int obj, const vec3 *delta)
   Object *o;
   int i;
 
-  if ((unsigned)obj >= 1024 || !sr_objects[obj].active)
+  if ((unsigned)obj >= SR_OBJECT_CAPACITY || !sr_objects[obj].active)
     return 1;
   o = &sr_objects[obj];
   if (o->type >= 12 || o->num_particles < 0 || o->num_particles > 64 || o->num_wheels < 0 || o->num_wheels > 32 ||

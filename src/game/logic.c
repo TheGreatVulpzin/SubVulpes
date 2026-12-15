@@ -46,7 +46,7 @@ void logic_player(int player)
     int human = p->human_id;
     int count = city->num_buildings, building, bank = -1;
     Human *h;
-    if ((uint32_t)human >= 512)
+    if ((uint32_t)human >= SR_HUMAN_CAPACITY)
         return;
     h = sr_data_human + human;
     for (building = 0; building < count; ++building) {
@@ -125,7 +125,7 @@ void logic_gunstore_buy(int player, int row)
 static int item_slot_free(void)
 {
     int i;
-    for (i = 0; i < SR_MAX_ITEM; ++i)
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i)
         if (sr_items[i].active == 0)
             return 1;
     return 0;

@@ -158,7 +158,7 @@ void item_physicssimulation(int item)
     it->ang_momentum.y = (float)(it->ang_momentum.y + it->dw.y);
     it->ang_momentum.z = (float)(it->ang_momentum.z + it->dw.z);
 
-    for (h = 0; h < SR_MAX_HUMAN; h++) {
+    for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
         Human *hu = &sr_humans[h];
 
         if (hu->active == 0)
@@ -388,7 +388,7 @@ void itemsimulation(void)
 {
     int i;
 
-    for (i = 0; i < SR_MAX_ITEM; i++) {
+    for (i = 0; i < SR_ITEM_CAPACITY; i++) {
         Item *it = &sr_items[i];
 
         if (it->active == 0)
@@ -409,7 +409,7 @@ void itemsimulation(void)
         }
         it->pos_prev = it->pos;
     }
-    for (i = 0; i < SR_MAX_ITEM; i++) {
+    for (i = 0; i < SR_ITEM_CAPACITY; i++) {
         if (sr_items[i].active != 0 && sr_items[i].parent_item != -1)
             item_follow(&sr_items[i]);
     }

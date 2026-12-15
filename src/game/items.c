@@ -139,7 +139,7 @@ void item_removehumanlink(uint32_t item, int human, int slot)
         s->items[i] = s->items[--s->count];
         it->parent_human = -1;
         sv_game_event_item((int)item, human, slot, 0);
-        if (sr_server && item < SR_MAX_ITEM) {
+        if (sr_server && item < SR_ITEM_CAPACITY) {
             uint32_t *count = &sr_data_numofevents;
             uint32_t index = *count;
             Event *ev = sr_data_event + index;
@@ -240,7 +240,7 @@ int linkitem(uint32_t item, uint32_t child, int human, int slot)
 {
     Item *it = &sr_items[item];
     int count;
-    if (item >= SR_MAX_ITEM)
+    if (item >= SR_ITEM_CAPACITY)
         return 0;
     if (child != 0xffffffff) {
         int old_slot = sr_items[child].parent_slot;
@@ -292,7 +292,7 @@ void itemtimetolive(void)
 {
     Item *it = sr_items;
     uint32_t i;
-    for (i = 0; i < SR_MAX_ITEM; i++, it++) {
+    for (i = 0; i < SR_ITEM_CAPACITY; i++, it++) {
         if (it->active == 0)
             continue;
         if (it->time_to_live < NO_LIMIT)
@@ -328,7 +328,7 @@ void itemtimetolive(void)
 int item_translate(int item, const vec3 *delta)
 {
     Item *it;
-    if ((unsigned)item >= SR_MAX_ITEM || !sr_items[item].active)
+    if ((unsigned)item >= SR_ITEM_CAPACITY || !sr_items[item].active)
         return 1;
     it = &sr_items[item];
     if (it->parent_human != -1 || it->parent_item != -1)

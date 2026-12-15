@@ -10,9 +10,9 @@ uint32_t sv_entity_capacity(uint32_t kind)
 {
     switch (kind) {
     case SV_ENTITY_PLAYER: return SR_MAX_PLAYER;
-    case SV_ENTITY_HUMAN: return SR_MAX_HUMAN;
-    case SV_ENTITY_ITEM: return SR_MAX_ITEM;
-    case SV_ENTITY_OBJECT: return SR_MAX_OBJECT;
+    case SV_ENTITY_HUMAN: return SR_HUMAN_CAPACITY;
+    case SV_ENTITY_ITEM: return SR_ITEM_CAPACITY;
+    case SV_ENTITY_OBJECT: return SR_OBJECT_CAPACITY;
     case SV_ENTITY_ACCOUNT: return SR_MAX_ACCOUNT;
     default: return 0;
     }

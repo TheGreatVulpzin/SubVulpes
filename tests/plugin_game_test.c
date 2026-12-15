@@ -140,7 +140,7 @@ static int near_value(float a, float b)
 static void check_item_links(void)
 {
     int i, h, s, k, found;
-    for (i = 0; i < SR_MAX_ITEM; ++i) {
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i) {
         const Item *it = &sr_items[i];
         if (!it->active)
             continue;
@@ -158,7 +158,7 @@ static void check_item_links(void)
             CHECK(found == 1);
         }
     }
-    for (h = 0; h < SR_MAX_HUMAN; ++h) {
+    for (h = 0; h < SR_HUMAN_CAPACITY; ++h) {
         if (!sr_humans[h].active)
             continue;
         for (s = 0; s < 8; ++s)
@@ -288,7 +288,7 @@ static void effects_check(uint32_t events, vec3 bone_before)
 static void item_speed_check(void)
 {
     int i, found = 0;
-    for (i = 0; i < SR_MAX_ITEM; ++i) {
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i) {
         const Item *it = &sr_items[i];
         if (!it->active || !near_value(it->vel.x, 2.0f) || !near_value(it->vel.y, 3.0f) || !near_value(it->vel.z, 4.0f))
             continue;
@@ -540,14 +540,14 @@ static void core_events(void)
     CHECK(!sv_events_next(&e));
     /* Indexes out of range do nothing and post nothing. */
     sv_game_event_spawn(-1, -1);
-    sv_game_event_spawn(0, SR_MAX_HUMAN);
+    sv_game_event_spawn(0, SR_HUMAN_CAPACITY);
     sv_game_event_spawn(SR_MAX_PLAYER, 0);
     sv_game_event_death(-1);
-    sv_game_event_death(SR_MAX_HUMAN);
+    sv_game_event_death(SR_HUMAN_CAPACITY);
     sv_game_event_leave(-1);
     sv_game_event_leave(SR_MAX_PLAYER);
     sv_game_event_hit(-1, 0);
-    sv_game_event_hit(SR_MAX_HUMAN, 0);
+    sv_game_event_hit(SR_HUMAN_CAPACITY, 0);
     CHECK(!sv_events_next(&e));
     deletehuman((uint32_t)shooter_h);
     deletehuman((uint32_t)victim_h);
@@ -568,19 +568,19 @@ static void post_events(void)
     CHECK(sv_plugins_wants(SV_EVENT_TICK) && !sv_plugins_wants(SV_EVENT_STOP) && !sv_plugins_wants(0x1000000u));
     /* The posts of the world events refuse an index out of range, and post nothing. */
     sv_game_event_vehicle(-1, 0, 0, 1);
-    sv_game_event_vehicle(SR_MAX_HUMAN, 0, 0, 1);
+    sv_game_event_vehicle(SR_HUMAN_CAPACITY, 0, 0, 1);
     sv_game_event_vehicle(0, -1, 0, 1);
-    sv_game_event_vehicle(0, SR_MAX_OBJECT, 0, 1);
+    sv_game_event_vehicle(0, SR_OBJECT_CAPACITY, 0, 1);
     sv_game_event_shot(-1, 0);
-    sv_game_event_shot(SR_MAX_ITEM, 0);
+    sv_game_event_shot(SR_ITEM_CAPACITY, 0);
     sv_game_event_shot(0, -1);
-    sv_game_event_shot(0, SR_MAX_HUMAN);
+    sv_game_event_shot(0, SR_HUMAN_CAPACITY);
     sv_game_event_object_gone(-1);
-    sv_game_event_object_gone(SR_MAX_OBJECT);
+    sv_game_event_object_gone(SR_OBJECT_CAPACITY);
     sv_game_event_item(-1, 0, 0, 1);
-    sv_game_event_item(SR_MAX_ITEM, 0, 0, 1);
+    sv_game_event_item(SR_ITEM_CAPACITY, 0, 0, 1);
     sv_game_event_item(0, -1, 0, 1);
-    sv_game_event_item(0, SR_MAX_HUMAN, 0, 1);
+    sv_game_event_item(0, SR_HUMAN_CAPACITY, 0, 1);
     CHECK(sv_events_pending() == 0);
     sv_events_post(SV_EVENT_TICK, 1, player_ref, human_ref, 0);
     sv_events_post(SV_EVENT_STOP, 1, player_ref, human_ref, 0);
@@ -619,9 +619,9 @@ static void damage_check(void)
     CHECK(sv_damage_human(rider_b, -1, 100, SV_DAMAGE_BULLET) == 100);
     CHECK(sv_damage_human(rider_b, 0, 10, SV_DAMAGE_BULLET) == 20 && sv_damage_human(0, 0, 10, SV_DAMAGE_BULLET) == 10);
     CHECK(sv_damage_human(0, -1, 0, SV_DAMAGE_BULLET) == 0 && sv_damage_human(0, -1, -5, SV_DAMAGE_BULLET) == -5);
-    CHECK(sv_damage_human(-1, -1, 7, SV_DAMAGE_BULLET) == 7 && sv_damage_human(SR_MAX_HUMAN, SR_MAX_PLAYER, 7, SV_DAMAGE_BULLET) == 7);
+    CHECK(sv_damage_human(-1, -1, 7, SV_DAMAGE_BULLET) == 7 && sv_damage_human(SR_HUMAN_CAPACITY, SR_MAX_PLAYER, 7, SV_DAMAGE_BULLET) == 7);
     CHECK(sv_damage_scale_object(target_car) == 0.5f && sv_damage_scale_object(rider_car) == 1.0f);
-    CHECK(sv_damage_scale_object(-1) == 1.0f && sv_damage_object(-1, 9) == 9 && sv_damage_object(SR_MAX_OBJECT, 9) == 9);
+    CHECK(sv_damage_scale_object(-1) == 1.0f && sv_damage_object(-1, 9) == 9 && sv_damage_object(SR_OBJECT_CAPACITY, 9) == 9);
     CHECK(sv_damage_object(target_car, 1) == 1 && sv_damage_object(target_car, 40) == 20 && sv_damage_object(rider_car, 40) == 40);
     sr_objects[target_car].health = 100;
     applydamageobject(target_car, 40);
@@ -1095,7 +1095,7 @@ static int made_late_item;
 static int find_object(float x)
 {
     int o;
-    for (o = 0; o < SR_MAX_OBJECT; ++o)
+    for (o = 0; o < SR_OBJECT_CAPACITY; ++o)
         if (sr_objects[o].active && sr_objects[o].pos.x > x - 30.0f && sr_objects[o].pos.x < x + 30.0f)
             return o;
     return -1;
@@ -1104,7 +1104,7 @@ static int find_object(float x)
 static int find_item_at(float x)
 {
     int i;
-    for (i = 0; i < SR_MAX_ITEM; ++i)
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i)
         if (sr_items[i].active && sr_items[i].type == 12 && sr_items[i].pos.x > x - 0.5f && sr_items[i].pos.x < x + 0.5f)
             return i;
     return -1;
@@ -1147,7 +1147,7 @@ static void made_table_check(void)
     static const vec3 at = { 3600.0f, 5.0f, 3600.0f };
     uint32_t i, index = createitem(12, &at, NULL, rotation);
     SvEntity live, gone = sv_entity_at(SV_ENTITY_ITEM, (int32_t)index);
-    CHECK(index < SR_MAX_ITEM);
+    CHECK(index < SR_ITEM_CAPACITY);
     live = gone;
     sv_made_clear();
     for (i = 0; i < SV_MADE_MAX; ++i)
@@ -1770,21 +1770,21 @@ int main(int argc, char **argv)
     sv_game_event_shot(0, 0);
     /* The rounds left are the chamber plus the magazine. A bad child index or a count above 8 never reads outside the table. */
     {
-        Item saved_gun = sr_items[SR_MAX_ITEM - 1], saved_magazine = sr_items[SR_MAX_ITEM - 2];
-        sr_items[SR_MAX_ITEM - 1].ammo = 1;
-        sr_items[SR_MAX_ITEM - 1].num_children = 3;
-        sr_items[SR_MAX_ITEM - 1].children[0] = SR_MAX_ITEM - 2;
-        sr_items[SR_MAX_ITEM - 1].children[1] = -1;
-        sr_items[SR_MAX_ITEM - 1].children[2] = SR_MAX_ITEM;
-        sr_items[SR_MAX_ITEM - 2].ammo = 5;
-        CHECK(sv_game_shot_rounds(SR_MAX_ITEM - 1) == 6);
-        sr_items[SR_MAX_ITEM - 1].num_children = 0;
-        CHECK(sv_game_shot_rounds(SR_MAX_ITEM - 1) == 1);
-        sr_items[SR_MAX_ITEM - 1].num_children = 99;
-        CHECK(sv_game_shot_rounds(SR_MAX_ITEM - 1) >= 1);
-        CHECK(sv_game_shot_rounds(-1) == 0 && sv_game_shot_rounds(SR_MAX_ITEM) == 0);
-        sr_items[SR_MAX_ITEM - 1] = saved_gun;
-        sr_items[SR_MAX_ITEM - 2] = saved_magazine;
+        Item saved_gun = sr_items[SR_ITEM_CAPACITY - 1], saved_magazine = sr_items[SR_ITEM_CAPACITY - 2];
+        sr_items[SR_ITEM_CAPACITY - 1].ammo = 1;
+        sr_items[SR_ITEM_CAPACITY - 1].num_children = 3;
+        sr_items[SR_ITEM_CAPACITY - 1].children[0] = SR_ITEM_CAPACITY - 2;
+        sr_items[SR_ITEM_CAPACITY - 1].children[1] = -1;
+        sr_items[SR_ITEM_CAPACITY - 1].children[2] = SR_ITEM_CAPACITY;
+        sr_items[SR_ITEM_CAPACITY - 2].ammo = 5;
+        CHECK(sv_game_shot_rounds(SR_ITEM_CAPACITY - 1) == 6);
+        sr_items[SR_ITEM_CAPACITY - 1].num_children = 0;
+        CHECK(sv_game_shot_rounds(SR_ITEM_CAPACITY - 1) == 1);
+        sr_items[SR_ITEM_CAPACITY - 1].num_children = 99;
+        CHECK(sv_game_shot_rounds(SR_ITEM_CAPACITY - 1) >= 1);
+        CHECK(sv_game_shot_rounds(-1) == 0 && sv_game_shot_rounds(SR_ITEM_CAPACITY) == 0);
+        sr_items[SR_ITEM_CAPACITY - 1] = saved_gun;
+        sr_items[SR_ITEM_CAPACITY - 2] = saved_magazine;
     }
     {
         static const vec3 gone_at = { 5.0f, 5.0f, 5.0f };

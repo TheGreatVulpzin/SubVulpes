@@ -320,7 +320,7 @@ void player_calcassets(int i)
         InventorySlot *inventory = &sr_humans[player->human_id].inventory[slot];
         for (j = 0; j < inventory->count; ++j) {
             Item *item = &sr_items[inventory->items[j]];
-            if (item->type == 24 && (uint32_t)item->vehicle_id < 1024) {
+            if (item->type == 24 && (uint32_t)item->vehicle_id < SR_OBJECT_CAPACITY) {
                 Object *object = &sr_objects[item->vehicle_id];
                 if (object->active && object->health > 0)
                     player->money += sr_data_objecttype[object->type].price;

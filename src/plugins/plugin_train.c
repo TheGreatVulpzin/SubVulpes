@@ -32,21 +32,21 @@ static uint32_t contact_tick[SR_OBJECT_CAPACITY];
 
 void sv_train_contact(int obj)
 {
-    if ((unsigned)obj < SR_MAX_OBJECT)
+    if ((unsigned)obj < SR_OBJECT_CAPACITY)
         contact_tick[obj] = (uint32_t)sr_game.ticks + 1u;
 }
 
 int sv_train_off_track_ticks(int obj)
 {
     uint32_t now = (uint32_t)sr_game.ticks + 1u;
-    if ((unsigned)obj >= SR_MAX_OBJECT || !contact_tick[obj] || contact_tick[obj] > now)
+    if ((unsigned)obj >= SR_OBJECT_CAPACITY || !contact_tick[obj] || contact_tick[obj] > now)
         return 0;
     return (int)(now - contact_tick[obj]);
 }
 
 int sv_train_derailed(int obj)
 {
-    if ((unsigned)obj >= SR_MAX_OBJECT || !sr_objects[obj].active || sr_objects[obj].type != 12)
+    if ((unsigned)obj >= SR_OBJECT_CAPACITY || !sr_objects[obj].active || sr_objects[obj].type != 12)
         return 0;
     return sv_train_off_track_ticks(obj) >= SV_TRAIN_DERAIL_TICKS || sr_objects[obj].rot[1].y < SV_TRAIN_TILT_MIN;
 }
@@ -149,7 +149,7 @@ SvResult SV_CALL sv_train_create(SvOwner owner, uint32_t piece, uint32_t station
     to = station ? STATION_B : STATION_A;
     if (station > 1 || sr_data_numoftracks <= STATION_A || piece >= (uint32_t)sr_data_numoftracks)
         return SV_INVALID;
-    for (i = 0; i < SR_MAX_OBJECT; ++i) {
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i) {
         if (!sr_objects[i].active)
             ++free_slots;
         else if (sr_objects[i].type == 12)
@@ -193,7 +193,7 @@ SvResult SV_CALL sv_train_remove(SvOwner owner, SvEntity locomotive)
     if (sr_objects[index].type != 12)
         return SV_DENIED;
     /* The locomotive and its two bogies go in the same tick, so no bond points to a particle that is gone. */
-    for (i = 0; i < SR_MAX_OBJECT; ++i)
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i)
         if (sr_objects[i].active && sr_objects[i].type == 13 && sr_objects[i].linked_object == index)
             sr_objects[i].time_to_live = 0;
     sr_objects[index].time_to_live = 0;

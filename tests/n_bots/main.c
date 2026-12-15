@@ -42,7 +42,7 @@ static void command(const char *text)
 static int count_type(int type)
 {
     int i, n = 0;
-    for (i = 0; i < SR_MAX_OBJECT; ++i)
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i)
         if (sr_objects[i].active && sr_objects[i].type == type)
             ++n;
     return n;
@@ -155,7 +155,7 @@ int main(int argc, char **argv)
         CHECK(sv_train_derailed(200));
         sr_objects[200].rot[1].y = 1.0f;
         sr_objects[200].type = 5;
-        CHECK(!sv_train_derailed(200) && !sv_train_derailed(-1) && !sv_train_derailed(SR_MAX_OBJECT));
+        CHECK(!sv_train_derailed(200) && !sv_train_derailed(-1) && !sv_train_derailed(SR_OBJECT_CAPACITY));
         sr_objects[200] = saved;
         sr_game.ticks = saved_ticks;
     }

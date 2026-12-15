@@ -407,7 +407,7 @@ static int human_findfloor(const Human *hu, vec3 *pos, vec3 *vel)
 
   pos->x = pos->y = pos->z = 0.0f;
   vel->x = vel->y = vel->z = 0.0f;
-  for (o = 0; o < 1024; o++) {
+  for (o = 0; o < SR_OBJECT_CAPACITY; o++) {
     if (sr_objects[o].active == 0 || sr_objects[o].state == 3)
       continue;
     d = (float)(-hu->stance * 1.125);
@@ -666,7 +666,7 @@ static void human_objectcontacts(Human *hu, int h)
   float r, w0, w1, s;
   int o, k, i, p0, p1, p2, last;
 
-  for (o = 0; o < 1024; o++) {
+  for (o = 0; o < SR_OBJECT_CAPACITY; o++) {
     ob = &sr_objects[o];
     if (ob->active == 0 || ob->state == 3)
       continue;
@@ -744,7 +744,7 @@ static void human_entervehicle(Human *hu)
 
   if ((hu->input_buttons & 0x800) == 0 || (hu->input_buttons_prev & 0x800) != 0)
     return;
-  for (o = 0; o < 1024; o++) {
+  for (o = 0; o < SR_OBJECT_CAPACITY; o++) {
     ob = &sr_objects[o];
     if (ob->active == 0)
       continue;
@@ -991,7 +991,7 @@ void humansimulation(void)
 
   nametimer(g_timerlist.humansim, "humansim");
   starttimer(g_timerlist.humansim);
-  for (o = 0; o < 1024; o++)
+  for (o = 0; o < SR_OBJECT_CAPACITY; o++)
     sr_objects[o].drive_buttons = 4;
   for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
     hu = &sr_humans[h];

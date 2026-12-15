@@ -158,7 +158,7 @@ static void reset_actors(void)
 static void fill_humans(void)
 {
     int i;
-    for (i = 0; i < SR_MAX_HUMAN; ++i)
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
         sr_humans[i].active = 1;
 }
 

@@ -137,7 +137,7 @@ static void phone_graphs(void)
         bad_phone();
     }
     graph(SV_PHONE_RINGING, 0);
-    sr_items[phones[0]].linked_item = SR_MAX_ITEM;
+    sr_items[phones[0]].linked_item = SR_ITEM_CAPACITY;
     bad_phone();
     graph(SV_PHONE_RINGING, 0);
     sr_items[phones[0]].linked_item = (int32_t)(0x90000000u / sizeof(Item));
@@ -157,10 +157,10 @@ static void phone_graphs(void)
     bad_phone();
     sr_items[world_item].linked_item = -1;
     graph(SV_PHONE_TALK, 0);
-    sr_items[phones[1]].parent_human = SR_MAX_HUMAN;
+    sr_items[phones[1]].parent_human = SR_HUMAN_CAPACITY;
     bad_phone();
     dial();
-    sr_items[phones[0]].parent_human = SR_MAX_HUMAN;
+    sr_items[phones[0]].parent_human = SR_HUMAN_CAPACITY;
     bad_phone();
     dial();
     sr_items[phones[0]].parent_human = (int32_t)(0x90000000u / sizeof(Human));
@@ -286,7 +286,7 @@ static void decisions(void)
     reject(SV_PHONE_CALL_DECISION, h, h, SV_NOT_FOUND);
     reject(SV_PHONE_CALL_DECISION, sv_entity_at(SV_ENTITY_ITEM, world_item), h, SV_INVALID);
     reject(SV_PHONE_CALL_DECISION, p, 0, SV_NOT_FOUND);
-    for (i = 0; i < SR_MAX_HUMAN; ++i)
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
         if (i != world_human && sr_humans[i].active && sr_humans[i].inventory[hand].count == 0) {
             other = sv_entity_at(SV_ENTITY_HUMAN, i);
             break;
@@ -334,7 +334,7 @@ static void decisions(void)
     sr_humans[world_human].inventory[hand].count = 2;
     reject(SV_PHONE_CALL_DECISION, p, h, SV_STATE);
     dial();
-    sr_items[phones[0]].parent_human = SR_MAX_HUMAN;
+    sr_items[phones[0]].parent_human = SR_HUMAN_CAPACITY;
     reject(SV_PHONE_CALL_DECISION, p, h, SV_STATE);
     for (i = 0; i < (int)(sizeof mutations / sizeof mutations[0]); ++i) {
         dial();
@@ -475,9 +475,9 @@ static void hold_check(void)
     CHECK(sv_shop_phone_call_wait(phones[0]) == 0);
     sr_items[phones[0]].time_to_live = 99;
     /* A bad item number and a phone nobody asked about change nothing. */
-    CHECK(sv_shop_phone_call_wait(-1) == 0 && sv_shop_phone_call_wait((int32_t)SR_MAX_ITEM) == 0);
+    CHECK(sv_shop_phone_call_wait(-1) == 0 && sv_shop_phone_call_wait((int32_t)SR_ITEM_CAPACITY) == 0);
     sv_shop_phone_digit_added(-1);
-    sv_shop_phone_digit_added((int32_t)SR_MAX_ITEM);
+    sv_shop_phone_digit_added((int32_t)SR_ITEM_CAPACITY);
     /* A changed number or a replacement phone must not receive an older decision. */
     dial();
     expected_kind = 512;
@@ -527,15 +527,15 @@ void shop_verify(void)
     CHECK(sv_shop_install(decide, write_context, 256, 512, 3));
     hold_check();
     for (i = 0; i < SR_MAX_PLAYER; ++i) before[0] += sr_players[i].active != 0;
-    for (i = 0; i < SR_MAX_HUMAN; ++i) before[1] += sr_humans[i].active != 0;
-    for (i = 0; i < SR_MAX_ITEM; ++i) before[2] += sr_items[i].active != 0;
-    for (i = 0; i < SR_MAX_OBJECT; ++i) before[3] += sr_objects[i].active != 0;
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i) before[1] += sr_humans[i].active != 0;
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i) before[2] += sr_items[i].active != 0;
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i) before[3] += sr_objects[i].active != 0;
     money = sr_players[world_player].money;
     command("replace");
     for (i = 0; i < SR_MAX_PLAYER; ++i) after[0] += sr_players[i].active != 0;
-    for (i = 0; i < SR_MAX_HUMAN; ++i) after[1] += sr_humans[i].active != 0;
-    for (i = 0; i < SR_MAX_ITEM; ++i) after[2] += sr_items[i].active != 0;
-    for (i = 0; i < SR_MAX_OBJECT; ++i) after[3] += sr_objects[i].active != 0;
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i) after[1] += sr_humans[i].active != 0;
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i) after[2] += sr_items[i].active != 0;
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i) after[3] += sr_objects[i].active != 0;
     CHECK(!memcmp(before, after, sizeof before) && sr_players[world_player].money == money);
     field(offsetof(City, shop_count), 0, -1);
     command("badcatalog");

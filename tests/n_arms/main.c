@@ -38,7 +38,7 @@ int main(int argc, char **argv)
     sv_game_ready();
     CHECK(sr_humans[world_human].bones[3].bond >= 0);
     CHECK(!sv_props_arm_target(world_human, 0, t) && t[0] == 9);
-    CHECK(!sv_props_arm_target(-1, 0, t) && !sv_props_arm_target(SR_MAX_HUMAN, 0, t) &&
+    CHECK(!sv_props_arm_target(-1, 0, t) && !sv_props_arm_target(SR_HUMAN_CAPACITY, 0, t) &&
           !sv_props_arm_target(world_human, 2, t));
     normal_turn = shoulder_turn();
     CHECK(same(normal_turn, shoulder_turn()));
