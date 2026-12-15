@@ -6,7 +6,19 @@
 #include "sr_types.h"
 
 void loadblock(const char *name);
+
+/* The chunks of the block that loadblock read last (version 3, slice S5b step 3). Empty for a block of version 1 or 2. A refused
+ * chunk is empty. */
+struct BlockChunks;
+const struct BlockChunks *block_loaded_chunks(void);
 void leveleditor_load(void);
+
+/* The counts of the city that is loaded: intersections, streets and placed buildings. */
+void leveleditor_counts(int *intersections, int *streets, int *buildings);
+/* The chunks of the city file that is loaded (version 7, slice S5b step 2). Empty for a city of version 6 and when the load
+ * failed. A refused chunk is empty. */
+struct CityChunks;
+const struct CityChunks *city_loaded_chunks(void);
 void leveleditor_save(void);
 void area_setupsblock(int block);
 int area_block_rotatesurface(int turns, int side);

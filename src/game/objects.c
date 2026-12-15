@@ -71,7 +71,7 @@ void objecttimetolive(void)
 {
   int i, k, h;
 
-  for (i = 0; i < 1024; i++) {
+  for (i = 0; i < SR_OBJECT_CAPACITY; i++) {
     Object *o = &sr_objects[i];
 
     if (!o->active)
@@ -82,7 +82,7 @@ void objecttimetolive(void)
       continue;
     for (k = 0; k < o->num_particles; k++)
       sr_particles[o->particles[k]].time_to_live = 0;
-    for (h = 0; h < 512; h++) {
+    for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
       if (sr_humans[h].active && sr_humans[h].vehicle_id == i)
         sr_humans[h].vehicle_id = -1;
     }
@@ -576,7 +576,7 @@ static void object_contacts(Object *a, int ia)
 {
   int j, k;
 
-  for (j = 0; j < 1024; j++) {
+  for (j = 0; j < SR_OBJECT_CAPACITY; j++) {
     Object *b = &sr_objects[j];
 
     if (j == ia || !b->active || b->state == 3 || a->linked_object == j || b->linked_object == ia)
@@ -632,15 +632,15 @@ void objectsimulation(void)
   nametimer(g_timerlist.objectsim, "objectsim");
   starttimer(g_timerlist.objectsim);
   g_train_near = 0;
-  for (i = 0; i < 1024; i++) {
+  for (i = 0; i < SR_OBJECT_CAPACITY; i++) {
     if (sr_objects[i].active)
       object_update(&sr_objects[i], i);
   }
-  for (i = 0; i < 1024; i++) {
+  for (i = 0; i < SR_OBJECT_CAPACITY; i++) {
     if (sr_objects[i].active)
       object_move(&sr_objects[i], i);
   }
-  for (i = 0; i < 1024; i++) {
+  for (i = 0; i < SR_OBJECT_CAPACITY; i++) {
     if (sr_objects[i].active && sr_objects[i].state != 3)
       object_contacts(&sr_objects[i], i);
   }

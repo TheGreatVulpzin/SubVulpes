@@ -1,14 +1,16 @@
 # Plugin test runner
 
-The runner runs native plugins.
+The runner runs native plugins and Lua plugins. A Lua plugin is a folder or a package with `runtime=lua`. It needs no approval.
 
 The runner tests a plugin without a game client and without game data. It links the same game sources as the server, builds a small world with the real constructors, loads your plugin, and runs a scenario file.
 
 ## Run a scenario
 
 ```text
-tools/run_plugin_test.ps1 -Plugin PATH -Scenario FILE.svtest -ServerExe subvulpes_server.exe
+tools/run_plugin_test.ps1 -Plugin PATH -Scenario FILE.svtest -ServerExe subvulpes_server.exe [-WorkDir DIR]
 ```
+
+The script makes its test root in the temporary folder. Pass `-WorkDir` to use another folder when a policy of the computer blocks a new file there. The runner then stops with "the plugin host did not start".
 
 `PATH` is a plugin folder (with `plugin.ini` and the library), or a `.svplugin` or `.zip` package.
 The script does these steps:
@@ -61,7 +63,7 @@ Your plugin must not use the command name `probe`.
 ## What the runner does not do
 
 - It does not move the game clock or the physics. `tick` calls the plugin host only.
-- It tests native plugins. A plugin with `dependencies` needs its libraries in the same root, and the script does not copy them yet.
+- A plugin with `dependencies` needs its libraries in the same root, and the script does not copy them yet.
 - It does not show what the original client shows. Use the test room in the game for that.
 
 ## Session and login fixtures

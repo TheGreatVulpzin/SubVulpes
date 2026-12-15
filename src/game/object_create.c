@@ -100,7 +100,11 @@ static void make_rotor(Object *o, const vec3 *pos, const vec3 rot[3])
   r[5].pos.z = (float)(pos->z - rot[1].z);
 }
 
-/* Make an object of the given type. The result is the object, or -1 when all 1024 are in use.
+/* The most objects that the server uses now: SR_OBJECT_NARROW, or SR_OBJECT_CAPACITY when every peer is wide
+ * (net/server.c, update_entity_limits). */
+int sr_object_limit = SR_OBJECT_NARROW;
+
+/* Make an object of the given type. The result is the object, or -1 when all sr_object_limit are in use.
  * vel is the velocity of every particle, or NULL for 0. */
 int createobject(int type, const vec3 *pos, const vec3 *vel, const vec3 rot[3], int color)
 {
@@ -108,10 +112,12 @@ int createobject(int type, const vec3 *pos, const vec3 *vel, const vec3 rot[3], 
   Object *o;
   int object, k;
 
-  for (object = 0; object < 1024; object++)
+  if ((unsigned)type >= SR_OBJECTTYPE_CAPACITY)
+    return -1;
+  for (object = 0; object < sr_object_limit; object++)
     if (sr_objects[object].active == 0)
       break;
-  if (object == 1024)
+  if (object == sr_object_limit)
     return -1;
   o = &sr_objects[object];
   memset(o, 0, sizeof *o);

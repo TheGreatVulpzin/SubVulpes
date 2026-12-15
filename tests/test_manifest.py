@@ -134,14 +134,19 @@ refuse('license=MIT\nlicense=GPL-3.0-only\n', 'license')
 # The report never repeats a value of the new keys.
 output = refuse('kind=addonxyz\nchannel=nightlyxyz\n', 'kind')
 assert 'xyz' not in output, 'The report repeated a value.'
-# The library file must exist, and a script runtime has no adapter yet.
+# The library file must exist.
 refuse('', 'library', manifest=BASE.replace('fixture.dll', 'absent.dll'))
-# A script runtime needs a script file. With a DLL the extension does not match. With a script file the adapter is missing.
+# A Lua plugin needs a script file. With a DLL the extension does not match. A script that Lua can parse is valid. A script with
+# a syntax error is refused, and nothing of it runs.
 refuse('runtime=lua\n', 'library')
 script_folder = folder_with('runtime=lua\n', manifest=BASE.replace('fixture.dll', 'main.lua'))
-(script_folder / 'main.lua').write_text('-- empty\n', encoding='ascii')
+(script_folder / 'main.lua').write_text('-- empty\nsv.log("hi")\n', encoding='ascii')
 code, output = validate(script_folder)
-assert code == 1 and 'INVALID\truntime\t' in output, output
+assert code == 0 and output.startswith('MANIFEST\ttest.manifest\t0.1.0\tmain.lua\tlua\t'), output
+checked += 1
+(script_folder / 'main.lua').write_text('sv.log(\n', encoding='ascii')
+code, output = validate(script_folder)
+assert code == 1 and 'INVALID\tlibrary\t' in output, output
 checked += 1
 
 # The script checks a folder and a package with the same rules, and it refuses an unsafe entry name.

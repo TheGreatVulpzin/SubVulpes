@@ -18,7 +18,12 @@
 #include "sv_game_shop.h"
 #include "sr_runtime.h"
 
+#define MAX_ITEMS SR_ITEM_CAPACITY
 #define NO_LIMIT 0xffff /* time_to_live of an item that stays */
+
+/* The most items that the server uses now: SR_ITEM_NARROW, or SR_ITEM_CAPACITY when every peer is wide
+ * (net/server.c, update_entity_limits). */
+int sr_item_limit = SR_ITEM_NARROW;
 
 /* Game globals. */
 #define g_bill_values sr_data_dollarbillvalue /* the value of each bill type: 1 5 10 20 50 100 1000 0 */
@@ -141,7 +146,7 @@ void item_removehumanlink(uint32_t item, int human, int slot)
             const Game *game = &sr_data_game;
             ev->type = 5;
             ev->tick = game->ticks;
-            ev->param = (it->active + it->type * 2) * 0x400 + (int)item;
+            ev->param = (it->active + it->type * 2) * (1 << SR_ITEM_KEY_BITS) + (int)item;
             ev->attach_type = -1;
             ev->attach_id = it->parent_item;
             ev->range_mode = it->parent_slot;
@@ -168,14 +173,14 @@ void item_removeitemlink(uint32_t child, uint32_t parent)
 }
 
 /* A new item of a type, at pos, with vel (NULL: no velocity) and the orientation rot.
- * Returns its index, or -1 when all 1024 items are in use. */
+ * Returns its index, or -1 when all sr_item_limit items are in use. */
 uint32_t createitem(int type, const vec3 *pos, const vec3 *vel, const vec3 rot[3])
 {
     const ItemType *t = &sr_itemtypes[type];
     Item *it;
     uint32_t i;
     for (i = 0; sr_items[i].active != 0; i++)
-        if (i + 1 == SR_MAX_ITEM)
+        if (i + 1 >= (uint32_t)sr_item_limit)
             return 0xffffffff;
     it = &sr_items[i];
     memset(it, 0, sizeof *it);
@@ -308,7 +313,7 @@ void itemtimetolive(void)
         }
         if (it->parent_item != -1)
             item_removeitemlink(i, (uint32_t)it->parent_item);
-        if (it->type == ITEM_KEY && (uint32_t)it->vehicle_id < SR_MAX_ITEM)
+        if (it->type == ITEM_KEY && (uint32_t)it->vehicle_id < SR_OBJECT_CAPACITY)
             sr_objects[it->vehicle_id].time_to_live = 0; /* the vehicle goes with its key */
         it->active = 0;
         sv_entity_deleted(SV_ENTITY_ITEM, i);

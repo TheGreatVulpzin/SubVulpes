@@ -3,6 +3,7 @@
 #include "sv_plugin.h"
 #include "sv_config.h"
 #include "sv_plugins_api.h"
+#include "sv_lua_bridge.h"
 #include "sv_game.h"
 #include "sv_game_read.h"
 #include "sv_game_write.h"
@@ -40,6 +41,8 @@ int main(void)
     RECORD(SvConfig);
     RECORD(SvConfigEvent);
     RECORD(SvPlugins);
+    RECORD(SvLuaValues);
+    RECORD(SvLuaBridge);
     RECORD(SvVector);
     RECORD(SvPlayerState);
     RECORD(SvHumanState);
@@ -99,6 +102,8 @@ int main(void)
     TABLE(SvPlugin, enable, disable, 2);
     TABLE(SvConfig, get_int, get_text, 3);
     TABLE(SvPlugins, refuse, borrow, 4);
+    TABLE(SvLuaValues, kind, fail, 26);
+    TABLE(SvLuaBridge, call, call, 1);
     TABLE(SvGameRead, entities, account_number, 21);
     TABLE(SvGameWrite, message, input_override_state, 39);
     TABLE(SvGameProps, find, add, 5);

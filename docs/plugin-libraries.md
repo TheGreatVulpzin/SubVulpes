@@ -61,6 +61,8 @@ A function of the table runs on the stack of the caller, with the owner of the c
 
 The version of an API is a number for the contract. Change it when you change the layout of the table or the meaning of a function. A caller that asks for an old number gets `SV_INCOMPATIBLE`, and it can show a clear message. Keep the old table in the library if old callers must still work.
 
+A Lua plugin offers and uses an API with `sv.plugins.provide`, `find` and `borrow`. It can also use Patchouli and Ayalog. See [Lua plugins](sdk-lua.md).
+
 ## Optional services
 
 `SvPlugins.borrow` is appended to version 1 of the public table. Check its size before the call.

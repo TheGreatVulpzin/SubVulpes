@@ -2,6 +2,7 @@
 
 Status: approved design. S3 remains open. Implementation evidence must state which operations and hosts exist.
 See [the milestones](plano.md) and [system coverage](plugin-api-map.md).
+Authors start with [the SDK quick start](sdk.md). A plugin is native (C) or Lua. Both use the same API and manifest.
 The coverage catalog describes the intended reach. It does not claim a complete public API.
 
 ## Reach and client compatibility

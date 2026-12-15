@@ -249,7 +249,6 @@ namespace SubVulpes
 
     partial class LauncherForm : Form
     {
-        static readonly Regex TicksLine = new Regex(@"^Server status: ([0-9.]+) ticks/s, (\d+) players, (\d+) bots$");
         const int FreezeSeconds = 150;
         const string AppTitle = "SubVulpes Server Launcher";
         const string SettingsPageName = "Settings";
@@ -341,11 +340,14 @@ namespace SubVulpes
 
         // The running test
         Process server;
-        string testDir;
-        DateTime started, lastSpeedLine;
+        string testDir, statusFile;
+        DateTime started, lastSpeedLine, lastSample;
+        double rateSum;
+        int rateCount;
         bool stopping, crashed, frozen;
         int maxPlayers;
         readonly List<double> speeds = new List<double>();
+        readonly List<double> rates = new List<double>();
         readonly Timer clock = new Timer { Interval = 1000 };
 
         public LauncherForm(string folder)
@@ -362,8 +364,13 @@ namespace SubVulpes
             ClientSize = new Size(1000, 680);
             MinimumSize = new Size(820, 560);
             AllowDrop = true;
-            DragEnter += (s, e) => { if (ZipOf(e) != null) e.Effect = DragDropEffects.Copy; };
-            DragDrop += async (s, e) => { string zip = ZipOf(e); if (zip != null) await InstallUpdate(zip); };
+            DragEnter += (s, e) => { if (ZipOf(e) != null || PackageOf(e) != null) e.Effect = DragDropEffects.Copy; };
+            DragDrop += async (s, e) =>
+            {
+                string zip = ZipOf(e), package = PackageOf(e);
+                if (zip != null) await InstallUpdate(zip);
+                else if (package != null) await InstallDropped(package);
+            };
 
             BackColor = UI.T.Win;
             // The tab headers of the control stay hidden. The bar at the top of the window draws the tabs.
@@ -549,6 +556,8 @@ namespace SubVulpes
         internal void OpenPage(string spec)
         {
             string[] part = spec.Split(':');
+            // The page was called Mods for a moment in step 7. The old name still opens it.
+            if (part[0] == "Mods") part[0] = "Plugins";
             ShowPage(part[0]);
             int sub = part.Length > 1 ? int.Parse(part[1]) : 0;
             if (part[0] == SettingsPageName) { if (sub == 3) SetDebug(true); ShowSub(sub); }
@@ -573,7 +582,7 @@ namespace SubVulpes
             killButton.Enabled = server != null;
             browseButton.Enabled = server == null && !updating && !pluginBusy;
             presetBox.Enabled = server == null && !updating && !pluginBusy;
-            nativeBypass.Enabled = server == null && !updating && !pluginBusy;
+            if (nativeBypass != null) nativeBypass.Enabled = server == null && !updating && !pluginBusy;
             UpdateRestartBadges();
             RefreshStatus();
         }
@@ -919,6 +928,8 @@ namespace SubVulpes
         async Task RefreshPlugins()
         {
             if (pluginBusy || updating) return;
+            // The mods of the server read from the disk each time the list refreshes.
+            if (overRosaMode) { ReadOverRosaMods(); RebuildPlugins(); }
             if (server != null) {
                 // The rows that come back replace the rows that exist. The list does not empty first.
                 SendPluginCommand("plugins list");
@@ -1124,6 +1135,8 @@ namespace SubVulpes
             if (server != null || updating || pluginBusy) return;
             // An install that waited for the next start runs first. Then the server starts.
             if (pendingInstalls.Count > 0) { var apply = ApplyPendingInstalls(); return; }
+            // A mod change that waited while the launcher was closed runs before the start.
+            if (overRosaMode) { ReadOverRosaMods(); ApplyPendingMods(); }
             developerRun = debugModeBox.On;
             activeCaptures = developerRun ? captures.Copy() : new Captures { CrashDump = "none" };
             string exe = Path.Combine(folder, "subvulpes_server.exe");
@@ -1157,12 +1170,18 @@ namespace SubVulpes
                 var start = new ProcessStartInfo(exe) {
                     WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
                     Arguments = nativeBypass.On ? "--allow-unapproved-native" : ""
                 };
                 var env = start.EnvironmentVariables;
                 foreach (string key in new[] { "SV_SAMPLE", "SV_TIMERS", "SV_PACKETS", "SV_DUMP", "SV_DUMP_TYPE", "SV_TEST_CRASH", "SV_RECORD_DIR", "SV_SNAPSHOT_AFTER" })
                     env.Remove(key);
+                statusFile = Path.Combine(testDir, "status.json");
                 env["SV_LOG"] = logFile;
+                env["SV_STATUS"] = statusFile;
+                // The minute line "Server status" is off unless the launcher setting status_line is 1.
+                env.Remove("SV_STATUS_LINE");
+                if (settings.Get("status_line", "0") == "1") env["SV_STATUS_LINE"] = "1";
                 env["SV_STOP_EVENT"] = eventName;
                 if (activeCaptures.Profile) env["SV_SAMPLE"] = Path.Combine(testDir, "profile.txt");
                 if (activeCaptures.Timers) env["SV_TIMERS"] = "1";
@@ -1188,6 +1207,7 @@ namespace SubVulpes
                 stopping = crashed = frozen = false;
                 maxPlayers = 0;
                 speeds.Clear();
+                rates.Clear();
                 ClearConsole();
                 ClearPlugins();
                 ResetStats();
@@ -1197,13 +1217,19 @@ namespace SubVulpes
                 if (File.Exists(logFile)) File.Delete(logFile);
                 server.Start();
                 runValues = CurrentRestartValues();
+                runOverRosa = ReadOverRosaOption("overrosa_compat");
+                runShowPlayers = ReadOverRosaOption("show_players");
+                runRequireAll = ReadRequireAll();
                 UpdateRestartBadges();
                 server.BeginOutputReadLine();
                 server.BeginErrorReadLine();
-                started = lastSpeedLine = DateTime.Now;
+                started = lastSpeedLine = lastSample = DateTime.Now;
+                rateSum = 0;
+                rateCount = 0;
                 stats.Set("Started at", started.ToString("HH:mm"));
                 SetState("Starting");
                 message.Text = "";
+                WarnAboutOldLogs();
             } catch (Exception ex) {
                 if (server != null) { server.Dispose(); server = null; }
                 if (stopEvent != null) { stopEvent.Dispose(); stopEvent = null; }
@@ -1263,32 +1289,30 @@ namespace SubVulpes
         }
 
 
+        // A line that the launcher writes itself, in the same form as a server line.
+        void LauncherLine(string level, string text)
+        {
+            AddLine("[" + DateTime.Now.ToString("HH:mm:ss") + "] [" + level + "]: [Launcher] " + text);
+        }
+
+        // Each run keeps a folder in logs/. The launcher warns when there are 100 or more of them.
+        const int LogFolderWarning = 100;
+
+        void WarnAboutOldLogs()
+        {
+            try {
+                if (!Directory.Exists(logsRoot)) return;
+                int count = Directory.GetDirectories(logsRoot).Length;
+                if (count >= LogFolderWarning)
+                    LauncherLine("WARN", "The logs folder has " + count + " old logs. Delete the old ones in Launcher Settings, Past Logs");
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
         void AddLine(string line)
         {
             ReadPluginLine(line);
             AddConsoleLine(line);
-
-            Match m = TicksLine.Match(line);
-            if (m.Success) {
-                double ticks = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-                speeds.Add(ticks);
-                lastSpeedLine = DateTime.Now;
-                frozen = false;
-                speedStatus = m.Groups[1].Value + " ticks/s";
-                if (m.Groups[2].Success) {
-                    int players = int.Parse(m.Groups[2].Value);
-                    maxPlayers = Math.Max(maxPlayers, players);
-                    playersStatus = players + (players == 1 ? " player" : " players") +
-                                         (m.Groups[3].Value != "0" ? ", " + m.Groups[3].Value + " bots" : "");
-                }
-                ShowSpeed(ticks, m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : -1, m.Groups[3].Value);
-                if (serverState == "Running" || serverState == "Frozen?")
-                    SetState("Running");
-            } else if (Regex.IsMatch(line, @"^Server started on port \d+\.$")) {
-                lastSpeedLine = DateTime.Now;
-                SetState("Running");
-
-            } else if (line.Contains("CRASH")) {
+            if (line.Contains("] [ERROR]: Crash: ")) {
                 crashed = true;
                 settings.Set("last_crash", DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
                 settings.Save();
@@ -1297,18 +1321,70 @@ namespace SubVulpes
             RefreshStatus();
         }
 
+        // ------------------------------------------------------------ status file
+
+        // The server writes this file each second (SV_STATUS). The launcher reads numbers from it, not from the log text.
+        static string StatusText(string json, string key)
+        {
+            Match m = Regex.Match(json, "\"" + key + "\":(\"[^\"]*\"|-?[0-9.]+)");
+            return m.Success ? m.Groups[1].Value.Trim('"') : null;
+        }
+
+        static double StatusNumber(string json, string key)
+        {
+            string text = StatusText(json, key);
+            double value;
+            return text != null && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ? value : 0;
+        }
+
+        void ReadStatus()
+        {
+            if (server == null || statusFile == null || !File.Exists(statusFile)) return;
+            string json;
+            try {
+                using (var stream = new FileStream(statusFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(stream))
+                    json = reader.ReadToEnd();
+            } catch (IOException) { return; } catch (UnauthorizedAccessException) { return; }
+            string state = StatusText(json, "state");
+            if (state == null) return;
+            // The server stamps each write. A stamp that stops moving means that the main loop stopped.
+            DateTime updated = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(StatusNumber(json, "updated")).ToLocalTime();
+            if (updated > lastSpeedLine) lastSpeedLine = updated;
+            if (state != "running") return;
+            double ticks = StatusNumber(json, "ticks_per_second");
+            int players = (int)StatusNumber(json, "players"), bots = (int)StatusNumber(json, "bots");
+            maxPlayers = Math.Max(maxPlayers, players);
+            speedStatus = ticks.ToString("0.0", CultureInfo.InvariantCulture) + " ticks/s";
+            playersStatus = players + (players == 1 ? " player" : " players") + (bots > 0 ? ", " + bots + " bots" : "");
+            // The chart gets one point for each minute: the mean of that minute.
+            rateSum += ticks;
+            rateCount++;
+            if ((DateTime.Now - lastSample).TotalSeconds >= 60) {
+                speeds.Add(rateSum / rateCount);
+                rateSum = 0;
+                rateCount = 0;
+                lastSample = DateTime.Now;
+            }
+            ShowSpeed(ticks, players, bots.ToString());
+            frozen = false;
+            if (serverState == "Starting" || serverState == "Frozen?") SetState("Running");
+            RefreshStatus();
+        }
+
         void OnClock()
         {
             if (server == null) return;
             ReadLog();
+            ReadStatus();
             TimeSpan t = DateTime.Now - started;
             stats.Set("Uptime", ((int)t.TotalHours).ToString("00") + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00"));
             if (server == null || frozen || (DateTime.Now - lastSpeedLine).TotalSeconds < FreezeSeconds)
                 return;
-            // The status line comes each minute. No line for a long time: the main loop stops.
+            // The status file changes each second. It does not change for a long time: the main loop stopped.
             frozen = true;
             SetState("Frozen?");
-            AddLine("[launcher] No speed status for " + FreezeSeconds + " s. The server is probably frozen.");
+            LauncherLine("WARN", "The server did not answer for " + FreezeSeconds + " s. It may be frozen");
             if (activeCaptures.FreezeDump)
                 DumpNow("freeze");
         }
@@ -1326,18 +1402,20 @@ namespace SubVulpes
             server = null;
             if (stopEvent != null) { stopEvent.Dispose(); stopEvent = null; }
             serverStopped.TrySetResult(true);
+            // The mod changes that waited for the stop run now.
+            if (overRosaMode) { ReadOverRosaMods(); ApplyPendingMods(); }
             string result;
             if (stopping) {
-                AddLine("[launcher] Server stopped by the user.");
+                LauncherLine("INFO", "Server stopped by the user");
                 SetState("Stopped");
                 result = frozen ? "frozen" : "ok";
             } else if (code == RestartExitCode) {
-                AddLine("[launcher] A plugin asked for a restart. The server starts again.");
+                LauncherLine("INFO", "A plugin asked for a restart. The server starts again");
                 SetState("Restarting");
                 result = "ok";
                 restartAfter = true;
             } else {
-                AddLine("[launcher] Server stopped unexpectedly. Exit Code: " + code + ".");
+                LauncherLine("ERROR", "Server stopped unexpectedly (Exit Code: " + code + ")");
                 SetState(crashed ? "Crashed" : StoppedUnexpectedly);
                 result = crashed ? "crash" : StoppedUnexpectedly;
             }
@@ -1353,7 +1431,7 @@ namespace SubVulpes
             }
             session.Save();
 
-            AddLine("[launcher] Log saved: " + (int)t.TotalMinutes + " min, " + result + ". It is in Launcher Settings, Past Logs.");
+            LauncherLine("INFO", "Log saved (" + (int)t.TotalMinutes + " min, " + result + ") in Launcher Settings, Past Logs");
             LoadTests();
             if (restartAfter) StartServer();
         }
@@ -1376,13 +1454,13 @@ namespace SubVulpes
             string file = Path.Combine(testDir, kind + "-" + DateTime.Now.ToString("HHmmss") + ".dmp");
             IntPtr handle = server.Handle;
             int pid = server.Id;
-            AddLine("[launcher] Writing a " + (full ? "full" : "small") + " dump: " + Path.GetFileName(file));
+            LauncherLine("INFO", "Writing a " + (full ? "full" : "small") + " dump to " + Path.GetFileName(file));
             Task.Run(() => {
                 bool ok;
                 using (var f = new FileStream(file, FileMode.Create, FileAccess.Write))
                     ok = MiniDumpWriteDump(handle, pid, f.SafeFileHandle, full ? FullDump : SmallDump, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
                 string size = (new FileInfo(file).Length / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
-                BeginInvoke(new Action<string>(AddLine), ok ? "[launcher] Memory Dump ready (" + size + ")." : "[launcher] The Memory Dump failed.");
+                BeginInvoke(new Action<string, string>(LauncherLine), ok ? "INFO" : "ERROR", ok ? "Memory dump ready (" + size + ")" : "Can't write the memory dump");
             });
         }
 
@@ -1542,6 +1620,31 @@ namespace SubVulpes
         {
             var files = e.Data.GetData(DataFormats.FileDrop) as string[];
             return files != null && files.Length == 1 && files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? files[0] : null;
+        }
+
+        // A plugin package (.svplugin) or a mod package (.svmod) that the user drops on the window. One file only.
+        static string PackageOf(DragEventArgs e)
+        {
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null || files.Length != 1) return null;
+            string extension = Path.GetExtension(files[0]);
+            return extension.Equals(".svplugin", StringComparison.OrdinalIgnoreCase) || extension.Equals(".svmod", StringComparison.OrdinalIgnoreCase) ? files[0] : null;
+        }
+
+        // The same install as the button of the Plugins page, with the page in front so that the user sees the answer.
+        // A mod needs OverRosa compatibility, because the page lists mods only then.
+        async Task InstallDropped(string file)
+        {
+            if (Path.GetExtension(file).Equals(".svmod", StringComparison.OrdinalIgnoreCase)) {
+                if (!overRosaMode) { message.Text = "Turn on OverRosa compatibility in Server Settings to install a mod."; return; }
+                ShowPage("Plugins");
+                ShowPluginSub(0);
+                await InstallMod(file);
+            } else {
+                ShowPage("Plugins");
+                ShowPluginSub(0);
+                await InstallPlugin(file);
+            }
         }
 
         async Task ChooseUpdate()

@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using SubVulpes.Ui;
 
@@ -31,6 +32,26 @@ namespace SubVulpes
         TextField folderBox;
         FlatButton browseButton, checkUpdate;
         Switch previewsBox, debugModeBox, autoOfficialBox, voiceBox;
+
+        // Master server and log, on the Server Settings page
+        TextField masterBox;
+        Switch statusLineBox;
+        string ServerIniFile { get { return Path.Combine(folder, "user", "server.ini"); } }
+        // off, cryptic, or an address as 1.2.3.4 or 1.2.3.4:27590.
+        static readonly Regex MasterValue = new Regex(@"^(off|cryptic|\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?)$", RegexOptions.IgnoreCase);
+
+        // OverRosa settings, on the Server Settings page
+        Switch overRosaBox, publicPlayersBox, allowVanillaBox;
+        Dropdown turnAwayBox;
+        TextField refusalBox, holdingTextBox, motdBox;
+        // The rows of Server Info that only OverRosa players see: the row number in mapTable and its height.
+        readonly List<KeyValuePair<int, float>> overRosaOnlyRows = new List<KeyValuePair<int, float>>();
+        TableLayoutPanel overRosaExtra, mapTable;
+        Dropdown mapBox;
+        int turnAwayRow = -1, mapRow = -1;
+        float turnAwayHeight, mapHeight;
+        bool runOverRosa, runShowPlayers, runRequireAll;
+        Switch requireAllBox;
         Dropdown themeBox, accentBox;
 
         // Advanced settings
@@ -251,22 +272,323 @@ namespace SubVulpes
             bytesBox = Number(120, 0, 100000000);
             voiceBox = new Switch { AccessibleName = "Voice chat" };
             modeBox.SelectedIndexChanged += delegate { var m = modeBox.SelectedItem as Mode; roundBox.Enabled = m != null && m.Value == "3"; };
+            motdBox = Field(560);
+            motdBox.Box.MaxLength = MotdMaxLength;
+            motdBox.TextChanged += delegate { if (!loading) SetDirty(true); };
             return ScrollPage(delegate (TableLayoutPanel t)
             {
-                Section(t, "General");
+                Section(t, "Server Info");
+                // The message and the image are for OverRosa players: they show only with OverRosa compatibility on.
+                // They stand outside the OverRosa section, with the other facts about the server.
+                mapTable = t;
+                // The name and the image say who the server is. The two messages follow. The password comes last.
                 AddRow(t, "Server Name", null, nameBox, null);
+                int imageRow = t.RowCount;
+                AddRow(t, "Server Image", null, ServerImageControl(), null);
+                t.RowStyles[imageRow].Height = 84;
+                overRosaOnlyRows.Add(new KeyValuePair<int, float>(imageRow, 84));
+                int motdRow = t.RowCount;
+                AddRow(t, "MOTD Message", "Shown to players when they join the server with the OverRosa client.", motdBox, null);
+                overRosaOnlyRows.Add(new KeyValuePair<int, float>(motdRow, t.RowStyles[motdRow].Height));
+                AddRow(t, "Newspaper MOTD", "Shown to players in the in-game newspaper (readme.txt).", welcomeBox, null);
                 AddRow(t, "Admin Password", "In the game, type /admin and this password.", Inline(passwordBox, show), null);
-                AddRow(t, "Welcome Text", "Shown to players in the in-game newspaper (readme.txt).", welcomeBox, null);
                 Section(t, "Network");
                 AddRow(t, "Port", "Forward this UDP port on your router. The default is 27584.", portBox, "Restart required");
                 AddRow(t, "Upload Limit", "Shared by all players, in bytes per second.", bytesBox, null);
                 Section(t, "Game");
                 AddRow(t, "Game Mode", null, modeBox, "Restart required");
+                mapBox = Combo(240);
+                mapBox.SelectedIndexChanged += delegate { if (!loading) SetDirty(true); };
+                mapTable = t;
+                mapRow = t.RowCount;
+                AddRow(t, "Map", null, mapBox, null);
+                mapHeight = t.RowStyles[mapRow].Height;
                 AddRow(t, "Max Players", null, playersBox, "Restart required");
                 AddRow(t, "Round Time", "Minutes in Round mode.", roundBox, null);
                 AddRow(t, "Voice Chat", null, voiceBox, "Restart required");
+                Section(t, "Server List and Log");
+                masterBox = new TextField(240, false);
+                masterBox.Box.MaxLength = 40;
+                masterBox.TextChanged += delegate { if (!loading) SetDirty(true); };
+                AddRow(t, "Master Server", "off, cryptic or an address like 1.2.3.4:27590. Applies at the next start.", masterBox, null);
+                statusLineBox = new Switch { AccessibleName = "Status Line in the Log" };
+                statusLineBox.Changed += delegate { if (!loading) SetDirty(true); };
+                AddRow(t, "Status Line in the Log", "A line with the tick rate and the players each minute. Applies at the next start.", statusLineBox, null);
+                Section(t, "OverRosa");
+                overRosaBox = new Switch { AccessibleName = "OverRosa Compatibility" };
+                overRosaBox.Changed += delegate { OverRosaChanged(); };
+                AddRow(t, "OverRosa Compatibility", null, overRosaBox, "Restart required");
+                // The rest of the section shows only when the mode is on.
+                overRosaExtra = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 4, Visible = false, Margin = new Padding(0) };
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 16));
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                overRosaExtra.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 20));
+                publicPlayersBox = new Switch { AccessibleName = "Show the Player List Publicly" };
+                publicPlayersBox.Changed += delegate { if (!loading) { SetDirty(true); UpdateRestartBadges(); } };
+                AddRow(overRosaExtra, "Show the Player List Publicly", null, publicPlayersBox, "Restart required");
+                requireAllBox = new Switch { AccessibleName = "Require All Mods" };
+                requireAllBox.Changed += delegate { if (!loading) { SetDirty(true); UpdateRestartBadges(); } };
+                AddRow(overRosaExtra, "Require All Mods", null, requireAllBox, "Restart required");
+                allowVanillaBox = new Switch { AccessibleName = "Allow Vanilla Clients" };
+                allowVanillaBox.Changed += delegate { if (!loading) { UpdatePolicyRows(); SetDirty(true); } };
+                turnAwayBox = Combo(180, "Refuse", "Holding Game");
+                turnAwayBox.SelectedIndex = 1;
+                turnAwayBox.SelectedIndexChanged += delegate { if (!loading) { UpdatePolicyRows(); SetDirty(true); } };
+                AddRow(overRosaExtra, "Allow Vanilla Clients", null, allowVanillaBox, null);
+                turnAwayRow = overRosaExtra.RowCount;
+                AddRow(overRosaExtra, "If Not Allowed", null, turnAwayBox, null);
+                turnAwayHeight = overRosaExtra.RowStyles[turnAwayRow].Height;
+                holdingTextBox = new TextField(560, true);
+                holdingTextBox.Height = 76;
+                holdingTextBox.Box.MaxLength = 256;
+                holdingTextBox.TextChanged += delegate { if (!loading) SetDirty(true); };
+                AddRow(overRosaExtra, "Holding Game Text", null, holdingTextBox, null);
+                refusalBox = new TextField(560, true);
+                refusalBox.Height = 60;
+                refusalBox.Box.MaxLength = 128;
+                refusalBox.TextChanged += delegate { if (!loading) SetDirty(true); };
+                AddRow(overRosaExtra, "Refusal Text", null, refusalBox, null);
+                int extraRow = t.RowCount++;
+                t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                t.Controls.Add(overRosaExtra, 0, extraRow);
+                t.SetColumnSpan(overRosaExtra, 4);
                 WatchSettings();
             });
+        }
+
+        // The switch shows the rest of the section at once. The files, the tab and the table wait for Save.
+        void OverRosaChanged()
+        {
+            if (loading) return;
+            if (overRosaBox.On) LoadMapChoices();
+            UpdateOverRosaRows();
+            SetDirty(true);
+            UpdateRestartBadges();
+        }
+
+        // Shows or hides the rows that only OverRosa players see. A hidden row has no height and its controls are hidden.
+        void ShowOverRosaOnlyRows(bool on)
+        {
+            if (mapTable == null) return;
+            foreach (var row in overRosaOnlyRows) {
+                mapTable.RowStyles[row.Key].Height = on ? row.Value : 0;
+                foreach (int column in new[] { 0, 2 }) {
+                    Control c = mapTable.GetControlFromPosition(column, row.Key);
+                    if (c != null) c.Visible = on;
+                }
+            }
+            mapTable.PerformLayout();
+        }
+
+        // ------------------------------------------------------------ message and image of the server
+
+        // The message of the day and the image of the server are two files that the server reads while it runs.
+        // They are overrosa/motd.txt (plain text, up to 256 bytes) and overrosa/icon.png (a PNG up to 256 KB).
+        const int MotdMaxLength = 250;
+        const long ServerImageMaxBytes = 256 * 1024;
+        string MotdFile { get { return Path.Combine(folder, "overrosa", "motd.txt"); } }
+        string ServerImageFile { get { return Path.Combine(folder, "overrosa", "icon.png"); } }
+
+        PictureBox imageView;
+        Label imageNote;
+        Image imageShown;
+        // A file that the owner chose and that Save copies. A removal that Save carries out.
+        string imageChosen;
+        bool imageRemoved;
+        // The text that the box showed after the load. Save writes the file only when the text changed.
+        string motdLoaded = "";
+
+        Control ServerImageControl()
+        {
+            imageView = new PictureBox { Width = 64, Height = 64, SizeMode = PictureBoxSizeMode.Zoom, BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 0, 14, 0), AccessibleName = "Server image preview" };
+            imageNote = L("No image", false, true);
+            imageNote.Margin = new Padding(0, 8, 0, 0);
+            var choose = new FlatButton("Choose…");
+            var remove = new FlatButton("Remove") { Margin = new Padding(8, 0, 0, 0) };
+            choose.Click += delegate { ChooseServerImage(); };
+            remove.Click += delegate {
+                imageChosen = null;
+                imageRemoved = true;
+                ShowServerImage(null, "No image");
+                SetDirty(true);
+            };
+            var side = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0) };
+            side.Controls.Add(Inline(choose, remove));
+            side.Controls.Add(imageNote);
+            return Inline(imageView, side);
+        }
+
+        void ShowServerImage(Image picture, string note)
+        {
+            if (imageView == null) return;
+            imageView.Image = picture;
+            if (imageShown != null) imageShown.Dispose();
+            imageShown = picture;
+            imageNote.Text = note;
+        }
+
+        // A PNG that the server accepts: the signature of a PNG and at most 256 KB. Returns the problem, or null.
+        static string ServerImageProblem(string file)
+        {
+            try {
+                var info = new FileInfo(file);
+                if (!info.Exists) return "The file does not exist.";
+                if (info.Length > ServerImageMaxBytes) return "The image is above 256 KB.";
+                var head = new byte[8];
+                using (var stream = File.OpenRead(file)) if (stream.Read(head, 0, 8) != 8) return "The file is not a PNG.";
+                byte[] signature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+                for (int i = 0; i < 8; i++) if (head[i] != signature[i]) return "The file is not a PNG.";
+                return null;
+            } catch (Exception ex) { return ex.Message; }
+        }
+
+        void ChooseServerImage()
+        {
+            string file;
+            using (var dialog = new OpenFileDialog { Filter = "PNG image (*.png)|*.png", Title = "Choose the image of the server" }) {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                file = dialog.FileName;
+            }
+            string problem = ServerImageProblem(file);
+            if (problem != null) { message.Text = "Cannot use the image: " + problem; return; }
+            Image picture = LoadPicture(file, ServerImageMaxBytes);
+            if (picture == null) { message.Text = "Cannot use the image: the file is not a readable PNG."; return; }
+            imageChosen = file;
+            imageRemoved = false;
+            ShowServerImage(picture, Path.GetFileName(file) + ", " + FormatBytes(new FileInfo(file).Length));
+            SetDirty(true);
+        }
+
+        // Reads the files again: the box and the picture show what is on the disk.
+        void LoadServerInfo()
+        {
+            imageChosen = null;
+            imageRemoved = false;
+            string motd = "";
+            try {
+                if (File.Exists(MotdFile) && new FileInfo(MotdFile).Length <= 4096)
+                    motd = Encoding.UTF8.GetString(File.ReadAllBytes(MotdFile)).Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim();
+            } catch (Exception) { motd = ""; }
+            if (motd.Length > MotdMaxLength) motd = motd.Substring(0, MotdMaxLength);
+            motdLoaded = motd;
+            motdBox.Text = motd;
+            Image picture = null;
+            string note = "No image";
+            try {
+                if (File.Exists(ServerImageFile)) {
+                    picture = ServerImageProblem(ServerImageFile) == null ? LoadPicture(ServerImageFile, ServerImageMaxBytes) : null;
+                    note = picture != null ? "icon.png, " + FormatBytes(new FileInfo(ServerImageFile).Length) : "The image is not a PNG of 256 KB or less";
+                }
+            } catch (Exception) { picture = null; }
+            ShowServerImage(picture, note);
+        }
+
+        // Writes the message and the image. A text that did not change leaves its file as it is.
+        void SaveServerInfo()
+        {
+            string motd = motdBox.Text.Trim();
+            if (motd != motdLoaded) {
+                if (motd.Length == 0) { if (File.Exists(MotdFile)) File.Delete(MotdFile); }
+                else {
+                    Directory.CreateDirectory(Path.GetDirectoryName(MotdFile));
+                    File.WriteAllBytes(MotdFile, new UTF8Encoding(false).GetBytes(motd));
+                }
+                motdLoaded = motd;
+            }
+            if (imageChosen != null) {
+                string problem = ServerImageProblem(imageChosen);
+                if (problem != null) throw new IOException("The image of the server: " + problem);
+                Directory.CreateDirectory(Path.GetDirectoryName(ServerImageFile));
+                File.Copy(imageChosen, ServerImageFile, true);
+            } else if (imageRemoved && File.Exists(ServerImageFile)) File.Delete(ServerImageFile);
+            imageChosen = null;
+            imageRemoved = false;
+        }
+
+        void UpdateOverRosaRows()
+        {
+            ShowOverRosaOnlyRows(overRosaBox.On);
+            if (overRosaExtra != null) overRosaExtra.Visible = overRosaBox.On;
+            if (mapTable != null && mapRow >= 0) {
+                mapTable.RowStyles[mapRow].Height = overRosaBox.On ? mapHeight : 0;
+                if (mapBox != null) mapBox.Visible = overRosaBox.On;
+                mapTable.PerformLayout();
+            }
+            UpdatePolicyRows();
+        }
+
+        // The tab and the plugin table follow the saved mode: the mods of the server join the list.
+        void ApplyOverRosaMode()
+        {
+            bool on = overRosaBox != null && overRosaBox.On;
+            if (tabLabels.ContainsKey("Plugins")) tabLabels["Plugins"].SetText(on ? "Plugins & Mods" : "Plugins");
+            if (pluginSubTabs.Count > 0) pluginSubTabs[0].SetText(on ? "My Plugins & Mods" : "My Plugins");
+            if (overRosaExtra != null) overRosaExtra.Visible = on;
+            ShowOverRosaOnlyRows(on);
+            if (mapTable != null && mapRow >= 0) {
+                mapTable.RowStyles[mapRow].Height = on ? mapHeight : 0;
+                if (mapBox != null) mapBox.Visible = on;
+                mapTable.PerformLayout();
+            }
+            if (installButton != null) { installButton.Text = InstallLabel(); installButton.Glyph = "download"; }
+            // The kind filter of the Workshop exists with mods in the catalog.
+            ApplyCatalogType(on);
+            // The kind filter exists only with mods in the table. Without OverRosa the table shows plugins alone.
+            if (pluginKind != null) {
+                pluginKind.Visible = on;
+                if (!on && kindFilter != 0) { kindFilter = 0; pluginKind.SelectedIndex = 0; }
+            }
+            if (pluginGrid != null) RebuildPlugins();
+        }
+
+        // The turn-away choice shows only when vanilla clients are not allowed. The holding text stays
+        // visible, so that the owner can change it when the map or a required mod changes.
+        void UpdatePolicyRows()
+        {
+            if (overRosaExtra == null || turnAwayRow < 0) return;
+            bool show = !allowVanillaBox.On;
+            overRosaExtra.RowStyles[turnAwayRow].Height = show ? turnAwayHeight : 0;
+            turnAwayBox.Visible = show;
+            overRosaExtra.PerformLayout();
+        }
+
+        // An empty or wrong text means off. The server also warns about a wrong value, so a hand edit stays safe.
+        void SaveMasterServer()
+        {
+            string text = masterBox.Text.Trim();
+            if (text.Length == 0 || !MasterValue.IsMatch(text)) {
+                if (text.Length > 0) message.Text = "Master Server must be off, cryptic or an address like 1.2.3.4:27590. It is saved as off.";
+                text = "off";
+                masterBox.Text = text;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(ServerIniFile));
+            var file = new KeyFile(ServerIniFile);
+            file.Set("master_server", text.ToLowerInvariant());
+            file.Save();
+        }
+
+        // Save writes both files. The option needs a restart; host.ini applies while the server runs.
+        void SaveOverRosaFiles()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(OverRosaOptionFile));
+            var option = new KeyFile(OverRosaOptionFile);
+            option.Set("overrosa_compat", overRosaBox.On ? "1" : "0");
+            option.Set("show_players", publicPlayersBox.On ? "1" : "0");
+            option.Save();
+            Directory.CreateDirectory(Path.GetDirectoryName(OverRosaPolicyFile));
+            var policy = new KeyFile(OverRosaPolicyFile);
+            policy.Set("vanilla", allowVanillaBox.On ? "accept" : "refuse");
+            policy.Set("holding", turnAwayBox.SelectedIndex == 1 ? "1" : "0");
+            string holdingText = holdingTextBox.Text.Trim();
+            policy.Set("holding_text", holdingText.Length == 0 ? OverRosaDefaultHoldingText : holdingText);
+            string refusal = refusalBox.Text.Trim();
+            policy.Set("refusal", refusal.Length == 0 ? "This server does not take this client." : refusal);
+            policy.Save();
+            // The server reads overrosa/mods.ini when it starts.
+            WriteRequireAll(requireAllBox.On);
+            SaveServerInfo();
         }
 
         readonly Dictionary<string, Badge> restartBadges = new Dictionary<string, Badge>();
@@ -287,6 +609,13 @@ namespace SubVulpes
                 Badge badge;
                 if (restartBadges.TryGetValue(labels[i], out badge)) badge.Visible = server != null && runValues != null && runValues[i] != now[i];
             }
+            Badge extra;
+            if (overRosaBox != null && restartBadges.TryGetValue("OverRosa Compatibility", out extra))
+                extra.Visible = server != null && runOverRosa != overRosaBox.On;
+            if (publicPlayersBox != null && restartBadges.TryGetValue("Show the Player List Publicly", out extra))
+                extra.Visible = server != null && runShowPlayers != publicPlayersBox.On;
+            if (requireAllBox != null && restartBadges.TryGetValue("Require All Mods", out extra))
+                extra.Visible = server != null && runRequireAll != requireAllBox.On;
         }
 
         void WatchSettings()
@@ -341,6 +670,48 @@ namespace SubVulpes
             return Math.Max(box.Minimum, Math.Min(box.Maximum, Math.Round(v)));
         }
 
+        // The map choices: the map of the game, or one mod that brings map files.
+        internal sealed class MapChoice
+        {
+            public string Name = "";
+            public OverRosaMod Mod;
+            public override string ToString() { return Name; }
+        }
+
+        // The map list comes from the mods folder. The enabled map mod is the chosen one.
+        void LoadMapChoices()
+        {
+            if (mapBox == null) return;
+            bool wasLoading = loading;
+            loading = true;
+            ReadOverRosaMods();
+            mapBox.Items.Clear();
+            mapBox.Items.Add(new MapChoice { Name = "Default" });
+            foreach (var m in overRosaMods.Where(m => m.Map).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
+                mapBox.Items.Add(new MapChoice { Name = m.Name + (ModWillBeOn(m) ? "" : " (off)"), Mod = m });
+            var active = overRosaMods.FirstOrDefault(m => ModWillBeOn(m) && m.Map);
+            int index = 0;
+            if (active != null)
+                for (int i = 1; i < mapBox.Items.Count; i++)
+                    if (((MapChoice)mapBox.Items[i]).Mod.Folder == active.Folder) index = i;
+            mapBox.SelectedIndex = index;
+            loading = wasLoading;
+        }
+
+        // The chosen map is the enabled map mod; the other map mods move to overrosa/disabled.
+        void ApplyMapChoice()
+        {
+            if (mapBox == null || !overRosaBox.On) return;
+            var choice = mapBox.SelectedItem as MapChoice;
+            ReadOverRosaMods();
+            foreach (var m in overRosaMods.Where(m => m.Map).ToList()) {
+                bool want = choice != null && choice.Mod != null &&
+                            string.Equals(choice.Mod.Folder, m.Folder, StringComparison.OrdinalIgnoreCase);
+                if (want != ModWillBeOn(m)) RequestModChange(m, want ? "on" : "off");
+            }
+            ReadOverRosaMods();
+        }
+
         void LoadSettings()
         {
             loading = true;
@@ -375,7 +746,23 @@ namespace SubVulpes
             portBox.Value = Clamp(config.Get("port", "27584"), 27584, portBox);
             bytesBox.Value = Clamp(config.Get("servermaxbytespersecond", "100000"), 100000, bytesBox);
             voiceBox.On = config.Get("voicechat", "1") == "1";
+            masterBox.Text = new KeyFile(ServerIniFile).Get("master_server", "off");
+            statusLineBox.On = settings.Get("status_line", "0") == "1";
+            overRosaMode = ReadOverRosaOption("overrosa_compat");
+            overRosaBox.On = overRosaMode;
+            publicPlayersBox.On = ReadOverRosaOption("show_players");
+            requireAllBox.On = ReadRequireAll();
+            var policy = new KeyFile(OverRosaPolicyFile);
+            allowVanillaBox.On = policy.Get("vanilla", "accept") != "refuse";
+            turnAwayBox.SelectedIndex = policy.Get("holding", "1") == "0" ? 0 : 1;
+            holdingTextBox.Text = policy.Get("holding_text", OverRosaDefaultHoldingText);
+            string refusal = policy.Get("refusal", "This server does not take this client.");
+            refusalBox.Text = refusal.Length == 0 ? "This server does not take this client." : refusal;
+            LoadMapChoices();
+            LoadServerInfo();
             loading = false;
+            UpdateOverRosaRows();
+            ApplyOverRosaMode();
             SetDirty(false);
             UpdateRestartBadges();
         }
@@ -393,6 +780,17 @@ namespace SubVulpes
             config.Set("voicechat", voiceBox.On ? "1" : "0");
             config.Save();
             File.WriteAllText(Path.Combine(folder, "readme.txt"), welcomeBox.Text, Encoding.Default);
+            settings.Set("status_line", statusLineBox.On ? "1" : "0");
+            settings.Save();
+            try {
+                SaveMasterServer();
+                SaveOverRosaFiles();
+                ApplyMapChoice();
+                overRosaMode = overRosaBox.On;
+                ApplyOverRosaMode();
+            } catch (Exception ex) {
+                message.Text = "Cannot write the OverRosa files: " + ex.Message;
+            }
             SetDirty(false);
             dirtyText.Text = server == null ? "Saved ✓" : "Saved ✓ Restart the server to apply them.";
             dirtyText.ForeColor = UI.T.Ok;
@@ -450,6 +848,17 @@ namespace SubVulpes
             accentBox.SelectedIndexChanged += look;
             debugModeBox = new Switch { On = settings.Get("developer", "0") == "1", AccessibleName = "Debug Mode" };
             debugModeBox.Changed += delegate { SetDebug(debugModeBox.On); };
+            // The switch lasts for this launcher session only. It is never saved.
+            nativeBypass = new Switch { AccessibleName = "Allow unapproved DLLs temporarily" };
+            nativeBypass.Changed += delegate
+            {
+                if (nativeBypass.On && MessageBox.Show(this,
+                    "Danger!!! This will skip the content approval process. A DLL plugin has full access to the server and your system. Only use this for plugins that you trust completely.\r\n\r\n" +
+                    "Are you sure you want to allow unapproved DLL plugins for this launcher session?",
+                    "NATIVE PLUGIN BYPASS", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                    nativeBypass.On = false;
+            };
+            UI.Tips.SetToolTip(nativeBypass, "Skips the content approval for this launcher session. Use it only for plugins that you trust.");
             return ScrollPage(delegate (TableLayoutPanel t)
             {
                 Section(t, "Server");
@@ -465,6 +874,8 @@ namespace SubVulpes
                 AddRow(t, "Updates", null, Inline(checkUpdate, update), null);
                 AddRow(t, "Autoupdate Standard Official Plugins", null, autoOfficialBox, null);
                 AddRow(t, "Include Beta Versions", null, previewsBox, null);
+                Section(t, "Plugins");
+                AddRow(t, "Allow Unapproved DLLs Temporarily", null, nativeBypass, null);
                 Section(t, "Debug");
                 AddRow(t, "Debug Mode", "Shows the Advanced Settings tab.", debugModeBox, null);
             });

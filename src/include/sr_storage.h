@@ -81,8 +81,8 @@ extern char sr_data_message[64];
 SR_STATIC_ASSERT(sizeof(sr_data_message) == 64, "storage message");
 extern char sr_data_farbs_digits[128];
 SR_STATIC_ASSERT(sizeof(sr_data_farbs_digits) == 128, "storage farbs_digits");
-extern BondHuman sr_data_bondhuman[512];
-SR_STATIC_ASSERT(sizeof(sr_data_bondhuman) == 1056768, "storage bondhuman");
+extern BondHuman sr_data_bondhuman[SR_HUMAN_CAPACITY];
+SR_STATIC_ASSERT(sizeof(sr_data_bondhuman) == SR_HUMAN_CAPACITY * 0x810, "storage bondhuman");
 extern BondParticle sr_data_bondparticle[16384];
 SR_STATIC_ASSERT(sizeof(sr_data_bondparticle) == 524288, "storage bondparticle");
 extern int sr_data_bondpass;
@@ -107,8 +107,8 @@ extern Bullet sr_data_bullet[16384];
 SR_STATIC_ASSERT(sizeof(sr_data_bullet) == 1507328, "storage bullet");
 extern Debug sr_data_debug;
 SR_STATIC_ASSERT(sizeof(sr_data_debug) == 336840, "storage debug");
-extern Human sr_data_human[512];
-SR_STATIC_ASSERT(sizeof(sr_data_human) == 5687296, "storage human");
+extern Human sr_data_human[SR_HUMAN_CAPACITY];
+SR_STATIC_ASSERT(sizeof(sr_data_human) == SR_HUMAN_CAPACITY * 0x2b64, "storage human");
 extern Stats sr_data_stats;
 SR_STATIC_ASSERT(sizeof(sr_data_stats) == 8, "storage stats");
 extern SrClientAccountStore sr_data_clientaccounts;
@@ -125,8 +125,8 @@ extern Building sr_data_building;
 SR_STATIC_ASSERT(sizeof(sr_data_building) == 56715512, "storage building");
 extern BlockTemp sr_data_blocktemp;
 SR_STATIC_ASSERT(sizeof(sr_data_blocktemp) == 483436, "storage blocktemp");
-extern Object sr_data_object[1024];
-SR_STATIC_ASSERT(sizeof(sr_data_object) == 34127872, "storage object");
+extern Object sr_data_object[SR_OBJECT_CAPACITY];
+SR_STATIC_ASSERT(sizeof(sr_data_object) == SR_OBJECT_CAPACITY * 0x8230, "storage object");
 extern int sr_data_numofsprites;
 SR_STATIC_ASSERT(sizeof(sr_data_numofsprites) == 4, "storage numofsprites");
 extern float sr_data_bezier_curve[12];
@@ -151,8 +151,8 @@ extern Game sr_data_game;
 SR_STATIC_ASSERT(sizeof(sr_data_game) == 154980, "storage game");
 extern SrFileTransfer sr_data_file_read;
 SR_STATIC_ASSERT(sizeof(sr_data_file_read) == 4, "storage file_read");
-extern Item sr_data_item[1024];
-SR_STATIC_ASSERT(sizeof(sr_data_item) == 438272, "storage item");
+extern Item sr_data_item[SR_ITEM_CAPACITY];
+SR_STATIC_ASSERT(sizeof(sr_data_item) == SR_ITEM_CAPACITY * 0x1ac, "storage item");
 extern uint32_t sr_data_random_counter;
 SR_STATIC_ASSERT(sizeof(sr_data_random_counter) == 4, "storage random_counter");
 extern SysInfo sr_data_sysinfo;
@@ -169,8 +169,8 @@ extern uint8_t sr_data_wsadata[400];
 SR_STATIC_ASSERT(sizeof(sr_data_wsadata) == 400, "storage wsadata");
 extern Scenario sr_data_scenario;
 SR_STATIC_ASSERT(sizeof(sr_data_scenario) == 308, "storage scenario");
-extern ObjectType sr_data_objecttype[128];
-SR_STATIC_ASSERT(sizeof(sr_data_objecttype) == 4277760, "storage objecttype");
+extern ObjectType sr_data_objecttype[SR_OBJECTTYPE_CAPACITY];
+SR_STATIC_ASSERT(sizeof(sr_data_objecttype) == SR_OBJECTTYPE_CAPACITY * 0x828c, "storage objecttype");
 extern float sr_data_bezier_curve_dv[12];
 SR_STATIC_ASSERT(sizeof(sr_data_bezier_curve_dv) == 48, "storage bezier_curve_dv");
 extern Particle sr_data_particle[16384];
@@ -225,6 +225,11 @@ extern void * sr_data_slogfp;
 SR_STATIC_ASSERT(sizeof(sr_data_slogfp) == 4, "storage slogfp");
 extern SrPacketWorkspace sr_data_packet_workspace;
 SR_STATIC_ASSERT(sizeof(sr_data_packet_workspace) == 165476, "storage packet_workspace");
+#ifdef SR_OVERROSA_TABLES
+extern ItemType sr_data_itemtype[SR_ITEMTYPE_CAPACITY];
+extern uint32_t sr_data_kickedip[SR_MAX_KICKEDIP];
+extern int sr_data_numofkicked;
+#endif
 extern uint8_t sr_data_level_marks[4096];
 SR_STATIC_ASSERT(sizeof(sr_data_level_marks) == 4096, "storage level_marks");
 extern int sr_data_numofsprite_models;
@@ -248,7 +253,7 @@ SR_STATIC_ASSERT(sizeof(sr_data_texturelist) == 4420, "storage texturelist");
 extern CityObjectRec sr_data_cityobject[1024];
 SR_STATIC_ASSERT(sizeof(sr_data_cityobject) == 86016, "storage cityobject");
 extern Connection sr_data_connection[256];
-SR_STATIC_ASSERT(sizeof(sr_data_connection) == 15822848, "storage connection");
+SR_STATIC_ASSERT(sizeof(sr_data_connection) == 256 * sizeof(Connection), "storage connection");
 extern SrMaterialStore sr_data_materials;
 SR_STATIC_ASSERT(sizeof(sr_data_materials) == 90116, "storage materials");
 extern Area sr_data_area[4];
@@ -280,9 +285,15 @@ SR_STATIC_ASSERT(sizeof(sr_data_tempmesh) == 2955344, "storage tempmesh");
 extern TrackPiece sr_data_track[4096];
 SR_STATIC_ASSERT(sizeof(sr_data_track) == 5734400, "storage track");
 
+#ifndef SR_OVERROSA_TABLES
 #define sr_data_kickedip sr_data_packet_workspace.kickedip
+#endif
 #define sr_data_objectpacket sr_data_packet_workspace.objectpacket
+/* The native build holds the item types and the kick list in separate arrays, declared in
+ * src/server/data/game.h. */
+#ifndef SR_OVERROSA_TABLES
 #define sr_data_itemtype sr_data_packet_workspace.itemtype
 #define sr_data_numofkicked sr_data_packet_workspace.numofkicked
+#endif
 
 #endif

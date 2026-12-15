@@ -37,7 +37,7 @@ static void *wsock32_function(unsigned ordinal)
     if (dll)
         function = (void *)GetProcAddress(dll, MAKEINTRESOURCEA(ordinal));
     if (!function) {
-        sv_printf("WSOCK32.dll has no function with ordinal %u\n", ordinal);
+        sv_printf("Can't find ordinal %u in WSOCK32.dll\n", ordinal);
         ExitProcess(1);
     }
     return function;

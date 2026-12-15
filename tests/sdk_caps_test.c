@@ -25,6 +25,22 @@ void sv_log(const char *format, ...)
     va_end(args);
 }
 
+void sv_warn(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+}
+
+void sv_error(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+}
+
 /* These expected bits must remain independent of the production table order. */
 static const struct {
     const char *name;

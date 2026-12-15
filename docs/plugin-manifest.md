@@ -93,7 +93,7 @@ A good plugin gives one line that starts with `MANIFEST` and exit code 0.
 A bad plugin gives one line `INVALID`, a tab, the key and a fixed message, for every problem, and exit code 1. The message never repeats the value.
 
 The installer `tools\plugins\install_plugin.ps1` runs the same check on its staging folder before it copies any file.
-It carries native code only, so `runtime=lua` and `runtime=wasm` are refused. Only native plugins are supported.
+It carries native and Lua plugins. `runtime=wasm` is refused.
 
 ## Inspect a plugin for approval
 

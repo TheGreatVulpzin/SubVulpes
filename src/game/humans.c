@@ -87,7 +87,7 @@ static void human_dropitems(Human *hu)
   uint32_t item;
 
   for (k = 0; k < 7; k++) {
-    if (hu->inventory[k].count <= 0 || (uint32_t)hu->inventory[k].items[0] >= 0x400)
+    if (hu->inventory[k].count <= 0 || (uint32_t)hu->inventory[k].items[0] >= SR_ITEM_CAPACITY)
       continue;
     item = (uint32_t)hu->inventory[k].items[0];
     if (sr_items[item].parent_item == -1) {
@@ -762,7 +762,7 @@ static void human_entervehicle(Human *hu)
       if (!(dist < best))
         continue;
       taken = 0;
-      for (other = 0; other < 512; other++)
+      for (other = 0; other < SR_HUMAN_CAPACITY; other++)
         if (sr_humans[other].active != 0 && sr_humans[other].vehicle_id == o && sr_humans[other].vehicle_seat == s) {
           taken = 1;
           break;
@@ -993,7 +993,7 @@ void humansimulation(void)
   starttimer(g_timerlist.humansim);
   for (o = 0; o < 1024; o++)
     sr_objects[o].drive_buttons = 4;
-  for (h = 0; h < 512; h++) {
+  for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
     hu = &sr_humans[h];
     if (hu->active == 0)
       continue;

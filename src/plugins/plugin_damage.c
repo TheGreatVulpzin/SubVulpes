@@ -6,7 +6,7 @@
 #include <math.h>
 #include <string.h>
 
-static float human_taken[SR_MAX_HUMAN], human_dealt[SR_MAX_HUMAN], object_taken[SR_MAX_OBJECT];
+static float human_taken[SR_HUMAN_CAPACITY], human_dealt[SR_HUMAN_CAPACITY], object_taken[SR_OBJECT_CAPACITY];
 static int ready;
 
 /* The tables start at 1. A static table starts at 0, so the first use fills them. */

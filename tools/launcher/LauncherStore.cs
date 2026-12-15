@@ -190,7 +190,8 @@ namespace SubVulpes
 
         // ------------------------------------------------------------ the index
 
-        // The plugins of a verified index. A pictures path is a file in the cache. An entry that breaks a rule is skipped.
+        // The plugins and the mods of a verified index. A pictures path is a file in the cache. An entry that breaks a rule is skipped.
+        // A mod has a .svmod package. The id of a mod is the name of its folder.
         internal static List<CatalogEntry> ParseStoreIndex(string json, string cache)
         {
             var list = new List<CatalogEntry>();
@@ -203,7 +204,9 @@ namespace SubVulpes
                 var d = item as Dictionary<string, object>;
                 if (d == null) continue;
                 var e = new CatalogEntry { Id = CatalogText(d, "id", 47) };
-                if (!PluginId(e.Id) || CatalogText(d, "kind", 16) != "plugin") continue;
+                string kind = CatalogText(d, "kind", 16);
+                if (!PluginId(e.Id) || (kind != "plugin" && kind != "mod")) continue;
+                e.Kind = kind;
                 e.Source = CatalogText(d, "source", 16);
                 if (e.Source != "Official" && e.Source != "Community") continue;
                 e.Name = CatalogText(d, "name", 48);
@@ -223,6 +226,7 @@ namespace SubVulpes
                 long size;
                 try { size = Convert.ToInt64(p["size"]); } catch (Exception) { continue; }
                 if (!StorePath.IsMatch(file) || !file.StartsWith("packages/") || !Sha256Text.IsMatch(hash) || size <= 0 || size > StorePackageLimit) continue;
+                if (kind == "mod" && !file.EndsWith(".svmod", StringComparison.Ordinal)) continue;
                 e.Remote = true;
                 e.PackageFile = file;
                 e.Sha256 = hash;
@@ -485,7 +489,7 @@ namespace SubVulpes
 
         async Task InstallFromStore(CatalogEntry c, StoreVersion chosen = null)
         {
-            if (pluginBusy || updating || storeBusy || !c.Remote) return;
+            if (pluginBusy || updating || storeBusy || !c.Remote || c.Kind != "plugin") return;
             StoreVersion v = chosen ?? BestVersion(c);
             if (v == null) { message.Text = "No version of " + c.Name + " runs on this server."; return; }
             string target = StoreFilePath(StoreCacheFolder(), v.PackageFile);
@@ -506,6 +510,25 @@ namespace SubVulpes
                 return;
             }
             await InstallPlugin(target, v.Sha256, c.Source);
+        }
+
+        // A mod of the Workshop. The package comes to the cache and must match the signed catalog. Then the card of a file install
+        // shows what it holds, and the user decides. The package must hold the mod that the catalog names.
+        async Task InstallModFromStore(CatalogEntry c)
+        {
+            if (pluginBusy || updating || storeBusy || !c.Remote || c.Kind != "mod") return;
+            StoreVersion v = BestVersion(c);
+            if (v == null || !v.PackageFile.EndsWith(".svmod", StringComparison.Ordinal)) { message.Text = "No version of " + c.Name + " runs on this server."; return; }
+            string target = StoreFilePath(StoreCacheFolder(), v.PackageFile);
+            storeBusy = true;
+            message.Text = "Downloading " + c.Name + " " + v.Version + "...";
+            try {
+                await Task.Run(() => { StoreDownload(v.PackageFile, target, v.Size); VerifyStorePackage(target, v.Size, v.Sha256); });
+            } catch (Exception ex) {
+                message.Text = ReportProblem("Cannot download " + c.Name, ex);
+                return;
+            } finally { storeBusy = false; }
+            await InstallMod(target, c.Id);
         }
 
         // The versions of a plugin that this server can run, other than the one that is installed.
@@ -529,7 +552,7 @@ namespace SubVulpes
         // The window of an install, an update or a change of version. The user picks a version and reads what changed and what it can do.
         async Task ChooseAndInstall(CatalogEntry c)
         {
-            if (pluginBusy || updating || storeBusy || !c.Remote) return;
+            if (pluginBusy || updating || storeBusy || !c.Remote || c.Kind != "plugin") return;
             PluginMetadata installed = plugins.FirstOrDefault(p => p.Id == c.Id);
             string have = installed == null ? "" : installed.Version;
             List<StoreVersion> usable = UsableVersions(c, ServerNumber(), previewsBox != null && previewsBox.On);
@@ -578,17 +601,16 @@ namespace SubVulpes
                 NoteText(box, "This is an older version than " + have + ". The data of the plugin stays in user\\plugins.", PluginDangerColor("high"));
             }
             NoteText(box, "", UI.T.Fg);
-            NoteHeading(box, "What it can do");
+            NoteHeading(box, "Permissions");
             List<string> caps = v.Capabilities.Count > 0 ? v.Capabilities : c.Capabilities;
             if (caps.Count == 0) NoteText(box, "The Workshop does not list it. The launcher shows it again after the download.", UI.T.Muted);
             foreach (string cap in caps) {
-                string what;
-                if (!CapText.TryGetValue(cap, out what)) what = cap;
+                string what = PermissionName(cap);
                 bool low = cap == "read" || cap == "storage" || cap == "config";
                 NoteText(box, "•  " + what, low ? UI.T.Fg : PluginDangerColor("high"));
             }
             if (c.Runtime.Length == 0 || c.Runtime == "native")
-                NoteText(box, "•  Runs inside the server with full access", PluginDangerColor("highest"));
+                NoteText(box, "•  " + NativePermission.Name, PluginDangerColor("highest"));
             box.SelectionStart = 0;
             box.SelectionLength = 0;
         }
@@ -630,6 +652,7 @@ namespace SubVulpes
             bool betas = previewsBox != null && previewsBox.On;
             var list = new List<CatalogEntry>();
             foreach (CatalogEntry c in storeEntries) {
+                if (c.Kind != "plugin") continue;
                 PluginMetadata have = plugins.FirstOrDefault(p => p.Id == c.Id);
                 StoreVersion best = BestVersion(c, server, betas);
                 if (c.Remote && have != null && best != null && NewerVersion(best.Version, have.Version)) list.Add(c);
@@ -640,7 +663,7 @@ namespace SubVulpes
         // The newer version of an installed plugin that this server can run, or nothing.
         StoreVersion UpdateFor(PluginMetadata p)
         {
-            CatalogEntry c = storeEntries.FirstOrDefault(e => e.Id == p.Id && e.Remote);
+            CatalogEntry c = storeEntries.FirstOrDefault(e => e.Id == p.Id && e.Remote && e.Kind == "plugin");
             StoreVersion best = c == null ? null : BestVersion(c);
             return best != null && NewerVersion(best.Version, p.Version) ? best : null;
         }
@@ -656,7 +679,8 @@ namespace SubVulpes
         {
             if (IsDisposed || !tabLabels.ContainsKey("Plugins")) return;
             int count = UpdatableEntries().Count;
-            tabLabels["Plugins"].SetText(count > 0 ? "Plugins (" + count + ")" : "Plugins");
+            string name = overRosaMode ? "Plugins & Mods" : "Plugins";
+            tabLabels["Plugins"].SetText(count > 0 ? name + " (" + count + ")" : name);
         }
 
         // At the start, and then once a day, the launcher reads the Workshop index in the background. A failure is silent.

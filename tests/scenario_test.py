@@ -23,7 +23,7 @@ def run(plugin, scenario_text):
     scenario = Path(tempfile.mkdtemp(prefix='case-', dir=CASES)) / 'case.svtest'
     scenario.write_text(scenario_text, encoding='ascii')
     result = subprocess.run([*POWERSHELL, str(SCRIPT), '-Plugin', str(plugin), '-Scenario', str(scenario), '-Runner', str(RUNNER),
-                             '-Probe', str(PROBE), '-ServerExe', str(SERVER)], capture_output=True, text=True, timeout=120)
+                             '-Probe', str(PROBE), '-ServerExe', str(SERVER), '-WorkDir', str(CASES)], capture_output=True, text=True, timeout=120)
     return result.returncode, result.stdout + result.stderr
 
 
@@ -44,11 +44,11 @@ def fails(scenario_text, message, plugin=STATUS):
 
 # The real scenario of the status plugin.
 code, first = subprocess.run([*POWERSHELL, str(SCRIPT), '-Plugin', str(STATUS), '-Scenario', str(ROOT / 'tests/scenarios/status.svtest'),
-                              '-Runner', str(RUNNER), '-Probe', str(PROBE), '-ServerExe', str(SERVER)],
+                              '-Runner', str(RUNNER), '-Probe', str(PROBE), '-ServerExe', str(SERVER), '-WorkDir', str(CASES)],
                              capture_output=True, text=True, timeout=120), None
 assert code.returncode == 0 and 'PASS status.svtest' in code.stdout, code.stdout + code.stderr
 second = subprocess.run([*POWERSHELL, str(SCRIPT), '-Plugin', str(STATUS), '-Scenario', str(ROOT / 'tests/scenarios/status.svtest'),
-                         '-Runner', str(RUNNER), '-Probe', str(PROBE), '-ServerExe', str(SERVER)], capture_output=True, text=True, timeout=120)
+                         '-Runner', str(RUNNER), '-Probe', str(PROBE), '-ServerExe', str(SERVER), '-WorkDir', str(CASES)], capture_output=True, text=True, timeout=120)
 assert code.stdout == second.stdout, 'The same scenario gave a different output.'
 checked += 2
 
@@ -62,7 +62,7 @@ passes('console status\nconsole status\nexpect count 2 "Status:"\n')
 fails('expect log "this text is never logged"\n', 'does not hold')
 fails('console status\nexpect count 2 "Status:"\n', 'the scenario wants 2')
 fails('expect failed\n', 'no plugin failed')
-fails('expect no-log "Plugin active"\n', 'does not hold')
+fails('expect no-log "enabled"\n', 'does not hold')
 fails('dance\n', 'unknown step dance')
 fails('say Nobody hello\n', 'no player named Nobody')
 fails('spawn player Ana\nspawn player Ana\n', 'the player Ana exists')

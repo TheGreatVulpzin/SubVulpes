@@ -16,23 +16,23 @@ $root = "SubVulpes-sdk-$Version"
 
 # The public headers are the files sv_*.h. A new public header changes this count, and the change must be on purpose.
 $headers = @(Get-ChildItem -LiteralPath (Join-Path $repo 'src\plugins') -Filter 'sv_*.h' -File | Sort-Object Name)
-if ($headers.Count -ne 17) { throw "The SDK expects 17 public headers and found $($headers.Count)." }
+if ($headers.Count -ne 18) { throw "The SDK expects 18 public headers and found $($headers.Count)." }
 
 $files = [ordered]@{}
 foreach ($header in $headers) { $files["include/$($header.Name)"] = $header.FullName }
 foreach ($name in @('hello.c', 'plugin.ini', 'build.bat', 'build.ps1', 'CMakeLists.txt')) {
     $files["template/$name"] = Join-Path $repo "tools\sdk\template\$name"
 }
-foreach ($name in @('pack.ps1', 'sv_plugin.cmake', 'run_plugin_test.ps1')) { $files["tools/$name"] = Join-Path $repo "tools\sdk\$name" }
+foreach ($name in @('pack.ps1', 'sv_plugin.cmake', 'run_plugin_test.ps1', 'gen_bridge.py', 'gen_bindings.py')) { $files["tools/$name"] = Join-Path $repo "tools\sdk\$name" }
 # The test runner and the probe plugin come from the build. The scenario of the template sits in the template folder.
 $files['tools/subvulpes_plugin_test.exe'] = (Resolve-Path -LiteralPath $Runner).Path
 $files['tools/probe/probe.dll'] = Join-Path (Resolve-Path -LiteralPath $ProbeDir).Path 'probe.dll'
 $files['tools/probe/plugin.ini'] = Join-Path $repo 'tests\runner\probe\plugin.ini'
 $files['template/test.svtest'] = Join-Path $repo 'tools\sdk\template\test.svtest'
 foreach ($name in @('validate_plugin.ps1', 'install_plugin.ps1')) { $files["tools/$name"] = Join-Path $repo "tools\plugins\$name" }
-foreach ($name in @('plugin-abi.md', 'plugin-sdk.md', 'plugin-manifest.md', 'sdk-approval.md', 'sdk-packaging.md', 'sdk-first-steps.md', 'plugin-game-api.md',
+foreach ($name in @('sdk.md', 'plugin-abi.md', 'plugin-sdk.md', 'plugin-manifest.md', 'sdk-approval.md', 'sdk-packaging.md', 'sdk-first-steps.md', 'plugin-game-api.md',
         'plugin-events.md', 'plugin-config.md', 'plugin-libraries.md', 'plugin-ai.md', 'plugin-economy.md', 'plugin-engine.md',
-        'plugin-mission.md', 'plugin-settings.md', 'plugin-shop.md', 'plugin-storage.md', 'sdk-test-runner.md', 'sdk-workshop.md')) {
+        'plugin-mission.md', 'plugin-settings.md', 'plugin-shop.md', 'plugin-storage.md', 'sdk-test-runner.md', 'sdk-workshop.md', 'sdk-lua.md', 'sdk-lua-bridge.md')) {
     $files["docs/$name"] = Join-Path $repo "docs\$name"
 }
 $files['examples/status/status.c'] = Join-Path $repo 'plugins\status\status.c'

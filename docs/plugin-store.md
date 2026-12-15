@@ -18,7 +18,7 @@ Status on 2026-11-03: planned, not started. The launcher already has the Worksho
 
 ## Scope
 
-Only plugins exist now. The format and the code accept `kind=mod` in the manifest since 2026-12-04 (see [OverRosa base](overrosa-base.md), step 2). `bundle` stays reserved so that it does not change later. The launcher lists the `plugin` kind only, until the first mod exists.
+Only plugins exist now. The format and the code accept `kind=mod` in the manifest since 2026-12-04 (see [OverRosa base](overrosa-base.md), step 2). `bundle` stays reserved so that it does not change later. The launcher lists the `mod` kind in the Workshop tab only with OverRosa compatibility on. A mod entry needs `kind=mod` and a `.svmod` package. Install and Update download the package to the cache, check it against the signed catalog (size and SHA-256), and open the install card of a mod (see Install card below). The package must hold the mod that the catalog names, or the launcher refuses it. The folder of an installed mod has the id of the mod, so the card shows Installed and Uninstall for it. A mod never installs by itself: the user reads the card first. Two filters sit next to the search box: the seal (All, Official, Community) and, with OverRosa compatibility on, the kind (All, Plugins, Mods), like the filter of the Plugins page.
 A mod changes the client, and the client lives on the computer of each player. So the launcher cannot install a mod on the server. The card of a mod will offer Download. OverRosa will support downloading mods to the computer of the player.
 
 ## Custom mods and delivery to players (future)
@@ -60,15 +60,15 @@ What the server code shows (2026-11-03, from `docs/game/level.md`, `docs/game/ne
 This means that a map mod is possible. It replaces the data files (`city.sbc` and the building files) on the client, for the session, with the same files that the server uses. The SHA-256 in the mod list of the server proves that both sides have the same files. A map mod is always `required`.
 
 Not verified: the client side. This list comes from the server code. We must confirm that the client reads `city.sbc` the same way and builds the level in the same order. OverRosa work will confirm it.
-Open: how the saved world of the server reacts to a different map. A different map needs a different saved world, so a server treats it as a new world.
+Open: how the saved world of the server reacts to a different map. A different map needs a different saved world, so a server treats it as a new world. The answer is in [the key of the saved world](overrosa-base.md#the-key-of-the-saved-world): with a map mod, the query reply sends a key mixed with the world hash, so a new map gives new client account ids. The accounts of the old map stay in `user/server.srk`.
 
 ## Kinds
 
-| Kind | What it is |
-| --- | --- |
-| Plugin | Everything that changes the server. |
-| Mod | Everything that changes the client: models, maps, sounds, textures and the like. |
-| Bundle | A plugin and a mod together, as one item. |
+| Kind | What it is | In the Workshop |
+| --- | --- | --- |
+| Plugin | Everything that changes the server. | A folder with `plugin.ini`, a library and a `build.ps1`. Packed as `.svplugin`. |
+| Mod | Everything that changes the client: models, maps, sounds, textures and the like. | A folder with `mod.ini` and the data files in the slots. `tools/build_mod.ps1` packs it as `.svmod`. |
+| Bundle | A plugin and a mod together, as one item. | Reserved. The Action refuses a bundle folder with content. |
 
 ## Repository layout
 
@@ -76,7 +76,9 @@ Open: how the saved world of the server reacts to a different map. A different m
 SubVulpes-Workshop/
   official/plugins/<id>/     official/mods/<id>/     official/bundles/<id>/
   community/plugins/<id>/    community/mods/<id>/    community/bundles/<id>/
-  tools/                     the build script and the index generator
+  tools/                     the build scripts and the index generator
+  templates/mod/             a start for a mod
+  tests/                     tests of the build scripts
   .github/workflows/         the Action that builds and publishes
   .github/CODEOWNERS         only the owner and Murilo approve changes in official/
   CONTRIBUTING.md            how to add content by a pull request
@@ -90,9 +92,10 @@ The Action publishes the result to the branch `dist`. It replaces that branch at
 ```
 dist/
   index.json               the catalog
-  packages/<id>-<version>.svplugin
+  packages/<id>-<version>-native.svplugin   a plugin
+  packages/<id>-<version>.svmod             a mod
   thumbs/<id>-<n>.jpg      small pictures for the list
-  images/<id>-<n>.png      full pictures for the plugin page
+  images/<id>-<n>.png      full pictures for the item page
   icons/<id>.png
 ```
 
@@ -130,16 +133,18 @@ The Action reads `plugins/<id>/plugin.ini`, builds the package, computes the SHA
 | Field | Meaning |
 | --- | --- |
 | `format` | The number of this format. The launcher refuses a number that it does not know. |
-| `id`, `name`, `description`, `author`, `version` | As in `plugin.ini`. `author` may be empty. |
-| `kind` | `plugin`, `mod` or `bundle`. The launcher filters the Workshop tab by it. |
+| `id`, `name`, `description`, `author`, `version` | As in `plugin.ini` or `mod.ini`. `author` may be empty. |
+| `kind` | `plugin`, `mod` or `bundle`. The launcher filters the Workshop tab by it. The Workshop accepts plugins and mods; a bundle stays reserved. |
 | `source` | `Official` or `Community`. The Action sets it from the top folder. |
 | `license` | The license of the content. The CI refuses content without one. |
 | `runtime` | For a plugin only: `native`, `lua` or `wasm`. |
 | `capabilities` | For a plugin: the capabilities that it asks for. The launcher shows them as chips. |
-| `min_api` | The lowest API version that the content needs. The launcher hides content that the server or the client cannot use. |
-| `needs` | Ids of content that must be installed first. |
-| `package` | The file, its SHA-256 and its size. The launcher checks both after the download. |
-| `icon`, `thumbs`, `images` | Paths in `dist`. A thumbnail is small and light. An image loads only when the user opens the plugin page. |
+| `min_api` | The lowest API version that the content needs: the plugin API for a plugin, the OverRosa API for a mod. The launcher hides content that the server or the client cannot use. |
+| `needs` | For a plugin: ids of content that must be installed first. |
+| `requires` | For a mod: `id@version` of the mods that it needs, in the order of the offer. |
+| `map` | For a mod: `true` when it brings a map file (`data/city.sbc`, `data/building/*.sbb` or `data/block/*.sbl`). The server forces such a mod as required. |
+| `package` | The file, its SHA-256 and its size. A plugin is a `.svplugin`; a mod is a `.svmod` ([svmod.md](svmod.md)). The launcher checks both after the download. |
+| `icon`, `thumbs`, `images` | Paths in `dist`. A thumbnail is small and light. An image loads only when the user opens the item page. |
 
 ### The list of versions
 
@@ -185,13 +190,23 @@ The local `catalog.json` of today is the same list without the new fields. The l
 5. The Workshop tab marks a plugin that has a newer version than the installed one, and offers Update.
 6. The launcher reuses the update code that exists (`ReleaseUpdate`: the request, the download and the checksum).
 
+A mod from the Workshop shows in the list with the category Mod. The launcher installs a `.svmod` from a file with the same button as a plugin (`Install Plugin/Mod…`). It does not download a mod of the Workshop yet. With OverRosa compatibility on, the installed mods join the Plugins & Mods table of the launcher, with an icon of the kind before the name, the Skippable column and a switch that moves the folder between `overrosa/mods` and `overrosa/disabled`. While the server runs, a change of a mod waits in `overrosa/pending-mods.txt` and runs when the server stops.
+
+The table treats a mod like a plugin in these places:
+
+- **Folders.** A mod goes into a folder of the Plugins page. `plugin-folders.ini` keeps it as a `mod=<folder name>` line, next to the `plugin=<id>` lines. The folder on the disk does not change. A mod whose folder name the launcher does not touch (`SafeModFolder`) cannot go into a folder.
+- **Filter and sort.** A list next to the search box shows All, Plugins or Mods. The Skippable column sorts. A plugin has no mark and sorts before the mods.
+- **Risk, Author and Source.** The risk comes from the file types of the mod, in the levels of a plugin: Low (only map, 3D model, texture and sound types), High (another type) and Dangerous (a program, a script, a link, no extension or an unreadable folder). A background scan reads the files, and the table draws again when it ends. The author is the `author=` line of `mod.ini`. The source is Local, or GitHub with a `github=` line of `overrosa/mods.ini`.
+- **Install card.** `ModApprovalDialog` shows what a `.svmod` holds before the server tool unpacks it. `ReadModPackage` reads the header and the table in C#, with the limits of `svmod.c`, and sorts the file names with the same code as the Info tab. A package with the id of an installed mod replaces it when the server is stopped.
+- **Drop.** A `.svplugin` or a `.svmod` dropped on the window starts the same install as the button.
+
 ## Install tiers
 
 | Where the package comes from | What the user sees |
 | --- | --- |
 | Catalog, source Official | One click. A short line says what the plugin can do. |
 | Catalog, source Community | A short card with the author and the capabilities, and an Install button. |
-| A file chosen by the owner (`Install from File…`) | The full review window, with the new look. The owner confirms. |
+| A file chosen or dropped by the owner (`Install Plugin…`, or `Install Plugin/Mod…` with OverRosa compatibility on) | The full review window, with the new look. For a mod, the install card. The owner confirms. |
 
 The server stays the last check. It loads a plugin only when its approval matches the package hash.
 

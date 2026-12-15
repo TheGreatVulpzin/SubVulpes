@@ -6,13 +6,16 @@
 
 #include <string.h>
 
+#include "assets.h"
 #include "block_mesh.h"
 #include "buildings.h"
 #include "bullets.h"
+#include "city_chunks.h"
 #include "economy.h"
 #include "events.h"
 #include "files.h"
 #include "humans.h"
+#include "item_mods.h"
 #include "items.h"
 #include "object_types.h"
 #include "objects.h"
@@ -22,6 +25,7 @@
 #include "sr_os.h"
 #include "sr_server.h"
 #include "vectors.h"
+#include "vehicle_mods.h"
 
 #define g_materiallist sr_data_materiallist
 #define g_soundlist sr_data_soundlist
@@ -135,6 +139,41 @@ static void test_players(void)
     scenario_createcar(11, i, 0, 1, 1, 80.0f);
 }
 
+/* The objects of the PLCE chunk of the city (slice S5b step 2): a car or a prop of a mod, or an item of a mod. A key with no colon
+ * names the base game and has no registry entry, and a key that does not resolve is skipped. The server only. */
+static void place_city_objects(void)
+{
+    const CityChunks *city = city_loaded_chunks();
+    int i;
+
+    for (i = 0; i < city->place_count; i++) {
+        const CityPlace *place = &city->places[i];
+        char mod[CHUNK_KEY_MAX + 1];
+        const char *name = strchr(place->key, ':');
+        vec3 pos, rot[3];
+        int type;
+
+        if (name == NULL)
+            continue;
+        memcpy(mod, place->key, (size_t)(name - place->key));
+        mod[name - place->key] = 0;
+        name++;
+        pos.x = place->pos[0];
+        pos.y = place->pos[1];
+        pos.z = place->pos[2];
+        resetorientation(rot);
+        rotateorientation(rot, g_yaxis, place->heading);
+        type = vehicle_mods_find(mod, name);
+        if (type >= 0) {
+            createobject(type, &pos, NULL, rot, 0);
+            continue;
+        }
+        type = item_mods_find(mod, name);
+        if (type >= 0)
+            createitem(type, &pos, NULL, rot);
+    }
+}
+
 void resetgame(void)
 {
     int i, j, round;
@@ -226,11 +265,11 @@ void resetgame(void)
     sv_entities_clear(SV_ENTITY_HUMAN);
     sv_entities_clear(SV_ENTITY_OBJECT);
     sv_entities_clear(SV_ENTITY_ITEM);
-    for (i = 0; i < 512; ++i)
+    for (i = 0; i < SR_HUMAN_CAPACITY; ++i)
         sr_humans[i].active = 0;
-    for (i = 0; i < 1024; ++i)
+    for (i = 0; i < SR_OBJECT_CAPACITY; ++i)
         sr_objects[i].active = 0;
-    for (i = 0; i < 1024; ++i)
+    for (i = 0; i < SR_ITEM_CAPACITY; ++i)
         sr_items[i].active = 0;
     for (i = 0; i < 1024; ++i)
         g_cityobjects[i].active = 0;
@@ -296,6 +335,7 @@ void resetgame(void)
     pos.y = (float)((double)pos.y + 1.625);
     i = createvehicle(0, &pos, rot);
     sr_objects[i].track_target = 74;
+    place_city_objects();
     if (!sr_server)
         return;
     if (sr_game.gametype == 0 || sr_game.gametype == 2)
@@ -315,7 +355,7 @@ void resetgame(void)
         }
 }
 
-static void asset_list(int *ids, int offset, int count, int *next)
+static void assign_list(int *ids, int offset, int count, int *next)
 {
     int i;
     for (i = 0; i < count; ++i)
@@ -332,29 +372,29 @@ void setupgame(void)
     static const int sound_offset[] = {4,8,12,16,20,24,28,32,36,40,0x34,0x38,0x3c,0x40,0x44,0x48,0x4c,0x50,0x54,
         0x78,0x7c,0x88,0x8c,0x98,0x9c,0xb8,0xbc,0xc8,0xcc,0xd0,0xd4,0xd8,0xdc,0xe0,0xe4,0xe8,0xec,0xf0,
         0x10c,0x12c,0x130,0x134,0x138,0xa8,0xac,0xb0,0xb4};
-    int i, next = 0, result;
-    asset_list(g_modellist, 4, 32, &next);
-    asset_list(g_modellist, 0x84, 32, &next);
-    asset_list(g_modellist, 0x104, 32, &next);
-    asset_list(g_modellist, 0x184, 256, &next);
+    int i, next = 0;
+    assign_list(g_modellist, 4, 32, &next);
+    assign_list(g_modellist, 0x84, 32, &next);
+    assign_list(g_modellist, 0x104, 32, &next);
+    assign_list(g_modellist, 0x184, 256, &next);
     for (i = 0; i < 32; ++i) {
         g_modellist[0x584 / 4 + i] = next++;
         g_modellist[0x604 / 4 + i] = next++;
     }
-    asset_list(g_modellist, 0x684, 32, &next);
+    assign_list(g_modellist, 0x684, 32, &next);
     g_modellist[0x790 / 4] = next++;
-    asset_list(g_modellist, 0x704, 3, &next);
-    asset_list(g_modellist, 0x710, 32, &next);
+    assign_list(g_modellist, 0x704, 3, &next);
+    assign_list(g_modellist, 0x710, 32, &next);
     g_modellist[0x7a0 / 4] = next++;
     g_modellist[0] = next;
     next = 0;
-    asset_list(g_texturelist, 4, 256, &next);
+    assign_list(g_texturelist, 4, 256, &next);
     for (i = 0; i < (int)(sizeof(texture_first) / sizeof(texture_first[0])); ++i)
         g_texturelist[texture_first[i] / 4] = next++;
-    asset_list(g_texturelist, 0x834, 512, &next);
+    assign_list(g_texturelist, 0x834, 512, &next);
     for (i = 0; i < (int)(sizeof(texture_mid) / sizeof(texture_mid[0])); ++i)
         g_texturelist[texture_mid[i] / 4] = next++;
-    asset_list(g_texturelist, 0x1054, 32, &next);
+    assign_list(g_texturelist, 0x1054, 32, &next);
     for (i = 0; i < (int)(sizeof(texture_last) / sizeof(texture_last[0])); ++i)
         g_texturelist[texture_last[i] / 4] = next++;
     g_texturelist[0] = next;
@@ -393,15 +433,8 @@ void setupgame(void)
     g_materiallist.sign = 43;
     strcpy(g_materials[43].name, "sign");
     g_materiallist.num_materials = 44;
-    os_chdir("data");
-    result = os_chdir("texture");
-    listfiles("*.png", 0, 0);
-    removeflieextentions(0);
-    if (result == 0) {
-        os_chdir("..");
-        os_chdir("..");
-    }
-    next = g_filelist.list[0].count;
+    asset_list("data/texture", 0);
+    next =g_filelist.list[0].count;
     for (i = 0; i < next; ++i) {
         int id = g_materiallist.num_materials;
         strcpy(g_materials[id].name, g_filelist.list[0].name[i]);

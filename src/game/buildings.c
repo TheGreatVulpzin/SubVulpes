@@ -5,11 +5,15 @@
 #include <string.h>
 
 #include "area.h"
+#include "assets.h"
 #include "block_mesh.h"
+#include "building_chunks.h"
+#include "files.h"
 #include "logic.h"
 #include "sr_math.h"
 #include "sr_os.h"
 #include "vectors.h"
+#include "assets.h"
 
 #define g_building sr_data_building
 #define g_floorplan sr_data_floorplan
@@ -19,6 +23,16 @@
 #define g_area_block sr_data_area_block
 #define g_blocklist sr_data_blocklist
 
+/* The chunks of the last file that building_load read. A building of version 10 or less leaves it empty. */
+static BuildingChunks loaded_chunks;
+/* The room for the trailer of a file of version 11: 64 points and 32 pairs fit with a wide margin. */
+#define BUILDING_TRAILER_MAX 32768
+
+const struct BuildingChunks *building_loaded_chunks(void)
+{
+    return &loaded_chunks;
+}
+
 typedef size_t(__cdecl *building_io_fn)(void *, size_t, size_t, void *);
 #define game_fread (*((building_io_fn *)&sr_data_file_read))
 #define game_fwrite (*((building_io_fn *)&sr_data_file_write))
@@ -26,6 +40,25 @@ typedef size_t(__cdecl *building_io_fn)(void *, size_t, size_t, void *);
 static int cell_index(int floor, int row, int column)
 {
     return (floor * 64 + row) * 64 + column;
+}
+
+/* A block word is zero, the floor slab, or a block of the list of the file: bit 31 set, bits 29 and
+ * 30 clear, two rotation bits at 24, and a list number below the list size. */
+static int block_word_ok(uint32_t word, int num_blocks, uint32_t extra)
+{
+    if (word == 0 || word == extra)
+        return 1;
+    return (word & 0xfcfffc00u) == 0x80000000u && (int)(word & 0x3ff) < num_blocks;
+}
+
+/* Say if the values of a cell are safe. Other code uses them as list numbers and shift counts. */
+static int cell_ok(const BuildingCell *cell, int num_blocks)
+{
+    return block_word_ok(cell->outer, num_blocks, 0x40000000u) &&
+           block_word_ok(cell->inner, num_blocks, 0xffffu) &&
+           (unsigned)cell->interior_bit18 < 16 && (unsigned)cell->wall_row < 16 &&
+           (unsigned)cell->wall_col < 16 && (unsigned)cell->interior_bit16 < 2 &&
+           (unsigned)cell->guard_dir < 5;
 }
 
 void building_load(const char *name, int header_only)
@@ -39,16 +72,17 @@ void building_load(const char *name, int header_only)
     b->size_z = 24;
     b->floors = 4;
     memset(b->cells, 0, sizeof b->cells);
-    if (strnlen(name, 64) == 64 || strpbrk(name, "/\\") || strstr(name, ".."))
+    memset(&loaded_chunks, 0, sizeof loaded_chunks);
+    if (!sr_name_ok(name))
         goto missing;
     length = snprintf(path, sizeof path, "data/building/%s.sbb", name);
     if (length < 0 || length >= sizeof path)
         goto missing;
-    g_parser.file = os_fopen(path, "rb");
+    g_parser.file = asset_open(path);
     if (g_parser.file != NULL) {
         if (game_fread(&version, 4, 1, g_parser.file) != 1)
             goto reject;
-        if ((uint32_t)version - 6u > 4u) {
+        if ((uint32_t)version - 6u > 5u) {
             os_fclose(g_parser.file);
             return;
         }
@@ -58,6 +92,7 @@ void building_load(const char *name, int header_only)
             game_fread(&floors, 4, 1, g_parser.file) != 1 ||
             (unsigned)size_x > 63 || (unsigned)size_z > 63 || (unsigned)floors > 63)
             goto reject;
+        file_name[63] = 0;
         if (header_only != 0) {
             memcpy(b->name, file_name, sizeof b->name);
             b->size_x = size_x;
@@ -76,6 +111,11 @@ void building_load(const char *name, int header_only)
         for (i = 0; i < num_blocks; i++)
             if (game_fread(blocks + i * 64, 1, 64, g_parser.file) != 64)
                 goto reject;
+        /* A name that fills all 64 bytes would run on into the next one. */
+        for (i = 0; i < num_materials; i++)
+            materials[i * 64 + 63] = 0;
+        for (i = 0; i < num_blocks; i++)
+            blocks[i * 64 + 63] = 0;
         memcpy(b->name, file_name, sizeof b->name);
         b->size_x = size_x;
         b->size_z = size_z;
@@ -108,6 +148,16 @@ void building_load(const char *name, int header_only)
                         game_fread(&cell->guard_dir, 4, 1, g_parser.file);
                         game_fread(&cell->prize, 4, 1, g_parser.file);
                     }
+                    if (!cell_ok(cell, num_blocks)) {
+                        /* Use the default empty building. */
+                        memset(b->cells, 0, sizeof b->cells);
+                        b->size_x = 24;
+                        b->size_z = 24;
+                        b->floors = 4;
+                        b->num_materials = 0;
+                        b->num_blocks = 0;
+                        goto reject;
+                    }
                 }
             }
         }
@@ -117,6 +167,14 @@ void building_load(const char *name, int header_only)
                 for (k = 0; k < 6; k++)
                     game_fread(&area[k], 4, 1, g_parser.file);
             }
+        }
+        /* Version 11 ends with chunks (docs/modular.md, S5b). A bad chunk is dropped and the building stays as before. */
+        if (version == BUILDING_FILE_VERSION_CHUNKS) {
+            static uint8_t trailer[BUILDING_TRAILER_MAX];
+            size_t got = game_fread(trailer, 1, sizeof trailer, g_parser.file);
+
+            if (got < sizeof trailer)
+                building_chunks_read(trailer, got, &loaded_chunks);
         }
         os_fclose(g_parser.file);
     }
@@ -145,7 +203,7 @@ void building_save(const char *name)
     Building *b = &g_building;
     char path[64];
     int version = 10, f, r, c, i, k, length;
-    if (strnlen(name, 64) == 64 || strpbrk(name, "/\\") || strstr(name, ".."))
+    if (!sr_name_ok(name))
         return;
     length = snprintf(path, sizeof path, "data/building/%s.sbb", name);
     if (length < 0 || length >= sizeof path)

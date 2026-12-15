@@ -330,7 +330,7 @@ Actor zero is the local operator on the server console. The chat never sends it.
 | `SV_COMMAND_ADMIN` | A player with the `is_admin` flag, which `/admin PASSWORD` sets |
 | `SV_COMMAND_LOCAL` | Nobody. Only the server console runs it |
 
-The host refuses a denied command and logs `Plugin command denied`. The host reserves the names `plugins` and `admin`.
+The host refuses a denied command and logs `Can't run <name>. Denied`. The host reserves the names `plugins` and `admin`.
 A plugin answers one player with `message_to`. The server filters that event for each connection, so the original client gets a normal message.
 
 ## Bone mass
@@ -463,7 +463,7 @@ The host cancels an unconsumed request when its owner stops. A completed file sa
 
 `SV_SERVER_SAVE` writes the account file at that safe point.
 Success posts the existing account-save notice with reason `SV_ACCOUNT_SAVE_DISK` and account zero.
-The console records `Account save completed.` or `Account save failed.`.
+The console records `Accounts saved` or `Can't save the accounts`.
 Failure leaves the previous file in place. The request has no separate completion callback.
 
 The writer uses a new temporary file in `user/`, checks each complete write, flushes the file and closes it.

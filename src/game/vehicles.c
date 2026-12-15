@@ -191,7 +191,7 @@ void objectenginesimulation2(void)
 {
   int i;
 
-  for (i = 0; i < 1024; i++) {
+  for (i = 0; i < SR_OBJECT_CAPACITY; i++) {
     Object *o = &sr_objects[i];
 
     if (!o->active)
@@ -298,7 +298,7 @@ void objectsimulation_heli(int obj)
   int h;
   float f, a0;
 
-  for (h = 0; h < 512; h++) {
+  for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
     const Human *hu = &sr_humans[h];
     if (hu->active && hu->vehicle_id == obj && hu->vehicle_seat == 0)
       driver = 1;
@@ -471,12 +471,12 @@ void objectsimulation_car(int obj)
     o->rpm_net = 100;
   if (o->rpm_net > 0x1fff)
     o->rpm_net = 0x1fff;
-  for (h = 0; h < 512; h++) {
+  for (h = 0; h < SR_HUMAN_CAPACITY; h++) {
     const Human *hu = &sr_humans[h];
     if (hu->active && hu->vehicle_id == obj && hu->vehicle_seat == 0)
       break;
   }
-  if (h == 512)
+  if (h == SR_HUMAN_CAPACITY)
     o->rpm_net = 0;
   o->gear_prev = o->gear;
   if (!(in[3] <= 0.0))

@@ -16,14 +16,36 @@ SvResult sv_game_api(uint32_t capability, uint32_t version, const void **api)
     return SV_NOT_FOUND;
 }
 
+/* The tests read the plain text of a line, so the three levels write the same. */
+static void test_log_line(const char *format, va_list args)
+{
+    vprintf(format, args);
+    putchar('\n');
+    fflush(stdout);
+}
+
 void sv_log(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    vprintf(format, args);
+    test_log_line(format, args);
     va_end(args);
-    putchar('\n');
-    fflush(stdout);
+}
+
+void sv_warn(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    test_log_line(format, args);
+    va_end(args);
+}
+
+void sv_error(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    test_log_line(format, args);
+    va_end(args);
 }
 
 void sv_game_status(SvStatus *status)
@@ -122,6 +144,52 @@ int main(int argc, char **argv)
         CHECK(sv_plugins_disable("test.consumer") == SV_OK);
         CHECK(!sv_plugins_command(0, "consumer"));
         CHECK(sv_plugins_disable("test.library") == SV_OK);
+    } else if (!strcmp(argv[1], "lua-services")) {
+        /* Lua plugins that offer and use services, and a Lua plugin that calls a native library. The script reads the log. */
+        CHECK(ok);
+        CHECK(sv_plugins_command(0, "svcuse"));
+        CHECK(sv_plugins_command(0, "svcmore"));
+        CHECK(sv_plugins_command(0, "svcwrong"));
+        CHECK(sv_plugins_command(0, "svcborrow"));
+        CHECK(sv_plugins_command(0, "svckept"));
+        CHECK(sv_plugins_command(0, "svcspin"));
+        CHECK(sv_plugins_command(0, "svcuse"));
+        CHECK(sv_plugins_command(0, "luaaya"));
+        CHECK(sv_plugins_command(0, "brtest"));
+        CHECK(sv_plugins_command(0, "brkept"));
+        CHECK(sv_plugins_disable("svc.lib") == SV_DEPENDENCY);
+        CHECK(sv_plugins_disable("svc.user") == SV_OK);
+        CHECK(sv_plugins_disable("svc.lib") == SV_OK);
+    } else if (!strcmp(argv[1], "lua-genbridge")) {
+        /* A Lua plugin calls a native library through the bridge that the generator wrote. The script reads the log. */
+        CHECK(ok);
+        CHECK(sv_plugins_command(0, "gentest"));
+        CHECK(sv_plugins_command(0, "genkept"));
+    } else if (!strcmp(argv[1], "lua-limits")) {
+        /* Each script that breaks a limit ends its own call at once, and the host keeps running. The script reads the log. */
+        static const char *const limits[] = { "luaboom", "luaspin", "luamem", "luapat", "luapcall", "luarep", "luaeq", "luaco",
+            "luaco2", "luaxpcall", "luacap", "luasandbox" };
+        unsigned i;
+        CHECK(ok);
+        for (i = 0; i < sizeof limits / sizeof *limits; ++i) {
+            ULONGLONG start = GetTickCount64();
+            CHECK(sv_plugins_command(0, limits[i]));
+            printf("TIME %s %llu\n", limits[i], (unsigned long long)(GetTickCount64() - start));
+            fflush(stdout);
+            /* The plugin still answers, and the host still ticks. */
+            CHECK(sv_plugins_command(0, "luaok"));
+            sv_plugins_tick();
+        }
+        /* A plugin that fails in every callback stops after 10 errors. The others run on. */
+        for (i = 0; i < 12; ++i) {
+            sv_plugins_command(0, "brokencmd");
+            sv_plugins_tick();
+        }
+        printf("BROKEN stops\n");
+        CHECK(!sv_plugins_command(0, "brokencmd"));
+        CHECK(sv_plugins_command(0, "luaok"));
+        CHECK(!sv_plugins_failed());
+        sv_plugins_list();
     } else if (!strcmp(argv[1], "library-stop")) {
         /* The server stops with both active. The consumer stops first. */
         CHECK(ok && sv_plugins_command(0, "consumer"));

@@ -120,7 +120,7 @@ void particletimetolive(void)
             Object *o = &sr_objects[p->objects[k]];
             rename_index(o->particles, &o->num_particles, last, i);
         }
-        for (h = sr_humans; h < sr_humans + SR_MAX_HUMAN; h++)
+        for (h = sr_humans; h < sr_humans + SR_HUMAN_CAPACITY; h++)
             if (h->active != 0 && h->unk_0010 == last)
                 h->unk_0010 = i;
     }

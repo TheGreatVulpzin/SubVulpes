@@ -19,6 +19,9 @@ void human_buildmuscles(int human);
 void setitempositionhuman(int item, int human);
 void setupbody(void);
 int createhuman(float *pos, float *rot, int player);
+/* The most humans that the server uses now: SR_HUMAN_NARROW, or SR_HUMAN_CAPACITY when every peer is wide
+ * (net/server.c, update_human_limit). */
+extern int sr_human_limit;
 
 /* human_pose.c */
 void human_calculatelegangles(int human);

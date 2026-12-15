@@ -6,6 +6,7 @@
 #include <intrin.h>
 
 #include "sr_runtime.h"
+#include "profiler_ticks.h"
 
 #define g_timer sr_data_timer
 #define g_timerlist sr_data_timerlist
@@ -30,7 +31,7 @@ static __inline void nametimer(int timer, const char *name)
 
 static __inline void starttimer(int timer)
 {
-    unsigned __int64 now = __rdtsc();
+    uint64_t now = profiler_ticks();
     g_timer[timer].start_lo = (int)now;
     g_timer[timer].start_hi = (int)(now >> 0x20);
 }

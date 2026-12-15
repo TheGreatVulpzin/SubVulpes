@@ -4,6 +4,12 @@
 # TARGET-package. That target makes build/packages/ID-VERSION-native.svplugin with tools/sdk/pack.ps1.
 # The version and the library name come from the manifest, so no value sits in two places.
 # OFFICIAL supplies identity macros for Workshop plugins. The release pin controls package inclusion.
+#
+# sv_add_lua_bridge(HEADER path TARGETS target...)
+#
+# Writes the Lua bridge of a library from the header of its table (tools/gen_bridge.py, Python 3) and adds the generated file to each
+# target. The library calls NAME_lua_provide in "enable", after its own "provide", and Lua plugins can then call it. NAME is the
+# name of the header without .h. A new function in the table needs no other step: the next build runs the generator again.
 set(SV_SDK_DIR "${CMAKE_CURRENT_LIST_DIR}")
 # In the SDK package the headers are in ../include. In the source tree they are in src/plugins.
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../include/sv_plugin.h")
@@ -72,4 +78,25 @@ function(sv_add_plugin target)
         set_property(GLOBAL APPEND PROPERTY SV_OFFICIAL_PLUGIN_IDS "${PLUGIN_ID}")
         set_property(GLOBAL APPEND PROPERTY SV_OFFICIAL_PLUGIN_TARGETS "${target}")
     endif()
+endfunction()
+
+function(sv_add_lua_bridge)
+    cmake_parse_arguments(BRIDGE "" "HEADER" "TARGETS" ${ARGN})
+    if(NOT BRIDGE_HEADER OR NOT BRIDGE_TARGETS)
+        message(FATAL_ERROR "sv_add_lua_bridge needs HEADER and TARGETS.")
+    endif()
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    get_filename_component(header_dir "${BRIDGE_HEADER}" DIRECTORY)
+    get_filename_component(stem "${BRIDGE_HEADER}" NAME_WE)
+    set(out_dir "${CMAKE_CURRENT_BINARY_DIR}/lua-bridge")
+    add_custom_command(OUTPUT "${out_dir}/${stem}_lua.c" "${out_dir}/${stem}_lua.h"
+        COMMAND "${Python3_EXECUTABLE}" -I "${SV_SDK_DIR}/gen_bridge.py" "${BRIDGE_HEADER}"
+            -I "${SV_PLUGIN_INCLUDE_DIR}" -o "${out_dir}"
+        DEPENDS "${SV_SDK_DIR}/gen_bridge.py" "${SV_SDK_DIR}/gen_bindings.py" "${BRIDGE_HEADER}" VERBATIM)
+    add_custom_target(${stem}_lua_bridge DEPENDS "${out_dir}/${stem}_lua.c" "${out_dir}/${stem}_lua.h")
+    foreach(target IN LISTS BRIDGE_TARGETS)
+        add_dependencies(${target} ${stem}_lua_bridge)
+        target_sources(${target} PRIVATE "${out_dir}/${stem}_lua.c")
+        target_include_directories(${target} PRIVATE "${out_dir}" "${header_dir}")
+    endforeach()
 endfunction()

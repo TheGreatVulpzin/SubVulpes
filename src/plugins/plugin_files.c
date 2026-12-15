@@ -1,5 +1,6 @@
 /* Check metadata and content approval before loading executable code. */
 #include "plugin_internal.h"
+#include "runtime.h"
 #include "server_version.h"
 #include <bcrypt.h>
 #include <ctype.h>
@@ -342,15 +343,26 @@ int sv_plugin_validate_folder(const char *folder)
     const char *library;
     if (!metadata_folder(folder, NULL, &module, 1))
         return 1;
-    if (module.runtime != SV_RUNTIME_NATIVE) {
+    if (module.runtime == SV_RUNTIME_LUA) {
+        char problem[160];
+        if (!sv_lua_available()) {
+            manifest_problem(&report, "runtime", "This server has no Lua runtime.");
+            return 1;
+        }
+        if (!sv_lua_check(module.path, problem, sizeof problem)) {
+            manifest_problem(&report, "library", problem);
+            return 1;
+        }
+    } else if (module.runtime != SV_RUNTIME_NATIVE) {
         manifest_problem(&report, "runtime", "This runtime adapter is not available in this server.");
         return 1;
+    } else {
+        if (!open_binary(&module)) {
+            manifest_problem(&report, "library", "Cannot read a plain x86 DLL of at most 64 MiB.");
+            return 1;
+        }
+        sv_plugin_unload(&module);
     }
-    if (!open_binary(&module)) {
-        manifest_problem(&report, "library", "Cannot read a plain x86 DLL of at most 64 MiB.");
-        return 1;
-    }
-    sv_plugin_unload(&module);
     library = strrchr(module.path, '\\');
     if (!library)
         library = strrchr(module.path, '/');
@@ -791,6 +803,10 @@ int sv_plugin_approved(const SvModule *module)
     size_t i;
     if (state)
         return state > 0 && approval_matches(&saved, module);
+    /* A script runs inside its runtime, and the capability list of its manifest limits what it reaches. It has no native
+     * content to approve. A saved review still binds it, as the check above shows. */
+    if (module->runtime != SV_RUNTIME_NATIVE)
+        return 1;
     for (i = 0; i < sizeof files / sizeof files[0]; ++i) {
         if (i == 1 && (!plain_path("user", 1) || !plain_path("user/plugins", 1)))
             continue;
@@ -802,12 +818,44 @@ int sv_plugin_approved(const SvModule *module)
     return 0;
 }
 
+/* Holds a script of a script runtime open for reading, so that it cannot change, and hashes it. */
+static int open_script(SvModule *module)
+{
+    LARGE_INTEGER size;
+    BY_HANDLE_FILE_INFORMATION info;
+    module->lock = CreateFileA(module->path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                               FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (module->lock == INVALID_HANDLE_VALUE)
+        return 0;
+    if (!GetFileInformationByHandle(module->lock, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        !GetFileSizeEx(module->lock, &size) || size.QuadPart < 1 || size.QuadPart > SV_LUA_SCRIPT_LIMIT ||
+        !hash_file(module->lock, module->hash)) {
+        CloseHandle(module->lock);
+        module->lock = INVALID_HANDLE_VALUE;
+        return 0;
+    }
+    return 1;
+}
+
 SvResult sv_plugin_load(SvModule *module)
 {
     SvPluginEntry entry;
     SvResult result;
     if (!module->metadata_valid)
         return SV_INCOMPATIBLE;
+    if (module->runtime == SV_RUNTIME_LUA) {
+        if (module->runtime_data)
+            return module->validated ? SV_OK : SV_INCOMPATIBLE;
+        if (!open_script(module)) {
+            strcpy(module->reason, "Cannot read a plain script of at most 1 MiB.");
+            return SV_IO;
+        }
+        result = sv_lua_load(module);
+        if (result != SV_OK)
+            sv_plugin_unload(module);
+        return result;
+    }
     if (module->runtime != SV_RUNTIME_NATIVE) {
         strcpy(module->reason, "This runtime adapter is not available in this server.");
         return SV_INCOMPATIBLE;
@@ -820,12 +868,12 @@ SvResult sv_plugin_load(SvModule *module)
     }
     if (!sv_plugin_approved(module) && !native_bypass) {
         strcpy(module->reason, "Native approval required. Inspect and approve this exact SHA-256 before loading.");
-        sv_log("Plugin %s needs approval: %s", module->id, module->hash);
+        sv_warn("[Plugins] %s needs approval: %s", module->id, module->hash);
         sv_plugin_unload(module);
         return SV_DENIED;
     }
     if (native_bypass)
-        sv_log("WARNING: %s is running without approval. Plugin approval bypass is enabled.", module->id);
+        sv_warn("[Plugins] %s runs without approval. Approval bypass is enabled", module->id);
     /* Adjacent helper DLLs have no content approval in this ABI. */
     module->library = LoadLibraryExA(module->path, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!module->library) {
@@ -855,6 +903,7 @@ SvResult sv_plugin_load(SvModule *module)
 
 void sv_plugin_unload(SvModule *module)
 {
+    sv_lua_unload(module);
     if (module->library)
         FreeLibrary(module->library);
     if (module->lock && module->lock != INVALID_HANDLE_VALUE)
@@ -873,7 +922,15 @@ int sv_plugin_declared(const char *id, SvModule *module)
 
 int sv_plugin_inspect(const char *id, SvModule *module)
 {
-    if (!metadata(id, module) || module->runtime != SV_RUNTIME_NATIVE || !open_binary(module))
+    if (!metadata(id, module))
+        return 0;
+    if (module->runtime == SV_RUNTIME_LUA) {
+        if (!open_script(module))
+            return 0;
+        sv_plugin_unload(module);
+        return 1;
+    }
+    if (module->runtime != SV_RUNTIME_NATIVE || !open_binary(module))
         return 0;
     sv_plugin_unload(module);
     return 1;

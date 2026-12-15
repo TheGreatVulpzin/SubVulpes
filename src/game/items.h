@@ -45,6 +45,8 @@ int linkitemtoitem(int parent, int child);
 int item_addhumanlink(int item, int human, int slot);
 void item_removehumanlink(uint32_t item, int human, int slot);
 void item_removeitemlink(uint32_t child, uint32_t parent);
+/* The most items that the server uses now (items.c). */
+extern int sr_item_limit;
 uint32_t createitem(int type, const vec3 *pos, const vec3 *vel, const vec3 rot[3]);
 int linkitem(uint32_t item, uint32_t child, int human, int slot);
 void itemtimetolive(void);

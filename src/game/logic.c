@@ -12,6 +12,7 @@
 #include "humans.h"
 #include "items.h"
 #include "objects.h"
+#include "plugin_game_events.h"
 #include "server.h"
 #include "sr_math.h"
 #include "sr_os.h"
@@ -214,7 +215,7 @@ void logic_setteammanager(int team, int player)
     vec3 pos, rot[3];
     if (*manager != -1)
         return;
-    for (item = 0; item < 1024; ++item)
+    for (item = 0; item < SR_ITEM_CAPACITY; ++item)
         if (sr_items[item].active && sr_items[item].type == 23) {
             if ((uint32_t)sr_items[item].phone_id == first)
                 close_team_phone(item);
@@ -387,16 +388,21 @@ void logic_playeractions(int player)
             item_action(human, a);
         if (a->kind == 1 && !server_playermessage(player, a->text)) {
             if (sr_game.state == 3 || human == -1 || sr_humans[human].health < 1) {
+                sv_game_log_chat(player, a->text, SV_CHAT_DEAD);
                 sr_createevent_message(0, a->text, player, a->arg_b);
             } else {
                 Human *h = &sr_humans[human];
+                int on_phone = 0;
                 sr_createevent_message(1, a->text, human, a->arg_b);
                 if (h->inventory[0].count > 0) {
                     int phone = h->inventory[0].items[0];
                     int linked = sr_items[phone].linked_item;
-                    if (sr_items[phone].type == 23 && linked != -1 && sr_items[linked].linked_item == phone)
+                    if (sr_items[phone].type == 23 && linked != -1 && sr_items[linked].linked_item == phone) {
                         sr_createevent_message(2, a->text, linked, a->arg_b);
+                        on_phone = 1;
+                    }
                 }
+                sv_game_log_chat(player, a->text, on_phone ? SV_CHAT_PHONE : SV_CHAT_LOCAL);
             }
         }
         if (a->kind == 0 && p->menu == a->arg_a) {

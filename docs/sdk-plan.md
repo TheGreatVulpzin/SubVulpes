@@ -125,10 +125,14 @@ The runtime of D2. Imports under the module name `sv`. Exports `sv_enable`, `sv_
 
 ### WP10 Parity examples and limit tests (1 day)
 
+Done on 2026-12-10: `examples/health` (C and Lua, one scenario), tests `health-parity` and `lua-limits`. The runner runs Lua plugins.
+
 The plugin "health commands" (`/heal`, `/kill`, `/imortal`) exists in C, Lua and WASM. One scenario file passes for all three.
 Limit tests: an endless loop, a memory bomb, a call to a capability that the manifest lacks, an error in every callback, and a script that tries `os.execute`. Each ends with a failed module and a reason in under one second, and the server keeps its tick.
 
 ### WP11 Documents (0.5 day)
+
+Done on 2026-12-10, except `docs/sdk-wasm.md`, which waits for WP9. `docs/sdk.md` is the quick start.
 
 `docs/sdk.md` (quick start), `docs/sdk-lua.md`, `docs/sdk-wasm.md`. Update `docs/plugins.md`, `docs/plugin-sdk.md` and the S4 text of `docs/plano.md`. Follow the style rule: the documents pass the prose lint.
 

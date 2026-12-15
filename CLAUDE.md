@@ -46,3 +46,13 @@ Official plugins use the public API and separate versions/packages so compatible
 - Download approved game data from the upstream data release. Use only the public default config template.
 - Check logs and screenshots for private data before sharing them.
 - The GPL covers project code. The game and its assets belong to Cryptic Sea.
+
+## The three projects
+
+Changes travel in one direction: OpenSubRosa24 (OSR) to OverRosa (OR) to SubVulpes (SVS). The plan and the tools are in the OR repository (`docs/modular.md` S11, `docs/base.md`, `docs/changes-for-hosts.md`).
+
+- **OSR** is the base game code (`svs-base` is a commit of it). OR took the same base and keeps a merge base with it, so an update of the base is a normal merge there.
+- **OR** is the modified client. Its host module (`src/host` and the shared files it needs) is the OverRosa API of this server. This repository keeps a copy in `src/overrosa/` with `PIN.txt` (the OR commit and a SHA-256 for each file). Update it only with `tools/overrosa/update.ps1`, from a clean OR checkout at the commit that you want. Never edit a file of the copy by hand. `tools/ci/check_overrosa_pin.py` checks it.
+- Read `docs/changes-for-hosts.md` of OR before each update of the pin: it lists what the server must do. The changes of OR in the game server files come as patches from `tools/export_base_patches.py` of OR.
+- The plugin API of this server (Lua) stays manual on purpose. A change in a limit of OR reaches the plugin API only by a decision of the owner.
+- An OR session does not push or merge here. This repository has its own sessions and rules.

@@ -1,14 +1,20 @@
 /* Block files and temporary mesh builders. */
 #include "block_mesh.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "assets.h"
+#include "block_chunks.h"
+#include "block_parts.h"
+#include "city_chunks.h"
 #include "files.h"
 #include "mesh.h"
 #include "vectors.h"
 #include "sr_os.h"
 #include "sr_runtime.h"
+#include "assets.h"
 
 #define g_blocktemp sr_data_blocktemp
 #define g_area_block sr_data_area_block
@@ -26,6 +32,9 @@
 #define g_cubetangent sr_data_cubetangent
 #define g_cubequad ((const int (*)[4])sr_data_cubequad)
 
+/* Limits of a block file: the size in cells, the steps of a surface, and the texture slots. */
+enum { BLOCK_MAX_SIZE = 16, BLOCK_MAX_STEPS = 64, BLOCK_SLOTS = 16 };
+
 typedef size_t(__cdecl *block_io_fn)(void *, size_t, size_t, void *);
 #define game_fread (*((block_io_fn *)&sr_data_file_read))
 #define game_fwrite (*((block_io_fn *)&sr_data_file_write))
@@ -33,21 +42,32 @@ typedef size_t(__cdecl *block_io_fn)(void *, size_t, size_t, void *);
 static const int cube_sides[6] = {0x30000, 0x60000, 0x10000, 0x50000, 0x20000, 0x40000};
 static const int surface_corners[4] = {0, 3, 15, 12};
 
+static BlockChunks loaded_block;
+
+const struct BlockChunks *block_loaded_chunks(void)
+{
+    return &loaded_block;
+}
+
 void loadblock(const char *name)
 {
     static BlockTemp pending;
+    static BlockChunks pending_chunks;
+    static uint8_t trailer[BLOCK_TRAILER_MAX + 1];
     char path[64];
     BlockTemp *block = &pending;
     int version, i, k, length;
-    if (strnlen(name, 64) == 64 || strpbrk(name, "/\\") || strstr(name, ".."))
+    /* A block that fails to load must not leave the chunks of the one before. */
+    memset(&loaded_block, 0, sizeof loaded_block);
+    if (!sr_name_ok(name))
         return;
     length = snprintf(path, sizeof path, "data/block/%s.sbl", name);
     if (length < 0 || length >= sizeof path)
         return;
-    g_parser.file = os_fopen(path, "rb");
+    g_parser.file = asset_open(path);
     if (!g_parser.file)
         return;
-    if (game_fread(&version, 4, 1, g_parser.file) != 1 || (uint32_t)version - 1u >= 2) {
+    if (game_fread(&version, 4, 1, g_parser.file) != 1 || (uint32_t)version - 1u >= 3) {
         os_fclose(g_parser.file);
         return;
     }
@@ -64,7 +84,9 @@ void loadblock(const char *name)
     READ_BLOCK(&block->wall_z0, 4, 1);
     READ_BLOCK(&block->wall_x1, 4, 1);
     READ_BLOCK(&block->num_surfaces, 4, 1);
-    if ((unsigned)block->num_surfaces > 1024)
+    /* The block must fit the cell grid, and the number of surfaces must fit the list. */
+    if ((unsigned)(block->size_x - 1) >= BLOCK_MAX_SIZE || (unsigned)(block->size_y - 1) >= BLOCK_MAX_SIZE ||
+        (unsigned)(block->size_z - 1) >= BLOCK_MAX_SIZE || (unsigned)block->num_surfaces > 1024)
         goto reject;
     for (i = 0; i < block->num_surfaces; i++) {
         BlockSurface *surface = &block->surfaces[i];
@@ -74,9 +96,18 @@ void loadblock(const char *name)
         READ_BLOCK(&surface->nv, 4, 1);
         READ_BLOCK(&surface->slot, 4, 1);
         READ_BLOCK(&surface->auto_side, 4, 1);
+        /* The degrees are 1 to 3, the steps are 1 to 64, and the slot is a texture slot. */
+        if ((unsigned)(surface->tu - 1) >= 3 || (unsigned)(surface->tv - 1) >= 3 ||
+            (unsigned)(surface->nu - 1) >= BLOCK_MAX_STEPS || (unsigned)(surface->nv - 1) >= BLOCK_MAX_STEPS ||
+            (unsigned)surface->slot >= BLOCK_SLOTS)
+            goto reject;
         for (k = 0; k < 16; k++) {
             float point[5];
+            int n;
             READ_BLOCK(point, 4, 5);
+            for (n = 0; n < 5; n++)
+                if (!isfinite(point[n]))
+                    goto reject;
             memcpy(&surface->ctrl[k], point, sizeof surface->ctrl[k]);
             memcpy(surface->uv[k], point + 3, sizeof surface->uv[k]);
         }
@@ -88,11 +119,28 @@ void loadblock(const char *name)
             goto reject;
         for (i = 0; i < block->num_boxes; i++) {
             BlockBox *box = &block->boxes[i];
+            int n;
             READ_BLOCK(box->verts, 4, 24);
             READ_BLOCK(box->slots, 4, 6);
             READ_BLOCK(&box->faces, 4, 1);
+            for (n = 0; n < 24; n++)
+                if (!isfinite(((const float *)box->verts)[n]))
+                    goto reject;
+            for (n = 0; n < 6; n++)
+                if ((unsigned)box->slots[n] >= BLOCK_SLOTS)
+                    goto reject;
         }
     }
+    /* Version 3 holds chunks after the boxes, up to the end of the file. A bad chunk is dropped and the block loads without it. */
+    memset(&pending_chunks, 0, sizeof pending_chunks);
+    if (version == BLOCK_FILE_VERSION_CHUNKS) {
+        size_t got = game_fread(trailer, 1, sizeof trailer, g_parser.file);
+
+        if (got > BLOCK_TRAILER_MAX)
+            goto reject;
+        block_chunks_read(trailer, got, &pending_chunks);
+    }
+    loaded_block = pending_chunks;
     /* Keep fields that the file does not contain. */
     memcpy(&g_blocktemp, block, offsetof(BlockTemp, surfaces));
     for (i = 0; i < block->num_surfaces; i++)
@@ -145,17 +193,32 @@ static int level_read_count(const uint8_t *data, size_t size, size_t *position, 
     return (unsigned)*value <= (unsigned)limit;
 }
 
+void leveleditor_counts(int *intersections, int *streets, int *buildings)
+{
+    *intersections = g_level_editor.num_intersections;
+    *streets = g_level_editor.num_streets;
+    *buildings = g_level_editor.num_buildings;
+}
+
+static CityChunks loaded_city;
+
+const struct CityChunks *city_loaded_chunks(void)
+{
+    return &loaded_city;
+}
+
 void leveleditor_load(void)
 {
     static uint8_t pending[3 * sizeof(int) + 1024 * sizeof(LevelIntersection) +
-        512 * sizeof(LevelStreet) + 0x100000 + 1024 * offsetof(LevelBuilding, unsaved)];
+        512 * sizeof(LevelStreet) + 0x100000 + 1024 * offsetof(LevelBuilding, unsaved) + CITY_TRAILER_MAX];
     int version, i, num_intersections, num_streets, num_buildings;
     size_t size, position = 0, bytes, intersections, streets, tiles, buildings;
     const size_t building_stride = offsetof(LevelBuilding, unsaved);
-    g_parser.file = os_fopen("data/city.sbc", "rb");
+    memset(&loaded_city, 0, sizeof loaded_city);
+    g_parser.file = asset_open("data/city.sbc");
     if (!g_parser.file)
         return;
-    if (game_fread(&version, 4, 1, g_parser.file) == 1 && version == 6) {
+    if (game_fread(&version, 4, 1, g_parser.file) == 1 && (version == 6 || version == CITY_FILE_VERSION_CHUNKS)) {
         /* Read once. Check all byte ranges before the editor receives data. */
         size = game_fread(pending, 1, sizeof pending, g_parser.file);
         if (os_fgetc(g_parser.file) != EOF)
@@ -181,8 +244,28 @@ void leveleditor_load(void)
         if (!level_read_count(pending, size, &position, 1024, &num_buildings))
             goto close;
         buildings = position;
-        if ((size_t)num_buildings * building_stride != size - position)
+        /* Version 6 ends with the buildings. Version 7 holds chunks after them. */
+        if (version == 6 ? (size_t)num_buildings * building_stride != size - position
+                         : (size_t)num_buildings * building_stride > size - position)
             goto close;
+        /* A street joins two intersections of the list, and a name ends inside its field. */
+        for (i = 0; i < num_streets; i++) {
+            LevelStreet street;
+
+            memcpy(&street, pending + streets + (size_t)i * sizeof street, sizeof street);
+            if ((unsigned)street.a >= (unsigned)num_intersections || (unsigned)street.b >= (unsigned)num_intersections ||
+                memchr(street.name, 0, sizeof street.name) == NULL)
+                goto close;
+        }
+        /* A building turns 0 to 3 times, and the turn count drives a loop of the level builder. */
+        for (i = 0; i < num_buildings; i++) {
+            LevelBuilding building;
+
+            memset(&building, 0, sizeof building);
+            memcpy(&building, pending + buildings + (size_t)i * building_stride, building_stride);
+            if ((unsigned)building.turns > 3 || memchr(building.name, 0, sizeof building.name) == NULL)
+                goto close;
+        }
         g_level_editor.num_intersections = num_intersections;
         memcpy(g_level_editor.intersections, pending + intersections,
                num_intersections * sizeof(LevelIntersection));
@@ -192,6 +275,12 @@ void leveleditor_load(void)
         g_level_editor.num_buildings = num_buildings;
         for (i = 0; i < num_buildings; i++)
             memcpy(&g_level_editor.buildings[i], pending + buildings + i * building_stride, building_stride);
+        /* A bad chunk is dropped and the city loads without it. */
+        if (version == CITY_FILE_VERSION_CHUNKS) {
+            size_t trailer = buildings + (size_t)num_buildings * building_stride;
+
+            city_chunks_read(pending + trailer, size - trailer, (uint32_t)num_buildings, &loaded_city);
+        }
     }
 close:
     os_fclose(g_parser.file);
@@ -644,16 +733,9 @@ static void surface_emit(uint32_t flags)
 void area_createinteriorblocks(void)
 {
     uint32_t tex[6] = {0, 1, 2, 3, 4, 5};
-    int i, j, k, face, block, result;
+    int i, j, k, face, block;
     float y, z, t;
-    os_chdir("data");
-    result = os_chdir("block");
-    listfiles("*.sbl", 0, 0);
-    removeflieextentions(0);
-    if (result == 0) {
-        os_chdir("..");
-        os_chdir("..");
-    }
+    asset_list("data/block", 0);
     for (i = 0; i < g_filelist.list[0].count; i++) {
         char name[64];
         int garage, count;
@@ -671,6 +753,10 @@ void area_createinteriorblocks(void)
                 int base, q;
                 if (!(box->faces & (1u << face)))
                     continue;
+                /* A mesh that is full takes no more faces. */
+                if (g_tempmesh.num_verts + 4 > (int)(sizeof g_tempmesh.verts / sizeof g_tempmesh.verts[0]) ||
+                    g_tempmesh.num_quads + 1 > (int)(sizeof g_tempmesh.quads / sizeof g_tempmesh.quads[0]))
+                    break;
                 generatetrinormal(&n, &box->verts[g_cubequad[face][0]],
                                  &box->verts[g_cubequad[face][1]], &box->verts[g_cubequad[face][2]]);
                 base = g_tempmesh.num_verts;
@@ -735,6 +821,8 @@ void area_createinteriorblocks(void)
                     vec3 p = {(float)(g_blocktemp.size_x - 1), (float)j, (float)k};
                     area_block_addbasicsurface(2, &p);
                 }
+        /* The models of a block of version 3. They join the mesh before the copies that turn it. */
+        block_parts_add(&loaded_block);
         g_area_block[block].size_x = g_blocktemp.size_x;
         g_area_block[block].size_y = g_blocktemp.size_y;
         g_area_block[block].size_z = g_blocktemp.size_z;
@@ -962,7 +1050,7 @@ void area_createsblocks(void)
         g_blocklist.fence, g_blocklist.fence_end
     };
     uint32_t tex[6] = {1, 1, 1, 1, 1, 1};
-    int i, j, row, block, result;
+    int i, j, row, block;
     float h;
     vec3 *s = g_surface;
     vec3 *t = ((vec3 *)&sr_data_surface2.points);
@@ -986,13 +1074,7 @@ void area_createsblocks(void)
         for (j = 0; j < 4; j++)
             turns[i][j] = g_blocklist.turn_first + i * 4 + j;
     g_blocklist.num_blocks = g_blocklist.turn_first + 0x48;
-    os_chdir("data");
-    result = os_chdir("block");
-    listfiles("*.sbl", 0, 0);
-    if (result == 0) {
-        os_chdir("..");
-        os_chdir("..");
-    }
+    asset_list("data/block", 0);
     for (i = 0; i < g_filelist.list[0].count; i++)
         block_ids(&g_blocklist.file_blocks[4 * i], 4);
     for (i = 0; i < 4; i++)

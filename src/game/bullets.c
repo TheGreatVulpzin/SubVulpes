@@ -24,6 +24,51 @@ static const BulletType bullettypes[4] = {
     { 0.016f, 0.0058320719f, 0.0109f, 0.032f, 0.0f, 1.5f },   /* .44 Magnum */
 };
 
+/* The room for the types of the mods: one for each new item type. A build with the original tables has none. */
+#ifdef SR_OVERROSA_TABLES
+#include "../common/content_limits.h"
+#define MOD_BULLET_TYPES CONTENT_NEW_ITEM_TYPES
+#else
+#define MOD_BULLET_TYPES 1
+#endif
+static BulletType mod_bullets[MOD_BULLET_TYPES];
+static unsigned char mod_bullet_used[MOD_BULLET_TYPES];
+
+const BulletType *bullettype_get(int type)
+{
+    int index = type - BULLET_TYPES_BASE;
+
+    if (type >= 0 && type < BULLET_TYPES_BASE)
+        return &g_bullettypes[type];
+    /* The type can come from a server. A number that the tables do not hold uses the first type. */
+    if (index >= 0 && index < bullettype_mod_capacity() && mod_bullet_used[index])
+        return &mod_bullets[index];
+    return &g_bullettypes[0];
+}
+
+int bullettype_mod_capacity(void)
+{
+#ifdef SR_OVERROSA_TABLES
+    return MOD_BULLET_TYPES;
+#else
+    return 0;
+#endif
+}
+
+int bullettype_set_mod(int index, const BulletType *data)
+{
+    if (index < 0 || index >= bullettype_mod_capacity())
+        return -1;
+    if (data == NULL) {
+        memset(&mod_bullets[index], 0, sizeof mod_bullets[index]);
+        mod_bullet_used[index] = 0;
+    } else {
+        mod_bullets[index] = *data;
+        mod_bullet_used[index] = 1;
+    }
+    return BULLET_TYPES_BASE + index;
+}
+
 void setupbullettypes(void)
 {
     memcpy(g_bullettypes, bullettypes, sizeof bullettypes);
@@ -65,7 +110,7 @@ int createbullet(int type, const vec3 *pos, const vec3 *vel, int owner)
     normalizevector(&b->up, &b->up);
     b->vel = *vel;
     sr_stats.numofbullets++;
-    b->mass = g_bullettypes[type].mass;
+    b->mass = bullettype_get(type)->mass;
     b->gravity = 0.0027222223579883575f;
     sr_numofbullets = n + 1;
     return n;

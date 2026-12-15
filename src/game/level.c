@@ -5,8 +5,11 @@
 #include <string.h>
 
 #include "area.h"
+#include "block_mesh.h"
+#include "building_roles.h"
 #include "buildings.h"
 #include "city.h"
+#include "city_chunks.h"
 #include "logic.h"
 #include "random.h"
 #include "sr_math.h"
@@ -457,10 +460,14 @@ void createlevel(void)
             level_fix_ground(x, z);
         }
     }
+    building_roles_clear();
     for (i = 0; i < g_level_editor.num_buildings; i++) {
         const LevelBuilding *entry = &g_level_editor.buildings[i];
-        int kind = 9;
+        const BuildingChunks *chunks;
+        const CityRole *placed = city_chunks_role(city_loaded_chunks(), (uint32_t)i);
+        int kind = 9, number;
         building_load(entry->name, 0);
+        chunks = building_loaded_chunks();
         building_setupbuild();
         for (k = entry->turns; k > 0; k--)
             building_rotatefloorplan();
@@ -479,7 +486,29 @@ void createlevel(void)
                 break;
             }
         }
+        /* The role of a building file of version 11 decides the kind of a building that is not a base of a team. */
+        if (placed != NULL && kind >= 9)
+            kind = placed->kind;
+        else if (chunks->role.present && kind >= 9)
+            kind = chunks->role.kind;
+        number = g_city.num_buildings;
         building_buildfloorplan(0, entry->x, 6, entry->z, g_building.build_size_x,
                                g_building.build_size_z, g_building.build_floors, kind);
+        /* Only a building of kind 10 to 15 takes a place in the city list. */
+        if (g_city.num_buildings == number + 1) {
+            if (placed != NULL) {
+                /* The role of the city replaces the role of the file. The points of the file stay. */
+                BuildingChunks merged = *chunks;
+
+                merged.role.present = 1;
+                merged.role.kind = placed->kind;
+                merged.role.max_rows = placed->max_rows;
+                memcpy(merged.role.label, placed->label, sizeof merged.role.label);
+                memcpy(merged.role.title, placed->title, sizeof merged.role.title);
+                building_roles_set(number, &merged);
+            } else {
+                building_roles_set(number, chunks);
+            }
+        }
     }
 }

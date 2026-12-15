@@ -1,0 +1,18 @@
+local plugins = sv.plugins
+
+sv.command("luaaya", "local", function(actor, args)
+  local log, err = plugins.borrow("sv.ayalog", 1)
+  sv.log("ayalog: " .. tostring(log) .. " " .. tostring(err))
+  local a, b, c = log.record({action = "luatest", actor = 0, target = 0, result = 0, detail = "from lua"})
+  sv.log("record: " .. tostring(a) .. " " .. tostring(b) .. " " .. tostring(c))
+  local a2, b2, c2 = log.record({action = "BAD ACTION", result = 0})
+  sv.log("bad record: " .. tostring(a2) .. " " .. tostring(b2) .. " " .. tostring(c2))
+  local ok, e = pcall(log.record, {action = 5})
+  sv.log("number action: " .. tostring(ok) .. " " .. tostring(e))
+  local ok2, e2 = pcall(log.record, "text")
+  sv.log("text record: " .. tostring(ok2) .. " " .. tostring(e2))
+end)
+sv.command("luapatch", "local", function(actor, args)
+  local help, err = plugins.borrow("sv.patchouli", 1)
+  sv.log("patchouli: " .. tostring(help) .. " " .. tostring(err))
+end)
