@@ -181,7 +181,7 @@ The first editor keeps working on the game API in the main checkout while the se
 ## Rules for the second editor
 
 - Work in a new worktree: `git worktree add ..\SubVulpes-SVS-codex-sdk -b codex/sdk`. Do not use the old folder `..\SubVulpes-SVS-codex`, which the owner must delete by hand. Keep every temporary file under `build/` so the owner can delete the worktree.
-- Read `CLAUDE.md` first. English for code, comments, documents and commits. Short commits. No AI coauthor lines. No push, no tag, no merge. The owner merges.
+- Read `CLAUDE.md` first. English for code, comments, documents and commits. Short commits. No push, no tag, no merge. The owner merges.
 - Keep the behavior of S0.
 - Run `tools\build_hook.bat`, `ctest`, `python -I tools/ci/check_native.py` and `python -I tools/ci/check_repo.py` before each commit.
 - Lint the prose: `python3 <skills>/asd-ste100/scripts/ste-lint.py --fail-over 2.5 FILE`.

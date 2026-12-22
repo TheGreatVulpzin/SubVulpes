@@ -12,7 +12,7 @@ The status DLL and test fixtures are framework probes. Do not start production N
 Lua and WASM hosts follow the common contract in S4.
 Keep the original client usable wherever feasible. Client changes and new assets require explicit OverRosa support.
 Do not modify the sibling OpenSubRosa24 repository.
-Make small English local commits without AI coauthor trailers. No push or tag is authorized.
+Make small English local commits. No push or tag is authorized.
 
 ## Git and saved work
 

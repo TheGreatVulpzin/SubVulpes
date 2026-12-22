@@ -33,7 +33,7 @@ Official plugins use the public API and separate versions/packages so compatible
 - State behavior changes and compatibility limits in `docs/game/`.
 - Use SubVulpes in text. Use `subvulpes_server.exe`, `subvulpes_launcher.exe` and `SubVulpes-server-<version>.zip`.
 - The launcher title is `SubVulpes Server Launcher`. Its update endpoint uses the SubVulpes repository.
-- Make small commits in English. Do not add AI coauthor lines. Do not push or create tags without a user request.
+- Make small commits in English. Do not push or create tags without a user request.
 
 ## Privacy and ownership
 
