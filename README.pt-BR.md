@@ -48,7 +48,7 @@ Quer mais plugins? Vá em **Plugins** e abra a aba **Workshop**!
 
 ## Desenvolvimento
 
-- [Como Compilar](https://github.com/TheGreatVulpzin/SubVulpes/wiki/How-to-Build)
+- [Como Compilar](https://github.com/TheGreatVulpzin/SubVulpes/wiki/Como-Compilar)
 - [Como Fazer um Plugin](docs/sdk-first-steps.md)
 - [Como Publicar na Workshop](docs/sdk-workshop.md)
 - [Documentação de Plugins](docs/plugins.md)
