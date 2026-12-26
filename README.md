@@ -1,61 +1,77 @@
+[Leia o README em português aqui! / Read the README in Portuguese here!](README.pt-BR.md)
+
+<!-- Logo: docs/images/logo.png -->
+
 # SubVulpes
 
-SubVulpes is a modified Sub Rosa 0.24 server, based on OpenSubRosa24.
-It supports changes to core rules, admin tools and a future plugin API.
-The future modified client is OverRosa.
+[![CI](https://github.com/TheGreatVulpzin/SubVulpes/actions/workflows/ci.yml/badge.svg)](https://github.com/TheGreatVulpzin/SubVulpes/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/TheGreatVulpzin/SubVulpes)](https://github.com/TheGreatVulpzin/SubVulpes/releases)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+![Language: C](https://img.shields.io/badge/language-C-A8B9CC?logo=c&logoColor=white)
+![Platform: Windows x86](https://img.shields.io/badge/platform-Windows%20x86-lightgrey)
+![Last commit](https://img.shields.io/github/last-commit/TheGreatVulpzin/SubVulpes)
 
-Source: `svs-base`, commit `eb68519b0982583e188ceb619ff49f14f332e6d9`.
-This repository started with a source import because `git filter-repo` was not installed.
-It now includes the direct-call and native-storage changes from upstream commits `ed4aef5` and `6e56d22`.
-It does not contain the upstream verification tools or proprietary binaries.
+<img src="docs/images/kit-bodega.jpg" alt="Kit, the fox of version 0.x" width="220" align="right">
 
-Status: **S1 and S2 complete for the structural migration**. The Windows x86 server uses direct C calls and owned typed storage.
-Source review and native checks pass. A live client playtest remains a documented follow-up.
-See [synchronization checks and limits](docs/upstream-sync.md). Earlier checks remain in [S0 results](docs/s0.md).
-Later milestones are in [the plan](docs/plano.md).
+### A Sub Rosa server with plugins!!
 
-## Build and run
+Welcome! SubVulpes is a server base for Sub Rosa 0.24, based on [OpenSubRosa](https://github.com/TheGreatVulpzin/OpenSubRosa24). It has a lot of new and better stuff, such as plugins with cool stuff, a Workshop to download more of them, better admin tools, and of course a much better launcher!
 
-Install MSVC x86 Build Tools, CMake and Python 3. The launcher uses the Windows .NET Framework 4 compiler.
-Open an x86 Native Tools prompt, or set `VCVARS` to your `vcvars32.bat` path.
+Don't worry about compatibility! You can join the server with the vanilla game or with the OpenSubRosa client!!
 
-```bat
-tools\build_hook.bat
-python -I tools\ci\check_repo.py
-python -I tools\ci\check_native.py
-```
+Oh, also, every version is named after a fox. 0.x.x is Kit!!!
 
-Outputs: `build/server/subvulpes_server.exe` and `build/launcher/subvulpes_launcher.exe`.
-Download `server-data-0.24.zip` and its checksum from the [upstream data release](https://github.com/TheGreatVulpzin/OpenSubRosa24/releases/tag/server-data-0.24).
-Check and extract the data with `tools/release/expand_data_zip.ps1`.
-That release contains only `data/`. The launcher creates `config.txt` on first use from the public template in `tools/release/default-config.ini`.
-The package has no `config.txt`.
+![The Server page of the launcher](docs/images/launcher-server.png)
 
-```powershell
-.\tools\release\make_package.ps1 -Version v0.0.0-s2 -DataDir build\data-checked\data
-```
+## What's in It?
 
-Extract `build/package/SubVulpes-server-v0.0.0-s2.zip` into a test folder.
-Open `subvulpes_launcher.exe`, set your server settings, then click **Start** and **Stop**.
-The window title is **SubVulpes Server**. The default UDP port is 27584.
-The launcher makes an admin password on first use and saves it only in `config.txt`. Use **Show** in Server Settings to see it.
-The launcher does not start the server with an empty password. Keep `config.txt`, accounts, dumps and logs private.
-Launcher updates come from SubVulpes releases.
+- **A Launcher:** Launch and manage your server with a live graph, a console with commands and information, a better way to configure your server, and more!!!
+- **Plugins:** Turn them on and off right in the launcher. Every plugin shows what it can do before you let it run.
+- **Workshop:** Don't like the built-in plugins? Download more plugins with one click, like death rules, a spawn selector and even a jukebox that plays MIDI!
+- **Admin tools:** A built-in plugin that brings better tools, such as spawning cars, getting items, teleporting, moderation tools such as `/kick` and `/ban`, and much much more. You can also make groups for commands with a permission system!
+- **More stuff!** Want more stuff? We have an API that lets you make your own plugins in C and, in the near future, Lua!!
 
-## AI Disclaimer / Aviso de IA
-**(PT-BR)**
-Esse repositório foi feito com a ajuda de OpenAI Codex e Claude Code para a escrita do código, decompilamento e montagem de instrumentação. Apesar disso, vou falar que eu tive que ficar orientando muito a IA pra fazer o que eu queria...
+<img src="docs/images/launcher-plugins.png" alt="The list of plugins in the launcher" width="49%"> <img src="docs/images/launcher-workshop.png" alt="The Workshop in the launcher" width="49%">
 
-**(EN-US)**
-This repository was created with the help of OpenAI Codex and Claude Code for writing the code, decompiling, and setting up instrumentation. That said, I have to admit that I had to give the AI a lot of guidance to get it to do what I wanted...
+## Quick Start
+
+1. Download the latest server (`SubVulpes-server-<version>.zip`) from [Releases](https://github.com/TheGreatVulpzin/SubVulpes/releases).
+2. Extract the zip into a new folder.
+3. Open `subvulpes_launcher.exe`.
+4. In **Settings**, set the server name, the port and the admin password. Click **Save**.
+5. In **Server**, click **Start**.
+6. Open the UDP port (27584 by default) in the Windows firewall and in your router.
+
+To become an admin, type `/admin` and your password in the game chat.
+
+Do you want more plugins? Go to **Plugins** and open the **Workshop** tab!
+
+## Development
+
+- [How to Build](https://github.com/TheGreatVulpzin/SubVulpes/wiki/How-to-Build)
+- [How to Make a Plugin](docs/sdk-first-steps.md)
+- [How to Publish on the Workshop](docs/sdk-workshop.md)
+- [Plugin Documentation](docs/plugins.md)
+- [How to Contribute](CONTRIBUTING.md)
+
+## Related Projects
+
+| Project | Description |
+| --- | --- |
+| [OpenSubRosa](https://github.com/TheGreatVulpzin/OpenSubRosa24) | The recompiled game and server that SubVulpes is based on. |
+| [SubVulpes Workshop](https://github.com/TheGreatVulpzin/SubVulpes-Workshop) | The repo where plugins and mods for SubVulpes are stored! |
+| [OverRosa](https://github.com/TheGreatVulpzin/OverRosa) | Client with extra features and mod support. |
 
 ## License
 
-The code written for this project is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
-This license covers only the code written for this project. It does not cover the Sub Rosa game. Its assets and binaries belong to the original creators.
+SubVulpes is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
 
-## Legal notice
+## Disclaimer
 
-Sub Rosa is owned by Cryptic Sea. This repository does not contain original binaries or assets.
-You need your own copy of the game to use some tools.
-This project is not made by or linked to Cryptic Sea.
+Sub Rosa was created by Cryptic Sea. SubVulpes and related projects are unofficial and fan-made, with code decompiled from the original game. Cryptic Sea does not endorse them or have anything to do with them.
+
+However, the downloads do include original game files. Those belong to Cryptic Sea, and our license doesn't cover them.
+
+## AI Disclaimer
+
+This repository was created with the help of OpenAI Codex, Claude Code and DeepSeek Harness for the code and the instrumentation. Howeverrr, I had to give the AI a lot of guidance to get what I wanted...
